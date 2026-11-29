@@ -66,7 +66,10 @@ Bestätigung an den Lead (nur mit E-Mail und höchstens 72 h alt, damit die
 erste Abholung keine alten Leads anschreibt), dann eine Team-Mail an
 `META_LEADS_TO` mit einer Karte je Lead (Name, Telefon mit „Anrufen",
 E-Mail, Zeitraum aus der Frage „Für wann planen Sie Unterstützung zu Hause?",
-Eingang, Facebook/Instagram, Anzeige). Ohne `META_PAGE_ID`/`META_PAGE_TOKEN`
+Eingang, Facebook/Instagram, Anzeige). Betreff seit 29.11.2026 (Registry #173, Martin: zwei gelbe
+Punkte = anrufen) „🟡🟡 Neuer Lead – Facebook-Formular: {Name}, {Zeitraum}“, bei Instagram-Leads
+„Instagram-Formular“, gemischt/unbekannt „Facebook-/Instagram-Formular“. Beide Mails gehen mit
+dem Standard-BCC `SMTP_BCC` wie die Kostenrechner-Mails. Ohne `META_PAGE_ID`/`META_PAGE_TOKEN`
 passiert nichts. Wortlaut: `META_LEAD_TEXTE` in
 `project 3/lib/meta-leads-mails.ts`; Ablauf und Umgebung: Kopf von
 `project 3/lib/meta-leads.ts`.

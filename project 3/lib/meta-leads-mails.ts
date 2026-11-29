@@ -48,9 +48,13 @@ export const META_LEAD_TEXTE = {
     datenschutzUrl: 'https://www.primundus.de/datenschutz',
   },
   team: {
-    betreffEiner: 'Facebook-Anfrage: {name}, {zeitraum}',
-    betreffEinerOhneZeitraum: 'Facebook-Anfrage: {name}',
-    betreffMehrere: '{anzahl} Facebook-Anfragen',
+    // Martin 29.11.: zwei gelbe Punkte = hier müssen wir aktiv werden (anrufen). Aufbau wie
+    // „🟡 Neuer Lead – Kostenrechner Formular“; {kanal} = Facebook/Instagram aus `platform` (vorher stand
+    // auch bei Instagram-Leads „Facebook“), gemischt oder unbekannt ⇒ kanalUnbekannt.
+    betreffEiner: '🟡🟡 Neuer Lead – {kanal}-Formular: {name}, {zeitraum}',
+    betreffEinerOhneZeitraum: '🟡🟡 Neuer Lead – {kanal}-Formular: {name}',
+    betreffMehrere: '🟡🟡 {anzahl} neue Leads – {kanal}-Formular',
+    kanalUnbekannt: 'Facebook-/Instagram',
     einleitungEiner: 'Anfrage über das Formular in der Facebook-/Instagram-Anzeige. Bitte während der Telefonzeit 8–20 Uhr so schnell wie möglich zurückrufen.',
     einleitungMehrere: 'Anfragen über das Formular in der Facebook-/Instagram-Anzeige. Bitte während der Telefonzeit 8–20 Uhr so schnell wie möglich zurückrufen.',
     // Nur wenn JEDER Lead der Mail seine Bestätigung bekommen hat — sonst
@@ -234,14 +238,19 @@ export function metaLeadTeamMail(
   const einer = eintraege.length === 1 ? eintraege[0].lead : null;
   const nameVon = (l: FbLead) => einzeilig(l.name || l.phone || l.email || T.ohneName);
 
+  // Kanal im Betreff nur, wenn alle Leads der Mail denselben bekannten haben.
+  const kanaele = new Set(eintraege.map((e) => T.plattform[(e.lead.platform ?? '').toLowerCase()] ?? ''));
+  const einKanal = kanaele.size === 1 ? Array.from(kanaele)[0] : '';
+  const kanal = einKanal || T.kanalUnbekannt;
+
   let subject: string;
   if (einer) {
     const zeitraum = zeitraumAus(einer.fields);
     subject = zeitraum
-      ? fuelle(T.betreffEiner, { name: nameVon(einer), zeitraum: einzeilig(zeitraum) })
-      : fuelle(T.betreffEinerOhneZeitraum, { name: nameVon(einer) });
+      ? fuelle(T.betreffEiner, { kanal, name: nameVon(einer), zeitraum: einzeilig(zeitraum) })
+      : fuelle(T.betreffEinerOhneZeitraum, { kanal, name: nameVon(einer) });
   } else {
-    subject = fuelle(T.betreffMehrere, { anzahl: eintraege.length });
+    subject = fuelle(T.betreffMehrere, { kanal, anzahl: eintraege.length });
   }
 
   const alleBestaetigt = eintraege.every((e) => e.bestaetigung === 'verschickt');
