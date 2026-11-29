@@ -21,18 +21,28 @@ export const META_LEAD_TEXTE = {
     // {kanal} = Facebook oder Instagram (Feld `platform` des Leads); unbekannt ⇒ Fassung ohne Kanal.
     betreff: 'Ihre {kanal}-Anfrage zur 24-Stunden-Betreuung',
     betreffOhneKanal: 'Ihre Anfrage zur 24-Stunden-Betreuung',
-    vorschau: 'Ihren Preis und passende Pflegekräfte sehen Sie online in ca. 2 Minuten.',
+    // Fassung 11, Runde 3 (Martin 29.11.): ohne „2 Minuten“, ohne „Kontaktdaten“, ohne Anreise.
+    vorschau: 'Was die Betreuung zu Hause kostet und welche Pflegekräfte passen, sehen Sie nach ein paar kurzen Fragen.',
     // Fassung 8 (27.11., Martin: „2“): Anrede mit dem Namen aus dem Formular über dem Titel.
     anrede: 'Hallo {name},',
     anredeOhneName: 'Hallo,',
     titel: 'Vielen Dank für Ihre {kanal}-Anfrage zur 24-Stunden-Betreuung',
     titelOhneKanal: 'Vielen Dank für Ihre Anfrage zur 24-Stunden-Betreuung',
-    // Erst der Online-Weg (über dem Knopf), dann der Rückruf (über Martas Karte).
+    // Fassung 11 (Martin 29.11.): „Das sind Leute, die vielleicht gar nicht wissen, was sie da gemacht haben“
+    // ⇒ erst ein Übergang, was die Betreuung zu Hause ist (liebevolle, günstigere Alternative zum Pflegeheim,
+    // gewohnte Umgebung), dann die zwei Wege: Website oder gleich Preis und Pflegekräfte; „kompakt, aber schön“.
+    einleitung:
+      'Mit einer eigenen Betreuungskraft bleibt Ihr Angehöriger in seinem vertrauten Zuhause und wird dort liebevoll umsorgt. Das ist die persönliche Alternative zum Pflegeheim und dabei günstiger.',
+    // {link} = primundus.de als Link auf infoUrl. Dann der Knopf in den Kostenrechner.
     absatz1:
-      'Ihren Preis und passende Pflegekräfte sehen Sie schon jetzt online. Nach ein paar kurzen Fragen, zum Beispiel zum Pflegegrad, steht Ihr Angebot in ca.\u00a02\u00a0Minuten bereit, kostenfrei und unverbindlich. Ihre Pflegekraft kann schon in 3\u00a0Tagen anreisen.',
+      'Auf {link} können Sie sich in Ruhe informieren. Oder Sie sehen gleich nach, was die Betreuung kostet und welche Pflegekräfte passen könnten. Dafür beantworten Sie nur ein paar kurze Fragen, zum Beispiel zum Pflegegrad. Alles kostenfrei und unverbindlich.',
+    infoLinkText: 'primundus.de',
+    infoUrl: 'https://www.primundus.de/?utm_source=facebook&utm_medium=lead_mail&utm_campaign=meta-leads-2026-11',
+    // Erst der Online-Weg (über dem Knopf), dann der Rückruf (über Martas Karte).
     absatz2:
       'Lieber persönlich beraten lassen? Unsere Pflegeberatung ruft Sie an und geht alles in Ruhe mit Ihnen durch, täglich zwischen 8 und 20 Uhr.',
-    knopf: 'Angebot & Pflegekräfte ansehen',
+    // Fassung 11: wie die Überschrift im Facebook-Formular („Jetzt Preis & Pflegekräfte ansehen“).
+    knopf: 'Jetzt Preis & Pflegekräfte ansehen',
     knopfUrl: 'https://kostenrechner.primundus.de/?utm_source=facebook&utm_medium=lead_mail&utm_campaign=meta-leads-2026-11',
     // Die Punkte unter dem Knopf der Startseite (Bestpreisgarantie + PORTAL_PUNKTE, lib/hero-punkte.ts).
     punkte: ['Bestpreisgarantie', ...PORTAL_PUNKTE],
@@ -335,11 +345,13 @@ export function metaLeadBestaetigung(
   // Registry #172: mit Schlüssel füllt der Kostenrechner Name, E-Mail und Telefon vor (lib/fb-kontakt.ts).
   // Fragment statt Parameter: der Schlüssel geht nicht an Server und Protokolle.
   const knopfUrl = lead.rechner_token && FB_TOKEN_MUSTER.test(lead.rechner_token) ? `${B.knopfUrl}#fb=${lead.rechner_token}` : B.knopfUrl;
+  const infoLink = `<a href="${esc(B.infoUrl)}" style="color:${F.greenDeep};font-weight:700;text-decoration:underline;white-space:nowrap;">${esc(B.infoLinkText)}</a>`;
 
   const content = `
       <p style="margin:0 0 6px;font-size:17px;line-height:1.4;color:${F.ink};">${esc(anrede)}</p>
       ${mTitel(titelHtml(titel), 14, 24)}
-      ${mp(esc(B.absatz1).replace(/ (\S+)$/, '&nbsp;$1'), 8)}
+      ${mp(esc(B.einleitung).replace(/ (\S+)$/, '&nbsp;$1'), 12)}
+      ${mp(esc(B.absatz1).replace(/ (\S+)$/, '&nbsp;$1').replace('{link}', infoLink), 8)}
       ${mKnopf(esc(knopfUrl), esc(B.knopf), 8, 16)}
       ${punkte}
       ${mSterneZeile(bewertung, 24)}
@@ -356,7 +368,9 @@ export function metaLeadBestaetigung(
     '',
     titel,
     '',
-    B.absatz1,
+    B.einleitung,
+    '',
+    fuelle(B.absatz1, { link: `${B.infoLinkText} (${B.infoUrl})` }),
     '',
     `${B.knopf}: ${knopfUrl}`,
     '',

@@ -69,7 +69,10 @@ E-Mail, Zeitraum aus der Frage „Für wann planen Sie Unterstützung zu Hause?"
 Eingang, Facebook/Instagram, Anzeige). Betreff seit 29.11.2026 (Registry #173, Martin: zwei gelbe
 Punkte = anrufen) „🟡🟡 Neuer Lead – Facebook-Formular: {Name}, {Zeitraum}“, bei Instagram-Leads
 „Instagram-Formular“, gemischt/unbekannt „Facebook-/Instagram-Formular“. Beide Mails gehen mit
-dem Standard-BCC `SMTP_BCC` wie die Kostenrechner-Mails. Ohne `META_PAGE_ID`/`META_PAGE_TOKEN`
+dem Standard-BCC `SMTP_BCC` wie die Kostenrechner-Mails.
+Bestätigung seit Fassung 11 (Registry #174): nach dem Titel ein Übergang (was die Betreuung zu Hause ist),
+dann primundus.de (Link, `utm_medium=lead_mail`) oder gleich Preis und Pflegekräfte, Knopf „Jetzt Preis &
+Pflegekräfte ansehen“; ohne Minuten- und Kontaktdaten-Angabe. Ohne `META_PAGE_ID`/`META_PAGE_TOKEN`
 passiert nichts. Wortlaut: `META_LEAD_TEXTE` in
 `project 3/lib/meta-leads-mails.ts`; Ablauf und Umgebung: Kopf von
 `project 3/lib/meta-leads.ts`.
