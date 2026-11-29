@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
+import Link from 'next/link';
 import { PROGRAMM_NAME } from '@/lib/partner-programm';
 import { IST_ENTWURF, UI } from '@/lib/partner-texte';
 
@@ -29,7 +30,14 @@ export default function PartnerLayout({ children }: { children: React.ReactNode 
         </p>
       )}
       <main className="mx-auto max-w-[880px] px-4 py-8">{children}</main>
-      <footer className="mx-auto max-w-[880px] px-4 pb-10 text-center text-[13px] text-[#6B6B6B]">{UI.kontaktZeile}</footer>
+      <footer className="mx-auto max-w-[880px] px-4 pb-10 text-center text-[13px] text-[#6B6B6B]">
+        <p>{UI.kontaktZeile}</p>
+        {/* Impressum (§ 5 DDG) und Datenschutz wie im Footer des Rechners (components/calculator/Footer.tsx) */}
+        <p className="mt-2 flex justify-center gap-4">
+          <Link href="/impressum" className="underline hover:text-[#2E2E2E]">{UI.impressum}</Link>
+          <Link href="/datenschutz" className="underline hover:text-[#2E2E2E]">{UI.datenschutz}</Link>
+        </p>
+      </footer>
     </div>
   );
 }

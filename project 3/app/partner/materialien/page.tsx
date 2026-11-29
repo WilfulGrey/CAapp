@@ -111,8 +111,10 @@ export default async function MaterialienSeite() {
       <section className={KARTE}>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-bold text-[#1C1C1C]">{UI.beschreibungTitel}</h2>
-          <KopierKnopf text={[BESCHREIBUNG.absatz, ...BESCHREIBUNG.punkte.map((x) => `• ${x}`), BESCHREIBUNG.kontakt].join('\n')} label={UI.textKopieren} />
+          <KopierKnopf text={[BESCHREIBUNG.kennzeichnung, '', BESCHREIBUNG.absatz, ...BESCHREIBUNG.punkte.map((x) => `• ${x}`), BESCHREIBUNG.kontakt].join('\n')} label={UI.textKopieren} />
         </div>
+        <p className="mb-3 text-[13px] text-[#6B6B6B]">{BESCHREIBUNG.hinweis}</p>
+        <p className="mb-3 text-[15px] font-semibold leading-relaxed">{BESCHREIBUNG.kennzeichnung}</p>
         <p className="mb-3 text-[15px] leading-relaxed">{BESCHREIBUNG.absatz}</p>
         <ul className="mb-3 list-disc space-y-1 pl-5 text-[15px]">
           {BESCHREIBUNG.punkte.map((x) => <li key={x}>{x}</li>)}

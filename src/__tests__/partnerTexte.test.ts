@@ -31,6 +31,9 @@ const TEXTE = [
   ...alleTexte(T.STUFEN_TEXTE),
   ...alleTexte(T.ARTEN),
   ...alleTexte(T.HAEKCHEN),
+  T.AUSSCHLUSS_TITEL,
+  ...alleTexte(T.AUSSCHLUSS_3_1),
+  ...alleTexte(T.AUSSCHLUSS_3_3),
   ...alleTexte(T.UI),
   ...alleTexte(T.TESTMODUS),
   ...alleTexte(T.ANMELDE_SEITE),
@@ -42,9 +45,12 @@ describe('Schreibregeln', () => {
     expect(TEXTE.length).toBeGreaterThan(80);
   });
 
-  it('kein „vermitteln“ außer „Vermittlungsgebühr“', () => {
+  it('kein „vermitteln“ außer „Vermittlungsgebühr“, den „Vermittlungsagenturen“ (3.3) und dem Verbot aus 7.2', () => {
     for (const t of TEXTE) {
-      const ohneGebuehr = t.replace(/Vermittlungsgebühr/g, '');
+      const ohneGebuehr = t
+        .replace(/Vermittlungsgebühr/g, '')
+        .replace(/Vermittlungsagenturen/g, '')
+        .replace('Schreiben Sie nicht, Primundus vermittle Pflegekräfte', '');
       expect(ohneGebuehr.toLowerCase(), t).not.toContain('vermittl');
       expect(ohneGebuehr.toLowerCase(), t).not.toContain('vermittel');
     }
@@ -72,13 +78,30 @@ describe('Schreibregeln', () => {
 });
 
 describe('Kennzeichnung', () => {
-  it('B1–B3: der Satz zur Vergütung steht VOR dem Link', () => {
-    for (const id of ['B1', 'B1-du', 'B2', 'B3'] as const) {
-      const m = T.materialien(true).find((x) => x.id === id)!;
+  it('jedes Material mit [LINK]: der Satz zur Vergütung steht VOR dem ersten Link (auch B5 „Was kostet das?“)', () => {
+    const mitLink = T.materialien(true).filter((m) => m.text.includes('[LINK]'));
+    expect(mitLink.map((m) => m.id)).toEqual(['B1', 'B1-du', 'B2', 'B3', 'B5']);
+    for (const m of mitLink) {
       const verguetung = m.text.indexOf('Vergütung');
-      expect(verguetung, id).toBeGreaterThan(-1);
-      expect(verguetung, id).toBeLessThan(m.text.indexOf('[LINK]'));
+      expect(verguetung, m.id).toBeGreaterThan(-1);
+      expect(verguetung, m.id).toBeLessThan(m.text.indexOf('[LINK]'));
     }
+    // Jede Antwort der Liste mit Link trägt den Satz selbst (Partner kopieren auch einzelne Antworten)
+    for (const p of T.ANTWORTLISTE.filter((x) => x.antwort.includes('[LINK]'))) {
+      expect(p.antwort.indexOf('Vergütung'), p.frage).toBeGreaterThan(-1);
+      expect(p.antwort.indexOf('Vergütung'), p.frage).toBeLessThan(p.antwort.indexOf('[LINK]'));
+    }
+  });
+
+  it('Beschreibung von Primundus: beginnt mit „Werbung“ und dem Satz zur Vergütung', () => {
+    expect(T.BESCHREIBUNG.kennzeichnung.startsWith('Werbung')).toBe(true);
+    expect(T.BESCHREIBUNG.kennzeichnung).toContain('Vergütung');
+  });
+
+  it('„Bitte nicht“ übernimmt Bedingungen 7.2 (Wortlaut, nie „vermittelt“)', () => {
+    const satz = T.WERBE_GRENZEN.find((g) => g.includes('Wortlaut'))!;
+    expect(satz).toContain('Preise, Bewertungen, Auszeichnungen und Garantien');
+    expect(satz).toContain('bei Primundus angestellt');
   });
 
   it('B2 beginnt mit „Werbung“', () => {
@@ -99,6 +122,31 @@ describe('Kennzeichnung', () => {
     expect(html.indexOf('Werbung')).toBeLessThan(html.indexOf('href='));
     expect(html.indexOf('Vergütung')).toBeLessThan(html.indexOf('href='));
     expect(html).toContain('rel="sponsored"');
+  });
+});
+
+describe('Anmeldung: Ausschlüsse (Bedingungen 3.1, 3.3, 3.6)', () => {
+  it('jede Gruppe aus 3.1 a–e steht in der sichtbaren Liste', () => {
+    const liste = T.ausschlussGruppen(false).join(' | ');
+    for (const wort of ['Ärztinnen und Ärzte', 'Pflegefachkräfte', 'Sozialdiensten', 'Entlassmanagement', 'Reha-Kliniken', 'Pflegeberater', 'Beratungsbesuche', 'Pflege- und Krankenkassen']) {
+      expect(liste, wort).toContain(wort);
+    }
+  });
+
+  it('3.3 nur mit AUSSCHLUSS_ERWEITERT (Vorschlag E4)', () => {
+    expect(T.ausschlussGruppen(false)).toHaveLength(T.AUSSCHLUSS_3_1.length);
+    expect(T.ausschlussGruppen(true)).toEqual([...T.AUSSCHLUSS_3_1, ...T.AUSSCHLUSS_3_3]);
+    expect(T.AUSSCHLUSS_3_3.join(' ')).toMatch(/Apotheker.*Pflegedienste|Pflegedienste/);
+  });
+
+  it('vier Pflicht-Häkchen, eines für Kunden und Angehörige (3.6)', () => {
+    expect(Object.keys(T.HAEKCHEN)).toEqual(['bedingungen', 'beruf', 'kunde', 'volljaehrig']);
+    expect(T.HAEKCHEN.kunde).toContain('Kundin oder Kunde');
+    expect(T.HAEKCHEN.kunde).toContain('Angehörige');
+  });
+
+  it('Prämienregel nennt die bezahlten Rechnungen (9.1 e)', () => {
+    expect(T.UI.praemieRegel).toContain('Rechnungen');
   });
 });
 

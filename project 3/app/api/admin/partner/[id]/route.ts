@@ -2,7 +2,7 @@ import { istUuid, pruefePartnerAktion } from '@/lib/partner-admin';
 import { PARTNER_SPALTEN, adminAngemeldet, fehlerText, freischalten, json, partnerDb, partnerNachId, type PartnerZeile } from '@/lib/partner-server';
 
 /**
- * PATCH /api/admin/partner/[id] — freischalten (Code + Mail), sperren (Grund, sitzung_version + 1 ⇒
+ * PATCH /api/admin/partner/[id] — freischalten (nur bestätigte Adresse; Code + Mail), sperren (Grund, sitzung_version + 1 ⇒
  * alle Sitzungen ungültig), entsperren (mit Code wieder aktiv, sonst wartet), notiz (Registry #176).
  */
 export const dynamic = 'force-dynamic';
@@ -33,6 +33,8 @@ export async function PATCH(request: Request, { params }: { params: { id: string
     switch (p.e.aktion) {
       case 'freischalten': {
         if (partner.status !== 'wartet') return json({ fehler: `Freischalten geht nur bei „wartet“ (jetzt: ${partner.status}).` }, 409);
+        // Erst nach dem Double-Opt-in: sonst gehört der Zustimmungsnachweis womöglich nicht dem Inhaber der Adresse.
+        if (!partner.email_bestaetigt_am) return json({ fehler: 'Die E-Mail-Adresse ist noch nicht bestätigt. Freischalten erst nach der Bestätigung.' }, 409);
         const r = await freischalten(partner);
         console.log(`[admin/partner] freigeschaltet ${partner.id} code=${r.partner.code}`);
         return json({ ok: true, partner: r.partner, mail: r.mail });

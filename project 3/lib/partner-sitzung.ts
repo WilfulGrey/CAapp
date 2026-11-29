@@ -12,7 +12,7 @@
  * bekommen es nie.
  */
 import { createHmac, timingSafeEqual } from 'crypto';
-import { ARTEN, HAEKCHEN } from './partner-texte';
+import { ARTEN, AUSSCHLUSS_TITEL, HAEKCHEN, ausschlussGruppen } from './partner-texte';
 import { BEDINGUNGEN_VERSION, MAX_FORMULAR_ALTER_MS, MIN_AUSFUELLZEIT_MS, SITZUNG_TAGE } from './partner-programm';
 
 export { ilikeExakt, istTokenFormat, neuerToken, tokenHash } from './bewertungen';
@@ -136,7 +136,8 @@ export const ANMELDUNG_FEHLER = {
   email: 'Bitte geben Sie eine gültige E-Mail-Adresse an.',
   art: 'Bitte wählen Sie aus, als was Sie empfehlen.',
   bedingungen: 'Bitte bestätigen Sie die Teilnahmebedingungen.',
-  beruf: 'Bitte bestätigen Sie, dass Sie keinem ausgeschlossenen Beruf angehören.',
+  beruf: 'Bitte bestätigen Sie, dass Sie keiner der genannten Gruppen angehören.',
+  kunde: 'Bitte bestätigen Sie, dass Sie weder Kundin oder Kunde noch Angehörige oder Angehöriger sind.',
   volljaehrig: 'Bitte bestätigen Sie, dass Sie volljährig sind.',
 } as const;
 
@@ -165,6 +166,7 @@ export function pruefeAnmeldung(body: unknown):
   if (!art) fehler.art = ANMELDUNG_FEHLER.art;
   if (body.bedingungen !== true) fehler.bedingungen = ANMELDUNG_FEHLER.bedingungen;
   if (body.beruf !== true) fehler.beruf = ANMELDUNG_FEHLER.beruf;
+  if (body.kunde !== true) fehler.kunde = ANMELDUNG_FEHLER.kunde;
   if (body.volljaehrig !== true) fehler.volljaehrig = ANMELDUNG_FEHLER.volljaehrig;
   if (Object.keys(fehler).length) return { ok: false, fehler };
   return { ok: true, daten: { name, email: email as string, art: art as PartnerArt } };
@@ -172,13 +174,35 @@ export function pruefeAnmeldung(body: unknown):
 
 export type VerwerfGrund = 'honigtopf' | 'ohne_zeit' | 'zukunft' | 'zu_schnell' | 'zu_alt';
 
-/** Honigtopf-Feld `website` und Mindest-Ausfüllzeit (Muster verwerfGrund in lib/bewertungen.ts).
- *  Verworfene Anmeldungen bekommen dieselbe Antwort wie echte (still). */
-export function anmeldungVerwerfen(body: Record<string, unknown>, jetztMs: number): VerwerfGrund | null {
+/** Startzeit des Formulars, vom Server signiert (beim Ausliefern von /partner). Eine Zahl aus dem
+ *  Body könnte ein Skript frei wählen; den Stempel kann es nur von der Seite holen.
+ *  `f1.<ms>.<hmac>` mit PARTNER_SESSION_SECRET (wirft ohne Geheimnis). */
+export function formularStempel(jetztMs: number, geheimnis: string | undefined): string {
+  const g = geheimnisPruefen(geheimnis);
+  const nutzlast = `f1.${Math.floor(jetztMs)}`;
+  return `${nutzlast}.${signatur(`anmeldung:${nutzlast}`, g)}`;
+}
+
+/** Startzeit aus einem gültigen Stempel, sonst null. */
+export function formularStempelPruefen(wert: unknown, geheimnis: string | undefined): number | null {
+  const g = geheimnisPruefen(geheimnis);
+  if (typeof wert !== 'string') return null;
+  const teile = wert.split('.');
+  if (teile.length !== 3 || teile[0] !== 'f1' || !/^\d{1,15}$/.test(teile[1])) return null;
+  const erwartet = Buffer.from(signatur(`anmeldung:f1.${teile[1]}`, g));
+  const bekommen = Buffer.from(teile[2]);
+  if (erwartet.length !== bekommen.length || !timingSafeEqual(erwartet, bekommen)) return null;
+  return Number(teile[1]);
+}
+
+/** Honigtopf-Feld `website` und Mindest-Ausfüllzeit ab dem signierten Stempel `formular`
+ *  (Muster verwerfGrund in lib/bewertungen.ts). Verworfene Anmeldungen bekommen dieselbe Antwort
+ *  wie echte (still). */
+export function anmeldungVerwerfen(body: Record<string, unknown>, jetztMs: number, geheimnis: string | undefined): VerwerfGrund | null {
   const w = body.website;
   if (w !== undefined && w !== null && (typeof w !== 'string' || w.trim() !== '')) return 'honigtopf';
-  const start = body.gestartet_ms;
-  if (typeof start !== 'number' || !Number.isFinite(start)) return 'ohne_zeit';
+  const start = formularStempelPruefen(body.formular, geheimnis);
+  if (start === null) return 'ohne_zeit';
   if (start > jetztMs + 1000) return 'zukunft';
   const dauer = jetztMs - start;
   if (dauer < MIN_AUSFUELLZEIT_MS) return 'zu_schnell';
@@ -186,7 +210,13 @@ export function anmeldungVerwerfen(body: Record<string, unknown>, jetztMs: numbe
   return null;
 }
 
-/** Nachweis der Pflicht-Häkchen für partners.zustimmung (Bedingungen Ziffer 3.4). */
-export function zustimmungsNachweis(jetzt: Date): { version: string; texte: string[]; at: string } {
-  return { version: BEDINGUNGEN_VERSION, texte: [HAEKCHEN.bedingungen, HAEKCHEN.beruf, HAEKCHEN.volljaehrig], at: jetzt.toISOString() };
+/** Nachweis der Pflicht-Häkchen für partners.zustimmung (Bedingungen Ziffer 3.4): Version, die
+ *  sichtbare Liste der ausgeschlossenen Gruppen und die vier bestätigten Sätze. */
+export function zustimmungsNachweis(jetzt: Date): { version: string; ausschluss: string[]; texte: string[]; at: string } {
+  return {
+    version: BEDINGUNGEN_VERSION,
+    ausschluss: [AUSSCHLUSS_TITEL, ...ausschlussGruppen()],
+    texte: [HAEKCHEN.bedingungen, HAEKCHEN.beruf, HAEKCHEN.kunde, HAEKCHEN.volljaehrig],
+    at: jetzt.toISOString(),
+  };
 }

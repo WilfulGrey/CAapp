@@ -32,12 +32,13 @@ interface Partner {
   sperr_grund: string | null;
   notiz: string | null;
   erstellt_am: string;
-  zaehler: { klicks: number; testKlicks: number; anfragen: number; mitPraemie: number; gebucht: number; offeneFreigaben: number; faellig: number; ausgezahltCent: number };
+  zaehler: { klicks: number; testKlicks: number; anfragen: number; testAnfragen: number; mitPraemie: number; gebucht: number; datumFehlt: number; offeneFreigaben: number; faellig: number; ausgezahltCent: number };
 }
 interface Zuordnung {
   id: string;
   kennung: string;
   quelle: 'link' | 'team';
+  test: boolean;
   angefragt_am: string;
   praemie_moeglich: boolean;
   ausschluss_grund: AusschlussGrund | null;
@@ -47,7 +48,8 @@ interface Zuordnung {
   notiz: string | null;
   benachrichtigt_am: string | null;
   lead: { id: string; email: string | null; vorname: string | null; nachname: string | null; status: string | null; adminUrl: string } | null;
-  stand: { stufe: InterneStufe; grund: KeinePraemieGrund | null; betreuteTage: number; gebuchtAm: string | null; quellen: string[] };
+  weitereLeads: { id: string; adminUrl: string }[];
+  stand: { stufe: InterneStufe; grund: KeinePraemieGrund | null; betreuteTage: number; gebuchtAm: string | null; buchungsdatumFehlt: boolean; fristVorbei: boolean; test: boolean; quellen: string[] };
   payout: { id: string; status: 'freigegeben' | 'ausgezahlt' | 'storniert'; betrag_cent: number; freigegeben_am: string; ausgezahlt_am: string | null; referenz: string | null } | null;
   freigebbar: boolean;
 }
@@ -180,6 +182,7 @@ export default function PartnerAdminPage() {
                   <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_FARBE[p.status]}`}>{p.status}</span>
                   {p.code && <span className="rounded bg-gray-100 px-2 py-0.5 font-mono text-xs">{p.code}</span>}
                   {p.zaehler.offeneFreigaben > 0 && <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white">{p.zaehler.offeneFreigaben} zur Freigabe</span>}
+                  {p.zaehler.datumFehlt > 0 && <span className="rounded-full bg-amber-500 px-2 py-0.5 text-xs font-semibold text-white">{p.zaehler.datumFehlt} Buchungsdatum fehlt</span>}
                 </p>
                 <p className="mt-0.5 text-sm text-gray-600">
                   {p.email} · {ARTEN.find((a) => a.wert === p.art)?.label ?? p.art} · angemeldet {tagText(p.erstellt_am)}
@@ -188,11 +191,13 @@ export default function PartnerAdminPage() {
                 {p.sperr_grund && <p className="mt-0.5 text-sm text-red-700">Sperrgrund: {p.sperr_grund}</p>}
                 {p.notiz && <p className="mt-0.5 text-sm text-gray-500">Notiz: {p.notiz}</p>}
                 <p className="mt-1 text-xs text-gray-500 tabular-nums">
-                  Klicks {p.zaehler.klicks} · Test {p.zaehler.testKlicks} · Anfragen {p.zaehler.anfragen} (mit möglicher Prämie {p.zaehler.mitPraemie}) · gebucht {p.zaehler.gebucht} · fällig {p.zaehler.faellig} · ausgezahlt {euro(p.zaehler.ausgezahltCent)}
+                  Klicks {p.zaehler.klicks} · Test {p.zaehler.testKlicks} · Anfragen {p.zaehler.anfragen} (mit möglicher Prämie {p.zaehler.mitPraemie}) · Probe {p.zaehler.testAnfragen} · gebucht {p.zaehler.gebucht} · fällig {p.zaehler.faellig} · ausgezahlt {euro(p.zaehler.ausgezahltCent)}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                {p.status === 'wartet' && <Knopf farbe="gruen" onClick={() => partnerAktion(p, 'freischalten')}>Freischalten</Knopf>}
+                {/* Freischalten erst nach dem Double-Opt-in (die Route antwortet sonst 409). */}
+                {p.status === 'wartet' && p.email_bestaetigt_am && <Knopf farbe="gruen" onClick={() => partnerAktion(p, 'freischalten')}>Freischalten</Knopf>}
+                {p.status === 'wartet' && !p.email_bestaetigt_am && <span className="self-center text-xs text-gray-500">wartet auf Bestätigung der Adresse (wird nach 7 Tagen gelöscht)</span>}
                 {p.status !== 'gesperrt' && <Knopf onClick={() => partnerAktion(p, 'sperren')}>Sperren</Knopf>}
                 {p.status === 'gesperrt' && <Knopf onClick={() => partnerAktion(p, 'entsperren')}>Entsperren</Knopf>}
                 <Knopf onClick={() => partnerAktion(p, 'notiz')}>Notiz</Knopf>
@@ -240,7 +245,7 @@ function HandZuordnung({ onFertig }: { onFertig: (t: string) => void }) {
     >
       <label className="text-sm sm:col-span-2">Lead-ID oder E-Mail der Anfrage<input required value={d.lead} onChange={(e) => setD({ ...d, lead: e.target.value })} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2" /></label>
       <label className="text-sm">Partner-Code<input required value={d.code} onChange={(e) => setD({ ...d, code: e.target.value.toUpperCase() })} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-mono" /></label>
-      <label className="text-sm">Datum des Gesprächs<input type="date" value={d.gespraech_am} onChange={(e) => setD({ ...d, gespraech_am: e.target.value })} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2" /></label>
+      <label className="text-sm">Datum des Gesprächs (Pflicht)<input type="date" required value={d.gespraech_am} onChange={(e) => setD({ ...d, gespraech_am: e.target.value })} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2" /></label>
       <label className="text-sm sm:col-span-3">Notiz (intern)<input value={d.notiz} onChange={(e) => setD({ ...d, notiz: e.target.value })} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2" /></label>
       <div className="flex items-end gap-2">
         <button type="submit" className="rounded-lg bg-[#5C4A32] px-4 py-2 text-sm font-medium text-white">Zuordnen</button>
@@ -310,21 +315,32 @@ function Zuordnungen({ partnerId, praemieCent, onGeaendert }: { partnerId: strin
         <tbody>
           {zeilen.map((z) => (
             <tr key={z.id} className="border-b align-top last:border-0">
-              <td className="py-2 pr-3 font-mono">{z.kennung}<div className="text-xs text-gray-500">{z.quelle === 'team' ? `von Hand${z.team_gespraech_am ? `, Gespräch ${tagText(z.team_gespraech_am)}` : ''}` : 'Link'}</div></td>
+              <td className="py-2 pr-3 font-mono">{z.kennung}<div className="text-xs text-gray-500">{z.test ? 'Probe (Link testen)' : z.quelle === 'team' ? `von Hand${z.team_gespraech_am ? `, Gespräch ${tagText(z.team_gespraech_am)}` : ''}` : 'Link'}</div></td>
               <td className="py-2 pr-3 tabular-nums">{tagText(z.angefragt_am)}</td>
               <td className="py-2 pr-3">
                 {z.lead ? (
                   <Link href={z.lead.adminUrl} className="text-[#5C4A32] underline">{[z.lead.vorname, z.lead.nachname].filter(Boolean).join(' ') || z.lead.email || z.lead.id.slice(0, 8)}</Link>
                 ) : (
-                  <span className="text-gray-400">Lead gelöscht</span>
+                  <span className="text-gray-400">{z.test ? 'kein Lead (Probe)' : 'Lead gelöscht'}</span>
                 )}
                 {z.lead?.status && <div className="text-xs text-gray-500">{z.lead.status}</div>}
+                {z.weitereLeads.length > 0 && (
+                  <div className="text-xs text-gray-500">
+                    weitere Anfragen dieser Adresse (zählen mit):{' '}
+                    {z.weitereLeads.map((l, i) => (
+                      <span key={l.id}>{i > 0 && ', '}<Link href={l.adminUrl} className="underline">{l.id.slice(0, 8)}</Link></span>
+                    ))}
+                  </div>
+                )}
               </td>
               <td className="py-2 pr-3">
                 <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${STUFE_FARBE[z.stand.stufe]}`}>{STUFE_LABEL[z.stand.stufe]}</span>
                 {z.stand.grund && <div className="text-xs text-gray-500">{GRUND_LABEL[z.stand.grund]}</div>}
+                {z.stand.buchungsdatumFehlt && (
+                  <div className="text-xs font-semibold text-amber-700">Gebucht laut mamamia-Spiegel, Vertragsdatum unbekannt: bitte das Datum aus mamamia als „gebucht“ eintragen (90-Tage-Frist).</div>
+                )}
                 <div className="text-xs text-gray-500">
-                  {z.stand.gebuchtAm ? `gebucht ${tagText(z.stand.gebuchtAm)} (${z.stand.quellen.join(', ')})` : 'keine Buchung bekannt'}
+                  {z.stand.gebuchtAm ? `gebucht ${tagText(z.stand.gebuchtAm)} (${z.stand.quellen.join(', ')})` : z.stand.buchungsdatumFehlt ? `Signale: ${z.stand.quellen.join(', ')}` : 'keine Buchung bekannt'}
                   {z.vier_wochen_manuell_am ? ` · 4 Wochen von Hand ${tagText(z.vier_wochen_manuell_am)}` : ''}
                 </div>
                 {z.notiz && <div className="text-xs text-gray-500">Notiz: {z.notiz}</div>}
@@ -339,8 +355,11 @@ function Zuordnungen({ partnerId, praemieCent, onGeaendert }: { partnerId: strin
                 ) : z.praemie_moeglich ? 'möglich' : 'keine'}
               </td>
               <td className="py-2">
+                {z.test ? (
+                  <Klein onClick={() => { const n = window.prompt('Notiz (intern):', z.notiz ?? ''); if (n !== null) void aktion(z, { aktion: 'notiz', notiz: n }); }}>Notiz</Klein>
+                ) : (
                 <div className="flex flex-wrap gap-1.5">
-                  <Klein onClick={() => mitDatum(z, 'gebucht', 'Gebucht am')}>gebucht</Klein>
+                  <Klein onClick={() => mitDatum(z, 'gebucht', 'Vertrag geschlossen am (aus mamamia)')}>gebucht</Klein>
                   <Klein onClick={() => mitDatum(z, 'vier_wochen', '28 Betreuungstage erreicht am')}>4 Wochen erreicht</Klein>
                   {z.freigebbar && <Klein gruen onClick={() => setFreigabe(z)}>Prämie freigeben</Klein>}
                   {z.payout?.status === 'freigegeben' && <Klein gruen onClick={() => mitDatum(z, 'ausgezahlt', 'Überwiesen am')}>als ausgezahlt markieren</Klein>}
@@ -366,6 +385,7 @@ function Zuordnungen({ partnerId, praemieCent, onGeaendert }: { partnerId: strin
                   {(z.gebucht_manuell_am || z.vier_wochen_manuell_am) && <Klein onClick={() => window.confirm('Daten von Hand (gebucht / 4 Wochen) löschen?') && aktion(z, { aktion: 'zuruecksetzen' })}>zurücksetzen</Klein>}
                   <Klein onClick={() => { const n = window.prompt('Notiz (intern):', z.notiz ?? ''); if (n !== null) void aktion(z, { aktion: 'notiz', notiz: n }); }}>Notiz</Klein>
                 </div>
+                )}
               </td>
             </tr>
           ))}

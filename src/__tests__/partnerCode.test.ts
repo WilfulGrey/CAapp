@@ -160,8 +160,9 @@ describe('Hauptschalter und Adressen', () => {
     expect(programmModus(' live ')).toBe('live');
   });
 
-  it('rechnerZiel: utm ohne Code, Test ohne utm, ohne Code nur Startseite', () => {
-    expect(rechnerZiel('K7M3QX')).toBe('/?start=1&p=K7M3QX&utm_source=partner&utm_medium=empfehlung');
+  it('rechnerZiel: ohne utm (nichts im Tab-Speicher vor der Einwilligung, A5), Test mit ptest, ohne Code nur Startseite', () => {
+    expect(rechnerZiel('K7M3QX')).toBe('/?start=1&p=K7M3QX');
+    expect(rechnerZiel('K7M3QX')).not.toMatch(/utm_/);
     expect(rechnerZiel('K7M3QX', true)).toBe('/?start=1&p=K7M3QX&ptest=1');
     expect(rechnerZiel(null)).toBe('/?start=1');
     expect(rechnerZiel('K7M3QX')).not.toContain('src=');

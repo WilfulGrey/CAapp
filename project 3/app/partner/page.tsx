@@ -3,7 +3,8 @@ import { notFound } from 'next/navigation';
 import { BEDINGUNGEN_URL, partnerLink, tagText } from '@/lib/partner-programm';
 import { partnerSicht, partnerZaehler } from '@/lib/partner-status';
 import { UI } from '@/lib/partner-texte';
-import { anfragenMitStand, basis, fehlerText, klicksVon, modus, partnerAusSitzung, sitzungMoeglich } from '@/lib/partner-server';
+import { formularStempel } from '@/lib/partner-sitzung';
+import { anfragenMitStand, basis, fehlerText, klickZahlen, modus, partnerAusSitzung, sitzungMoeglich, turnstileSiteKey } from '@/lib/partner-server';
 import { PartnerUebersicht, type AnfrageZeile } from './PartnerUebersicht';
 import { PartnerZugang } from './PartnerZugang';
 
@@ -12,7 +13,8 @@ import { PartnerZugang } from './PartnerZugang';
  * Übersicht mit Link, QR, Test, Zählern und Anfragen. PARTNER_PROGRAMM=aus ⇒ 404.
  *
  * An den Browser gehen NUR: Name, Code, Link, Zähler und je Anfrage Tag, Kennung, Stand. Nie
- * Namen, Orte oder Pflegeangaben der Familien (lib/partner-status.ts partnerSicht).
+ * Namen, Orte oder Pflegeangaben der Familien (lib/partner-status.ts partnerSicht). Probe-Anfragen
+ * aus „Link testen“ stehen mit dem Stand „Test-Anfrage“ in der Liste und zählen nicht mit.
  */
 export const dynamic = 'force-dynamic';
 
@@ -43,7 +45,10 @@ export default async function PartnerSeite() {
     );
   }
 
-  if (!partner) return <PartnerZugang bedingungenUrl={BEDINGUNGEN_URL} />;
+  if (!partner) {
+    // Startzeit des Formulars vom Server signiert (Mindest-Ausfüllzeit, lib/partner-sitzung.ts).
+    return <PartnerZugang bedingungenUrl={BEDINGUNGEN_URL} formular={formularStempel(Date.now(), process.env.PARTNER_SESSION_SECRET)} turnstileSiteKey={turnstileSiteKey()} />;
+  }
 
   if (partner.status !== 'aktiv' || !partner.code) {
     return (
@@ -62,9 +67,9 @@ export default async function PartnerSeite() {
   let zaehler = null;
   let ladeFehler: string | null = null;
   try {
-    const [anfragen, klicks] = await Promise.all([anfragenMitStand(partner.id), klicksVon(partner.id)]);
+    const [anfragen, klicks] = await Promise.all([anfragenMitStand(partner.id), klickZahlen(partner.id)]);
     zeilen = anfragen.map((a) => ({ tag: tagText(a.referral.angefragt_am), kennung: a.referral.kennung, sicht: partnerSicht(a.stand) }));
-    zaehler = partnerZaehler(klicks, anfragen.map((a) => ({ stufe: a.stand.stufe, payout: a.payout ? { status: a.payout.status, betrag_cent: a.payout.betrag_cent } : null })));
+    zaehler = partnerZaehler(klicks, anfragen.map((a) => ({ stufe: a.stand.stufe, test: a.referral.test, payout: a.payout ? { status: a.payout.status, betrag_cent: a.payout.betrag_cent } : null })));
   } catch (e) {
     console.error('[partner] Übersicht laden:', fehlerText(e));
     ladeFehler = UI.fehlerAllgemein;

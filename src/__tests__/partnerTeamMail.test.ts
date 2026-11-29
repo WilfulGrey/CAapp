@@ -19,12 +19,15 @@ const lead = { id: 'l1', email: 'k@example.com', vorname: 'Anna', nachname: 'Mü
 
 describe('Team-Mail „Neuer Lead“', () => {
   it('Zeile „Empfohlen von“ unter „Kam über“, maskiert, nicht noch einmal unter „Zusätzliche Daten“', () => {
-    const zeile = empfohlenVonZeile({ art: 'neu', code: 'K7M3QX', name: 'Max <b>Muster</b>', kennung: 'E-7K3MX', praemie_moeglich: true, ausschluss_grund: null });
-    const m = getTeamNotificationTemplate(lead, 'angebot_requested', { quelle: 'rechner', partner: zeile });
-    expect(m.html).toContain('<td><strong>Empfohlen von</strong></td><td>Partner K7M3QX (Max &lt;b&gt;Muster&lt;/b&gt;) · Anfrage E-7K3MX</td>');
+    const m = getTeamNotificationTemplate(lead, 'angebot_requested', { quelle: 'rechner', partner: 'Partner K7M3QX · Anfrage <E-7K3MX>' });
+    expect(m.html).toContain('<td><strong>Empfohlen von</strong></td><td>Partner K7M3QX · Anfrage &lt;E-7K3MX&gt;</td>');
     expect(m.html).not.toContain('<td><strong>partner</strong></td>');
-    expect(m.text).toContain('Empfohlen von: Partner K7M3QX (Max <b>Muster</b>) · Anfrage E-7K3MX');
+    expect(m.text).toContain('Empfohlen von: Partner K7M3QX · Anfrage <E-7K3MX>');
     expect(m.text).not.toMatch(/^partner: /m);
+  });
+
+  it('ohne Namen des Partners (die Mail kann per Standard-BCC bei mamamia landen)', () => {
+    expect(empfohlenVonZeile({ art: 'neu', code: 'K7M3QX', kennung: 'E-7K3MX', praemie_moeglich: true, ausschluss_grund: null })).toBe('Partner K7M3QX · Anfrage E-7K3MX');
   });
 
   it('ohne Partner keine Zeile', () => {
@@ -34,8 +37,8 @@ describe('Team-Mail „Neuer Lead“', () => {
   });
 
   it('Zeilentexte: Ausschluss mit Grund, schon zugeordnet, unbekannter Code', () => {
-    expect(empfohlenVonZeile({ art: 'neu', code: 'K7M3QX', name: 'Max', kennung: 'E-7K3MX', praemie_moeglich: false, ausschluss_grund: 'bestandskunde' })).toBe('Partner K7M3QX (Max) · Anfrage E-7K3MX – keine Prämie: Bestandskunde');
-    expect(empfohlenVonZeile({ art: 'vorhanden', code: 'K7M3QX', name: null, kennung: 'E-7K3MX', praemie_moeglich: true, ausschluss_grund: null })).toBe('Partner K7M3QX · Anfrage E-7K3MX (schon zugeordnet)');
+    expect(empfohlenVonZeile({ art: 'neu', code: 'K7M3QX', kennung: 'E-7K3MX', praemie_moeglich: false, ausschluss_grund: 'bestandskunde' })).toBe('Partner K7M3QX · Anfrage E-7K3MX – keine Prämie: Bestandskunde');
+    expect(empfohlenVonZeile({ art: 'vorhanden', code: 'K7M3QX', kennung: 'E-7K3MX', praemie_moeglich: true, ausschluss_grund: null })).toBe('Partner K7M3QX · Anfrage E-7K3MX (schon zugeordnet)');
     expect(empfohlenVonZeile({ art: 'unbekannt', code: 'ZZZZZZ' })).toBe('Partner-Code ZZZZZZ unbekannt oder gesperrt, nicht zugeordnet');
     expect(empfohlenVonZeile(null)).toBeNull();
   });
@@ -55,9 +58,12 @@ describe('Rechner trägt den Code (Quelltext)', () => {
     expect(formular).toContain('...(partnerCode() ? { partnerCode: partnerCode() } : {}),');
   });
 
-  it('alle drei Absende-Wege sind im Testmodus gesperrt', () => {
-    expect(formular.match(/if \(partnerTestRef\.current\) return; \/\/ Testmodus: keine Anfrage/g)).toHaveLength(3);
+  it('alle drei Absende-Wege legen im Testmodus eine Probe-Anfrage an statt eines Leads', () => {
+    expect(formular.match(/if \(partnerTestRef\.current\) \{ probeAnfrageSenden\(partnerTestRef\.current\); return; \} \/\/ Testmodus: Probe-Anfrage statt Lead/g)).toHaveLength(3);
     expect(formular).toContain('{partnerTest && <PartnerTestHinweis code={partnerTest} />}');
+    // Die Absendung meldet den Testmodus nur, wenn er bestätigt ist; 409 zeigt den Testmodus-Hinweis
+    expect(formular).toContain('...(partnerTestRef.current ? { partnerTest: true } : {}),');
+    expect(formular).toContain('if (response.status === 409) throw new TestmodusFehler();');
   });
 
   it('p steht NICHT in AD_PARAM_KEYS (kein Weg über analytics_sessions oder Klick-IDs an leads)', () => {

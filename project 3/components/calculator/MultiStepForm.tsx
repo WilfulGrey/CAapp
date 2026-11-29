@@ -7,7 +7,8 @@ import Image from "next/image";
 import { analytics, variantenSeite, websiteHerkunft } from "@/lib/analytics";
 import { websiteEinstieg } from "@/lib/website-einstieg";
 import { partnerCode } from "@/lib/partner-code";
-import { PartnerTestHinweis, usePartnerTestmodus } from "@/components/calculator/PartnerTestmodus";
+import { PartnerTestHinweis, probeAnfrageSenden, usePartnerTestmodus } from "@/components/calculator/PartnerTestmodus";
+import { TESTMODUS } from "@/lib/partner-texte";
 import { cookieConsent } from "@/lib/cookie-consent";
 import { scrollToCalculator, isCalculatorAligned, OPEN_CALCULATOR_EVENT } from "@/lib/scroll-to-calculator";
 import { useFormTracking } from "@/hooks/use-form-tracking";
@@ -29,6 +30,16 @@ import { kontaktStandard, kontaktVariante, KNOPF_KONTAKT, STUFEN, STUFEN_FEHLER,
 import { antwortPortal, EinleitungPortal, FortschrittPortal, KNOPF_ANGEBOT, KONTAKT_FERTIG, KOPF_FRAGEN, KopfleistePortal, MINI_ABLAUF, PM, SCHATTEN_LIFT, SheetGrundPortal, TitelPortal, UnterDemFormularPortal, UnterDemKnopfPortal, UnterDemKontaktPortal, usePortalLook } from "@/components/calculator/FormularPortal";
 
 const EMAIL_MUSTER = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/* Registry #176: /api/angebot-anfordern antwortet 409, wenn der Testmodus gemeldet und die Sitzung des
+   Partners bestätigt ist — dann statt des allgemeinen Fehlers der Hinweis zum Testmodus. */
+class TestmodusFehler extends Error {
+  constructor() {
+    super(TESTMODUS.sperre);
+    // tsconfig target es5: ohne das schlägt `instanceof` bei Unterklassen von Error fehl.
+    Object.setPrototypeOf(this, TestmodusFehler.prototype);
+  }
+}
 
 /** Grüner Haken der Punkte unter dem Hero-Knopf (wie im Portal, Registry #158). */
 function HakenGruen() {
@@ -373,8 +384,8 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
     acceptPrivacy: '',
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
-  /* Partnerprogramm (Registry #176): Testmodus aus „Link testen“ ⇒ Hinweis oben, Absenden gesperrt
-     (auch serverseitig, /api/angebot-anfordern antwortet 409). */
+  /* Partnerprogramm (Registry #176): Testmodus aus „Link testen“ ⇒ Hinweis oben; die drei Absende-Wege
+     legen statt eines Leads eine Probe-Anfrage an (/api/partner/probe, nur partner_referrals). */
   const partnerTest = usePartnerTestmodus();
   const partnerTestRef = useRef<string | null>(null);
   partnerTestRef.current = partnerTest;
@@ -816,6 +827,8 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
         ...(fbTokenRef.current ? { fbToken: fbTokenRef.current } : {}),
         // Registry #176: Partner-Code aus ?p= (nur Arbeitsspeicher/Adresse); die Zuordnung macht der Server.
         ...(partnerCode() ? { partnerCode: partnerCode() } : {}),
+        // Nur im bestätigten Testmodus (im Testmodus geht ohnehin die Probe-Anfrage statt dieses Aufrufs).
+        ...(partnerTestRef.current ? { partnerTest: true } : {}),
         careStartTiming: state.careStartTiming,
         adParams: analytics.getAdParams(),
         // Von welcher Seite kam die Anfrage (Martin, 27.08.). Die
@@ -838,6 +851,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
         },
       }),
     });
+    if (response.status === 409) throw new TestmodusFehler();
     if (!response.ok) {
       throw new Error('Fehler beim Senden');
     }
@@ -932,7 +946,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
     setKontaktServerFehler('');
     const erstes = (['name', 'email', 'phone'] as const).find((k) => f[k]);
     if (erstes) { document.getElementById(KONTAKT_FELD_ID[erstes])?.focus(); return; }
-    if (partnerTestRef.current) return; // Testmodus: keine Anfrage
+    if (partnerTestRef.current) { probeAnfrageSenden(partnerTestRef.current); return; } // Testmodus: Probe-Anfrage statt Lead
     zaehle('absenden_geklickt', zaehlVariante());
     setIsSubmitting(true);
     try {
@@ -945,7 +959,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
     } catch (error) {
       console.error('Error:', error);
       zaehle('absenden_fehler', zaehlVariante());
-      setKontaktServerFehler(KONTAKT_SEITE.fehler.speichern);
+      setKontaktServerFehler(error instanceof TestmodusFehler ? TESTMODUS.sperre : KONTAKT_SEITE.fehler.speichern);
       setIsSubmitting(false);
     }
   };
@@ -954,7 +968,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
     if (!validateForm()) {
       return;
     }
-    if (partnerTestRef.current) return; // Testmodus: keine Anfrage
+    if (partnerTestRef.current) { probeAnfrageSenden(partnerTestRef.current); return; } // Testmodus: Probe-Anfrage statt Lead
     zaehle('absenden_geklickt', zaehlVariante());
     setIsSubmitting(true);
 
@@ -976,7 +990,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
     } catch (error) {
       console.error('Error:', error);
       zaehle('absenden_fehler', zaehlVariante());
-      alert('Es ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut.');
+      alert(error instanceof TestmodusFehler ? TESTMODUS.sperre : 'Es ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut.');
     } finally {
       setIsSubmitting(false);
     }
@@ -1006,7 +1020,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
       if (!EMAIL_MUSTER.test(formData.email.trim())) { setStufenFehler(STUFEN.email.fehler); return; }
       setStufenFehler('');
       if (leadGespeichert) { setStufe('telefon'); return; }
-      if (partnerTestRef.current) return; // Testmodus: keine Anfrage
+      if (partnerTestRef.current) { probeAnfrageSenden(partnerTestRef.current); return; } // Testmodus: Probe-Anfrage statt Lead
       zaehle('absenden_geklickt', zaehlVariante());
       setIsSubmitting(true);
       try {
@@ -1019,7 +1033,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
       } catch (error) {
         console.error('Error:', error);
         zaehle('absenden_fehler', zaehlVariante());
-        setStufenFehler(STUFEN_FEHLER.speichern);
+        setStufenFehler(error instanceof TestmodusFehler ? TESTMODUS.sperre : STUFEN_FEHLER.speichern);
       } finally {
         setIsSubmitting(false);
       }

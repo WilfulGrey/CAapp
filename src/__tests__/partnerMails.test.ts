@@ -60,6 +60,12 @@ describe('Vorlagen', () => {
     expect(m.text.startsWith('Guten Tag Max Muster,')).toBe(true);
   });
 
+  it('Anmeldelink an eine unbestätigte Adresse: ohne Namen (der Name kommt von wem auch immer das Formular ausfüllte)', () => {
+    const m = anmeldelinkMail({ name: null, email: 'fremd@example.de' }, `${BASIS}/api/partner/anmelden?token=abc`, BASIS);
+    expect(m.text.startsWith('Guten Tag,')).toBe(true);
+    expect(m.html).toContain('Guten Tag,</p>');
+  });
+
   it('Freigeschaltet: Code und Link zum Partnerbereich', () => {
     const m = freigeschaltetMail(PARTNER, 'K7M3QX', `${BASIS}/partner`, BASIS);
     expect(m.text).toContain('Ihr Partner-Code lautet K7M3QX');

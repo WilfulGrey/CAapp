@@ -40,10 +40,12 @@ function knopf(url: string, label: string): string {
       </p>`;
 }
 
-/** Eine Partner-Mail: Anrede, Text, Knopf, Zeilen nach dem Knopf, Gruß. `an` füllt die Fußzeile „versendet an“. */
+/** Eine Partner-Mail: Anrede, Text, Knopf, Zeilen nach dem Knopf, Gruß. `an` füllt die Fußzeile „versendet an“.
+ *  `name` null ⇒ „Guten Tag,“ (unbestätigte Adresse: der Name stammt von wem auch immer das Formular
+ *  ausgefüllt hat und darf nicht als Anrede in einer fremden Mailbox landen). */
 function partnerMail(p: {
   an: string;
-  name: string;
+  name: string | null;
   betreff: string;
   vorschau: string;
   zeilen: string[];
@@ -51,7 +53,8 @@ function partnerMail(p: {
   nachKnopf?: string[];
   basis: string;
 }): EmailTemplate {
-  const anrede = `Guten Tag ${p.name.trim()},`;
+  const name = p.name?.trim();
+  const anrede = name ? `Guten Tag ${name},` : 'Guten Tag,';
   const nach = p.nachKnopf ?? [];
   const content = [
     absatz(anrede),
@@ -81,7 +84,9 @@ export interface PartnerEmpfaenger {
   email: string;
 }
 
-export function anmeldelinkMail(partner: PartnerEmpfaenger, link: string, basis: string): EmailTemplate {
+/** Anmeldelink. `name` nur bei bestätigter Adresse (lib/partner-server.ts anmeldelinkSenden), sonst
+ *  null: Wer eine fremde Adresse anmeldet, bestimmt sonst den ersten Satz der Mail. */
+export function anmeldelinkMail(partner: { name: string | null; email: string }, link: string, basis: string): EmailTemplate {
   const t = MAIL_TEXTE.anmeldelink;
   return partnerMail({
     an: partner.email,

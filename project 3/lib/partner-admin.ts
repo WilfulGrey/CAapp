@@ -19,6 +19,7 @@ export const ZUORDNUNG_AKTIONEN = [
 ] as const;
 export type ZuordnungAktion = (typeof ZUORDNUNG_AKTIONEN)[number];
 
+/** Gründe, die das Team wählen kann ('test' gehört nur zu Probe-Anfragen). */
 export const AUSSCHLUSS_GRUENDE: readonly AusschlussGrund[] = ['schon_bekannt', 'bestandskunde', 'selbst', 'team'];
 
 export const STUFE_LABEL: Record<InterneStufe, string> = {
@@ -36,15 +37,20 @@ export const GRUND_LABEL: Record<KeinePraemieGrund, string> = {
   bestandskunde: 'Bestandskunde',
   selbst: 'Selbstempfehlung',
   team: 'vom Team ausgeschlossen',
+  test: 'Probe-Anfrage (Link testen)',
   nicht_gebucht: 'nicht innerhalb von 90 Tagen gebucht',
   vor_28_tagen_beendet: 'vor dem 28. Tag beendet',
 };
 
-/** Prüfpunkte im Bestätigungsdialog „Prämie freigeben“ (Bedingungen 9.1, Anhang B 2–4). */
+/** Prüfpunkte im Bestätigungsdialog „Prämie freigeben“ (Bedingungen 9.1, 11.2, Anhang A/B 2–4).
+ *  Telefon und Name gegen ältere Anfragen: die Neu-Prüfung vergleicht nur E-Mail-Adressen, und in
+ *  `leads` darf der öffentliche Schlüssel heute Zeilen ändern (Memory prod-rls-anon-offen). */
 export const FREIGABE_PRUEFPUNKTE: readonly string[] = [
-  'Haushalt ist neu (kein Vertrag, keine Anfrage in den 90 Tagen davor; auch Telefon und Einsatzadresse geprüft)',
+  'Haushalt ist neu (kein Vertrag, keine Anfrage in den 90 Tagen davor; auch Telefon, Name und Einsatzadresse gegen ältere Anfragen geprüft)',
+  'Betreuungsvertrag innerhalb von 90 Tagen nach der Anfrage geschlossen (Datum in mamamia geprüft)',
+  'Buchung und 28 Betreuungstage in mamamia bestätigt',
   'Rechnungen der ersten 28 Betreuungstage sind bezahlt',
-  'Buchung und Betreuungstage in mamamia bestätigt',
+  'Bei Zuordnung von Hand: Code im ersten Gespräch zu dieser Anfrage genannt (Datum vermerkt)',
 ];
 
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
@@ -128,9 +134,11 @@ export function istUuid(w: unknown): boolean {
   return typeof w === 'string' && UUID.test(w);
 }
 
-/** Zuordnung von Hand: Lead über ID oder E-Mail, Code, optional Datum des Gesprächs. */
+/** Zuordnung von Hand: Lead über ID oder E-Mail, Code und Datum des Gesprächs, in dem die Familie den
+ *  Code genannt hat (Pflicht: Bedingungen 11.2 lässt den Code nur im ersten Gespräch zu, Anhang A
+ *  verlangt den Vermerk mit Datum). */
 export function pruefeHandZuordnung(body: unknown):
-  | { ok: true; e: { lead: { id: string } | { email: string }; code: string; gespraechAm: string | null; notiz: string | null } }
+  | { ok: true; e: { lead: { id: string } | { email: string }; code: string; gespraechAm: string; notiz: string | null } }
   | { ok: false; fehler: string } {
   const b = objekt(body);
   if (!b) return { ok: false, fehler: 'Ungültige Anfrage.' };
@@ -142,6 +150,6 @@ export function pruefeHandZuordnung(body: unknown):
   if (!lead) return { ok: false, fehler: 'Bitte Lead-ID oder E-Mail-Adresse der Anfrage angeben.' };
   const code = typeof b.code === 'string' ? b.code.trim().toUpperCase() : '';
   if (!/^[A-HJKMNP-Z2-9]{6}$/.test(code)) return { ok: false, fehler: 'Bitte einen gültigen Partner-Code angeben.' };
-  if (b.gespraech_am !== undefined && b.gespraech_am !== null && b.gespraech_am !== '' && !istDatum(b.gespraech_am)) return { ok: false, fehler: 'Datum des Gesprächs ungültig.' };
-  return { ok: true, e: { lead, code, gespraechAm: istDatum(b.gespraech_am) ? b.gespraech_am : null, notiz: text(b.notiz, 2000) } };
+  if (!istDatum(b.gespraech_am)) return { ok: false, fehler: 'Bitte das Datum des Gesprächs angeben, in dem der Code genannt wurde (JJJJ-MM-TT).' };
+  return { ok: true, e: { lead, code, gespraechAm: b.gespraech_am, notiz: text(b.notiz, 2000) } };
 }

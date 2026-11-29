@@ -1,9 +1,10 @@
 // @vitest-environment node
 /*
  * Partnerprogramm (Registry #176) im echten Handler /api/angebot-anfordern (Muster
- * leadEventMesspunkte.test.ts): Testmodus-Sperre VOR findOrCreateLead, Zuordnung mit Neu-Prüfung
- * („erster Partner gewinnt“, nur neue Familien), Zeile in der Team-Mail, Partner-Mail ohne
- * Kundendaten — und: ein Fehler in der Zuordnung lässt die Anfrage durch.
+ * leadEventMesspunkte.test.ts): Testmodus-Sperre VOR findOrCreateLead (nur mit `partnerTest`),
+ * Zuordnung mit Neu-Prüfung („erster Partner gewinnt“ für die Familie über alle Leads der Adresse,
+ * nur neue Familien), Zeile in der Team-Mail ohne Namen des Partners, Partner-Mail ohne Kundendaten
+ * und nur mit Schalter MAIL_JE_ANFRAGE — und: ein Fehler in der Zuordnung lässt die Anfrage durch.
  *
  * Die Partner-Logik ist ECHT (lib/partner-server.ts + pure Module), Supabase ist die Speicher-
  * Attrappe test/fixtures/partnerFakeDb.ts. Alles andere des Handlers ist ersetzt, für beide
@@ -11,6 +12,13 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FakeDb } from '../../test/fixtures/partnerFakeDb';
+
+const { schalter } = vi.hoisted(() => ({ schalter: { mailJeAnfrage: false } }));
+// MAIL_JE_ANFRAGE ist im Code eine Konstante (Standard false, A6); hier umschaltbar, um beide Wege zu prüfen.
+vi.mock('../../project 3/lib/partner-programm', async (original) => {
+  const echt = (await original()) as Record<string, unknown>;
+  return { ...echt, get MAIL_JE_ANFRAGE() { return schalter.mailJeAnfrage; } };
+});
 
 const { db, sendEmail, findOrCreateLead, teamVorlage } = vi.hoisted(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://test.supabase.co';
@@ -68,6 +76,7 @@ vi.mock('@/lib/partner-server', async () => import('../../project 3/lib/partner-
 
 import { POST } from '../../project 3/app/api/angebot-anfordern/route';
 import { sitzungsWert } from '../../project 3/lib/partner-sitzung';
+import { anfragenMitStand } from '../../project 3/lib/partner-server';
 
 const GEHEIM = 's'.repeat(40);
 const P_ID = '11111111-2222-4333-8444-555555555555';
@@ -112,14 +121,15 @@ beforeEach(() => {
   process.env.PARTNER_PROGRAMM = 'test';
   process.env.PARTNER_SESSION_SECRET = GEHEIM;
   process.env.PARTNER_MAILS_TEST_AN = 'test-postfach@example.de';
+  schalter.mailJeAnfrage = false;
 });
 
 const teamZusatz = () => (teamVorlage.mock.calls[0]?.[2] ?? {}) as Record<string, unknown>;
 const partnerMails = () => sendEmail.mock.calls.filter((a) => String((a[1] as { subject: string }).subject).includes('Partner-Link'));
 
 describe('Testmodus-Sperre', () => {
-  it('Cookie des Partners + eigener Code ⇒ 409, kein findOrCreateLead, keine Mail, kein Schreibzugriff', async () => {
-    const r = await senden({ ...ANFRAGE, partnerCode: 'K7M3QX' }, partnerCookie());
+  it('Testmodus gemeldet + Cookie des Partners + eigener Code ⇒ 409, kein findOrCreateLead, keine Mail, kein Schreibzugriff', async () => {
+    const r = await senden({ ...ANFRAGE, partnerCode: 'K7M3QX', partnerTest: true }, partnerCookie());
     await warten();
     expect(r.status).toBe(409);
     expect(r.body.error).toBe('Testmodus');
@@ -128,10 +138,23 @@ describe('Testmodus-Sperre', () => {
     expect(db.zugriffe.filter((z) => z.art !== 'select')).toEqual([]);
   });
 
-  it('Cookie des Partners, aber fremder Code ⇒ normale Anfrage', async () => {
-    const r = await senden({ ...ANFRAGE, partnerCode: 'ABCDEF' }, partnerCookie());
+  it('Befund 30.11.: Cookie + eigener Code OHNE Testmodus ⇒ die Anfrage geht durch (Partner füllt mit einer Familie aus)', async () => {
+    const r = await senden({ ...ANFRAGE, partnerCode: 'K7M3QX' }, partnerCookie());
+    await warten();
     expect(r.status).toBe(200);
     expect(findOrCreateLead).toHaveBeenCalledTimes(1);
+    expect(db.tabellen.partner_referrals).toHaveLength(1);
+  });
+
+  it('Cookie des Partners, aber fremder Code ⇒ normale Anfrage (auch mit partnerTest)', async () => {
+    const r = await senden({ ...ANFRAGE, partnerCode: 'ABCDEF', partnerTest: true }, partnerCookie());
+    expect(r.status).toBe(200);
+    expect(findOrCreateLead).toHaveBeenCalledTimes(1);
+  });
+
+  it('partnerTest ohne Sitzung sperrt nichts', async () => {
+    const r = await senden({ ...ANFRAGE, partnerCode: 'K7M3QX', partnerTest: true });
+    expect(r.status).toBe(200);
   });
 
   it('ptest ohne Sitzung sperrt nichts (geteilter Testlink): die Familie kann absenden', async () => {
@@ -142,14 +165,25 @@ describe('Testmodus-Sperre', () => {
 });
 
 describe('Zuordnung', () => {
-  it('neue Familie: Zuordnung mit Prämie möglich, Team-Zeile, Partner-Mail nur mit Kennung und Tag', async () => {
+  it('neue Familie: Zuordnung mit Prämie möglich, Team-Zeile ohne Namen, Ereignis nur mit Kennung; Standard: keine Partner-Mail', async () => {
     const r = await senden({ ...ANFRAGE, partnerCode: 'k7m3qx' });
     await warten();
     expect(r.status).toBe(200);
     const [ref] = db.tabellen.partner_referrals as Array<Record<string, unknown>>;
     expect(ref).toMatchObject({ partner_id: P_ID, quelle: 'link', praemie_moeglich: true, ausschluss_grund: null });
     expect(String(ref.kennung)).toMatch(/^E-[A-HJKMNP-Z2-9]{5}$/);
-    expect(teamZusatz().partner).toBe(`Partner K7M3QX (Max Muster) · Anfrage ${ref.kennung}`);
+    expect(teamZusatz().partner).toBe(`Partner K7M3QX · Anfrage ${ref.kennung}`);
+    const ev = (db.tabellen.lead_events as Array<Record<string, unknown>>).find((e) => e.event_type === 'partner_zugeordnet');
+    expect(ev?.metadata).toEqual({ kennung: ref.kennung });
+    expect(partnerMails()).toHaveLength(0);
+    expect(ref.benachrichtigt_am).toBeNull();
+  });
+
+  it('mit MAIL_JE_ANFRAGE: Partner-Mail nur mit Kennung und Tag', async () => {
+    schalter.mailJeAnfrage = true;
+    await senden({ ...ANFRAGE, partnerCode: 'k7m3qx' });
+    await warten();
+    const [ref] = db.tabellen.partner_referrals as Array<Record<string, unknown>>;
 
     const mails = partnerMails();
     expect(mails).toHaveLength(1);
@@ -186,13 +220,36 @@ describe('Zuordnung', () => {
     expect((db.tabellen.partner_referrals[0] as Record<string, unknown>).partner_id).toBe(P_ID);
   });
 
-  it('Familie hat in den 90 Tagen davor schon angefragt ⇒ keine Prämie (schon bekannt), Partner wird trotzdem benachrichtigt', async () => {
+  it('Familie hat in den 90 Tagen davor schon angefragt ⇒ keine Prämie (schon bekannt), auch mit MAIL_JE_ANFRAGE keine Partner-Mail', async () => {
+    schalter.mailJeAnfrage = true;
     db.tabellen.leads.push({ id: 'alt-lead', email: 'Erika@Familie.de', status: 'nicht_interessiert', created_at: new Date(Date.now() - 10 * 86400_000).toISOString() });
     await senden({ ...ANFRAGE, partnerCode: 'K7M3QX' });
     await warten();
     expect(db.tabellen.partner_referrals[0]).toMatchObject({ praemie_moeglich: false, ausschluss_grund: 'schon_bekannt' });
     expect(String(teamZusatz().partner)).toContain('keine Prämie: schon bekannt');
-    expect(partnerMails()).toHaveLength(1);
+    expect(partnerMails()).toHaveLength(0);
+  });
+
+  it('Befund 30.11.: zweiter Lead derselben Familie (andere Schreibweise) über Partner B ⇒ bleibt bei A, Buchung auf dem neuen Lead zählt für A', async () => {
+    const B = { ...PARTNER, id: '22222222-2222-4333-8444-555555555555', code: 'ABCDEF', email: 'b@partner.de' };
+    db.tabellen.partners.push(B);
+    await senden({ ...ANFRAGE, partnerCode: 'K7M3QX' }); // Lead L1, Partner A
+    const l1 = (db.tabellen.leads as Array<{ id: string }>)[0].id;
+    teamVorlage.mockClear();
+    await senden({ ...ANFRAGE, email: 'Erika@Familie.de', partnerCode: 'ABCDEF' }); // findOrCreateLead legt L2 an
+    const l2 = (db.tabellen.leads as Array<{ id: string }>)[1].id;
+    expect(l2).not.toBe(l1);
+    expect(db.tabellen.partner_referrals).toHaveLength(1);
+    expect((db.tabellen.partner_referrals[0] as Record<string, unknown>)).toMatchObject({ partner_id: P_ID, lead_id: l1 });
+    expect(String(teamZusatz().partner)).toMatch(/^Partner K7M3QX · Anfrage E-[A-Z0-9]{5} \(schon zugeordnet\)$/);
+
+    // Die Familie bucht über L2: Annahme im Portal + Job in lead_jobs
+    db.tabellen.lead_application_acceptances = [{ lead_id: l2, application_id: 1, accepted_at: new Date().toISOString() }];
+    db.tabellen.lead_jobs = [{ id: 'j1', lead_id: l2, status: 'gebucht', anreise: null, abreise: null, pflegekraft: 'Anna' }];
+    const [a] = await anfragenMitStand(P_ID);
+    expect(a.weitereLeadIds).toEqual([l2]);
+    expect(a.stand).toMatchObject({ stufe: 'gebucht', buchungsdatumFehlt: false });
+    expect(a.stand.gebuchtAm).not.toBeNull();
   });
 
   it('Selbstempfehlung ⇒ keine Prämie', async () => {
@@ -223,14 +280,14 @@ describe('Zuordnung', () => {
 
   it('Testmodus-Prüfung fehlgeschlagen (DB weg) ⇒ die Anfrage geht normal durch', async () => {
     db.kaputt = 'partners';
-    const r = await senden({ ...ANFRAGE, partnerCode: 'K7M3QX' }, partnerCookie());
+    const r = await senden({ ...ANFRAGE, partnerCode: 'K7M3QX', partnerTest: true }, partnerCookie());
     expect(r.status).toBe(200);
     expect(findOrCreateLead).toHaveBeenCalledTimes(1);
   });
 
   it('PARTNER_PROGRAMM=aus: keine Sperre, keine Zuordnung, keine Partner-Zeile, keine Partner-Mail', async () => {
     process.env.PARTNER_PROGRAMM = 'aus';
-    const r = await senden({ ...ANFRAGE, partnerCode: 'K7M3QX' }, partnerCookie());
+    const r = await senden({ ...ANFRAGE, partnerCode: 'K7M3QX', partnerTest: true }, partnerCookie());
     await warten();
     expect(r.status).toBe(200);
     expect(db.tabellen.partner_referrals ?? []).toEqual([]);

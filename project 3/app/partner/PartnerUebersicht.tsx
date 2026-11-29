@@ -26,6 +26,7 @@ const STAND_FARBE: Record<PartnerSicht['key'], string> = {
   praemie_faellig: 'bg-[#3D7A5C] text-white',
   ausgezahlt: 'bg-[#2A5C3F] text-white',
   keine_praemie: 'bg-[#F7F5F1] text-[#6B6B6B]',
+  test: 'border border-dashed border-[#C9BCA8] bg-white text-[#6B5A44]',
 };
 
 export function KopierKnopf({ text, label = UI.kopieren, className = '' }: { text: string; label?: string; className?: string }) {
@@ -110,6 +111,7 @@ export function PartnerUebersicht(p: { name: string; code: string; link: string;
             <Zahl wert={z.klicks} label={UI.zaehler.klicks} />
             <Zahl wert={z.testKlicks} label={UI.zaehler.testKlicks} />
             <Zahl wert={z.anfragen} label={UI.zaehler.anfragen} />
+            {z.testAnfragen > 0 && <Zahl wert={z.testAnfragen} label={UI.zaehler.testAnfragen} />}
             {z.gebucht !== null && <Zahl wert={z.gebucht} label={UI.zaehler.gebucht} />}
             <Zahl wert={z.faellig.anzahl} label={UI.zaehler.faellig} zusatz={euro(z.faellig.cent)} />
             <Zahl wert={z.ausgezahlt.anzahl} label={UI.zaehler.ausgezahlt} zusatz={euro(z.ausgezahlt.cent)} />
@@ -134,7 +136,7 @@ export function PartnerUebersicht(p: { name: string; code: string; link: string;
               </thead>
               <tbody>
                 {p.zeilen.map((a) => (
-                  <tr key={a.kennung} className="border-b border-[#F0EDE8] last:border-0">
+                  <tr key={a.kennung} className="border-b border-[#F0EDE8] last:border-0" data-partner-stand={a.sicht.key}>
                     <td className="py-2.5 pr-4 tabular-nums">{a.tag}</td>
                     <td className="py-2.5 pr-4 font-mono">{a.kennung}</td>
                     <td className="py-2.5"><span className={`inline-block rounded-full px-3 py-1 text-[13px] font-semibold ${STAND_FARBE[a.sicht.key]}`}>{a.sicht.text}</span></td>
@@ -144,7 +146,7 @@ export function PartnerUebersicht(p: { name: string; code: string; link: string;
             </table>
           </div>
         )}
-        <p className="mt-4 text-[13px] text-[#6B6B6B]">{UI.datenschutz}</p>
+        <p className="mt-4 text-[13px] text-[#6B6B6B]">{UI.anfragenDatenschutz}</p>
       </section>
     </div>
   );

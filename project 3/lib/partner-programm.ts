@@ -32,17 +32,28 @@ export const KENNUNG_LAENGE = 5;
 export type PartnerCodeSpeicher = 'adresse' | 'tab';
 export const PARTNER_CODE_SPEICHER: PartnerCodeSpeicher = 'adresse';
 
-/** Dürfen Partner „In Beratung“ und „Gebucht“ sehen (Rechtsfrage A6, Art. 9 DSGVO)? Standard laut
- *  Martins Auftrag ja; vor `live` mit dem Anwalt klären. false ⇒ nur Eingegangen / Prämie fällig /
- *  Ausgezahlt / Keine Prämie. */
-export const ZWISCHENSTUFEN_ZEIGEN = true;
+/** Dürfen Partner „In Beratung“ und „Gebucht“ sehen (Rechtsfrage A6, Art. 9 DSGVO)? Schon „Gebucht“
+ *  verrät bei einer einzelnen Empfehlung, dass eine bekannte Person betreut wird; die Familie erfährt
+ *  im Rechner davon nichts. Deshalb aus, bis A6 geklärt ist UND Rechner-Hinweis, Datenschutzerklärung
+ *  und Bedingungen 12.3 zum Umfang passen. false ⇒ Partner sieht Eingegangen / Prämie fällig /
+ *  Ausgezahlt; „Keine Prämie“ (außer Selbstempfehlung) erst nach Ablauf der 90-Tage-Frist. */
+export const ZWISCHENSTUFEN_ZEIGEN = false;
+
+/** Mail „Neue Anfrage über Ihren Partner-Link“ je Anfrage (Rechtsfrage A6: Zeitpunkt und Zusammenhang
+ *  machen die Familie erkennbar; Bedingungen 12.1 sieht eine Monatsübersicht vor). false ⇒ keine Mail,
+ *  der Partner sieht die Anfrage im Partnerbereich. Bei praemie_moeglich = false nie eine Mail. */
+export const MAIL_JE_ANFRAGE = false;
+
+/** Ausschlüsse der Bedingungen 3.3 (andere Heilberufe, Pflegedienste, MD …) zusätzlich zu 3.1 im
+ *  Pflicht-Häkchen. Vorschlag aus Anhang A (E4: „alle übernehmen“); Martin entscheidet, Anwalt prüft A1. */
+export const AUSSCHLUSS_ERWEITERT = true;
 
 /** Teilnahmebedingungen für das Pflicht-Häkchen. Noch nicht veröffentlicht (Entwurf Fassung 2 vom
  *  29.11.2026, Anwalt prüft). null ⇒ das Häkchen steht ohne Link, und im Modus `live` nimmt die
  *  Anmeldung niemanden an (lieber sichtbar zu als ein toter Link). */
 export const BEDINGUNGEN_URL: string | null = null;
 /** Welcher Fassung zugestimmt wurde (Nachweis in partners.zustimmung). Bei Textänderung hochzählen. */
-export const BEDINGUNGEN_VERSION = 'entwurf-2026-11-29-fassung-2';
+export const BEDINGUNGEN_VERSION = 'entwurf-2026-11-29-fassung-2-haekchen-3';
 
 /** Anmeldelink per Mail: Gültigkeit und Limit je Adresse. */
 export const LOGIN_LINK_MINUTEN = 30;
@@ -50,9 +61,28 @@ export const LINKS_JE_STUNDE = 5;
 /** Sitzung (Cookie pm_partner). */
 export const SITZUNG_TAGE = 30;
 
-/** Anmeldeformular: schneller ausgefüllt ⇒ Bot, länger offen ⇒ alt. */
+/** Anmeldeformular: schneller ausgefüllt ⇒ Bot, länger offen ⇒ alt. Gemessen ab dem Zeitstempel,
+ *  den der Server beim Ausliefern von /partner signiert (lib/partner-sitzung.ts formularStempel). */
 export const MIN_AUSFUELLZEIT_MS = 3000;
 export const MAX_FORMULAR_ALTER_MS = 24 * 3600 * 1000;
+
+/** Grenzen gegen Missbrauch (Mailflut über das SMTP-Konto der Kundenmails, Klickflut).
+ *  Je IP gilt nur im Arbeitsspeicher des Servers (gehashte IP, nie gespeichert, lib/partner-limit.ts). */
+export const ANMELDUNGEN_JE_STUNDE_IP = 5;
+export const LOGIN_LINKS_JE_STUNDE_IP = 10;
+/** Neue Zeilen in `partners` je Stunde insgesamt; darüber nimmt die Anmeldung niemanden an. */
+export const NEUE_ANMELDUNGEN_JE_STUNDE = 30;
+/** Derselbe Browser (gehashte IP) zählt je Code höchstens einen Klick in dieser Zeit. */
+export const KLICK_SPERRE_MS = 60 * 1000;
+/** Mehr echte Klicks je Code und Stunde werden nicht mehr gezählt (Weiterleitung bleibt). */
+export const KLICKS_JE_STUNDE_MAX = 200;
+/** Probe-Anfragen („Link testen“) je Partner in 24 Stunden. */
+export const PROBE_JE_TAG = 10;
+
+/** Speicherbegrenzung (Art. 5 Abs. 1 lit. e DSGVO): unbestätigte Anmeldungen und abgelaufene
+ *  Anmeldelinks werden gelöscht (lib/partner-server.ts aufraeumen, bei jeder Anmeldung). */
+export const UNBESTAETIGT_LOESCHEN_TAGE = 7;
+export const TOKEN_LOESCHEN_TAGE = 1;
 
 /** Team-Postfach für „Neue Partner-Anmeldung“ (wie die Team-Mail „Neuer Lead“). */
 export const TEAM_POSTFACH = 'info@primundus.de';
@@ -90,13 +120,14 @@ export function partnerLink(basis: string, code: string): string {
   return `${basis.replace(/\/+$/, '')}/e/${code}`;
 }
 
-/** Ziel des Kurzlinks im Rechner. utm ohne Code: Partner-Anfragen erscheinen im Kanal-Block des
- *  Primundus Daily (leads.utm_*), der Code selbst bleibt aus analytics_sessions und leads heraus.
+/** Ziel des Kurzlinks im Rechner. Bewusst OHNE utm_*: lib/analytics.ts legt utm-Werte vor jeder
+ *  Einwilligung im Tab-Speicher ab (`_prim_ad_params`); der Partnerweg soll nichts auf dem Gerät
+ *  ablegen (Martins Regel 29.09., Rechtsfrage A5). Partner-Anfragen zählt partner_referrals.
  *  Bewusst kein `src=apex-…` (zählte als Website, lib/analytics.ts). */
 export function rechnerZiel(code: string | null, test = false): string {
   if (!code) return '/?start=1';
   if (test) return `/?start=1&p=${code}&ptest=1`;
-  return `/?start=1&p=${code}&utm_source=partner&utm_medium=empfehlung`;
+  return `/?start=1&p=${code}`;
 }
 
 // ─── Beträge und Tage ──────────────────────────────────────────────────────

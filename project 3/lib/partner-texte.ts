@@ -14,9 +14,9 @@
  * [NAME] = Name bzw. Firma des Partners. [NAME DES EMPFÄNGERS] füllt der Partner selbst.
  */
 import { COMPANY } from './company';
-import { BETREUUNG_TAGE, FRIST_BUCHUNG_TAGE, LOGIN_LINK_MINUTEN, PRAEMIE_CENT, PROGRAMM_NAME, euro } from './partner-programm';
+import { AUSSCHLUSS_ERWEITERT, BETREUUNG_TAGE, FRIST_BUCHUNG_TAGE, LOGIN_LINK_MINUTEN, PRAEMIE_CENT, PROGRAMM_NAME, euro } from './partner-programm';
 
-export const TEXTE_STAND = 'Entwurf 2026-11-29, Fassung 2 (texte-final.md), OpenAI-Check und Freigabe Martin offen';
+export const TEXTE_STAND = 'Entwurf 2026-11-29, Fassung 2 (texte-final.md) mit Nachbesserung 2026-11-30 (B5 „Was kostet das?“, Beschreibung mit Kennzeichnung, Ausschlüsse 3.1/3.3/3.6), OpenAI-Check und Freigabe Martin offen';
 /** Solange true, zeigt der Partnerbereich über den Texten den Hinweis „Entwurf“. */
 export const IST_ENTWURF = true;
 /** Du-Fassung der WhatsApp-Nachricht (T5): erst nach Martins Freigabe sichtbar. */
@@ -161,7 +161,8 @@ export const ANTWORTLISTE: readonly AntwortPunkt[] = [
   },
   {
     frage: '„Was kostet das?“',
-    antwort: 'Das hängt von der Situation ab, zum Beispiel von den Deutschkenntnissen und den Nächten. Den Preis für Ihre Situation zeigt der Rechner in 2 Minuten: [LINK]. Pflegegeld, Entlastungsbudget und Steuerermäßigung können Ihren Eigenanteil senken; das erklären Ihnen Marta Kapcio und ihr Team.',
+    // Nachbesserung 30.11.: Vergütungssatz VOR dem Link (Kopierknopf kopiert die Antwortliste als Ganzes).
+    antwort: 'Vorab: Ich bin Primundus-Partner und erhalte eine Vergütung, wenn Sie über meinen Link buchen. Der Preis hängt von der Situation ab, zum Beispiel von den Deutschkenntnissen und den Nächten. Den Preis für Ihre Situation zeigt der Rechner in 2 Minuten: [LINK]. Pflegegeld, Entlastungsbudget und Steuerermäßigung können Ihren Eigenanteil senken; das erklären Ihnen Marta Kapcio und ihr Team.',
   },
   {
     frage: '„Bekommen Sie dafür Geld?“',
@@ -231,6 +232,8 @@ export const WERBE_IDEEN: readonly { titel: string; text: string }[] = [
 ];
 
 export const WERBE_GRENZEN: readonly string[] = [
+  // Bedingungen 7.2 (eigene Texte nach 8.2). Der Satz enthält „vermittle“; partnerTexte.test.ts nimmt genau ihn aus.
+  'Preise, Bewertungen, Auszeichnungen und Garantien nennen Sie nur im Wortlaut unserer Texte. Schreiben Sie nicht, Primundus vermittle Pflegekräfte: Die Betreuungskräfte sind bei Primundus angestellt.',
   'Bezahlte Anzeigen mit Ihrem Link, z. B. bei Google, Facebook oder Instagram, schalten Sie nur nach Absprache mit uns.',
   'Anzeigen auf das Wort „Primundus“ und Domains oder Profilnamen mit „Primundus“ sind nicht erlaubt.',
   'Ihren Code veröffentlichen Sie nicht auf Gutschein-, Cashback- oder Rabattportalen.',
@@ -243,8 +246,12 @@ export function websiteBaustein(link: string): string {
 }
 
 // ─── Beschreibung von Primundus (B5 „Was ist Primundus?“, Punkte wie B2) ───
+// Neu zusammengesetzt, NICHT in texte-final.md Teil B: braucht Freigabe. Der Kopierknopf kopiert die
+// Kennzeichnung mit (bezahlte Werbung, § 5a Abs. 4 UWG).
 
 export const BESCHREIBUNG = {
+  kennzeichnung: 'Werbung · Ich bin Partner von Primundus und erhalte eine Vergütung, wenn Sie über meinen Link buchen.',
+  hinweis: 'Nur mit der ersten Zeile verwenden, zum Beispiel zusammen mit dem Baustein für Ihre Website.',
   absatz: `Primundus ist eine Pflegeagentur für 24-Stunden-Pflege zu Hause. Eine Betreuungskraft wohnt mit im Haus und hilft im Alltag. Die Betreuungskräfte sind bei der ${COMPANY.firma} in ${COMPANY.ort} angestellt.`,
   punkte: [
     'Preis und Profile mit Foto sehen Sie, bevor Sie etwas unterschreiben.',
@@ -260,7 +267,7 @@ export const BESCHREIBUNG = {
 export const STUFEN_TEXTE = {
   eingegangen: 'Eingegangen',
   in_beratung: 'In Beratung',
-  gebucht: 'Gebucht (Prämie nach 4 Wochen Betreuung)',
+  gebucht: 'Gebucht',
   praemie_faellig: 'Prämie fällig',
   ausgezahlt: 'Ausgezahlt',
   keine_praemie: 'Keine Prämie',
@@ -268,6 +275,9 @@ export const STUFEN_TEXTE = {
   keine_praemie_bedingungen: 'Keine Prämie: zählt nach den Teilnahmebedingungen nicht.',
   keine_praemie_nicht_gebucht: `Keine Prämie: nicht innerhalb von ${FRIST_BUCHUNG_TAGE} Tagen gebucht.`,
   keine_praemie_beendet: `Keine Prämie: Betreuung vor dem ${BETREUUNG_TAGE}. Tag beendet.`,
+  /** Ohne Zwischenstufen (A6): gleicher Satz für „nicht gebucht“ und „vor dem 28. Tag beendet“. */
+  keine_praemie_neutral: `Keine Prämie: Innerhalb von ${FRIST_BUCHUNG_TAGE} Tagen kam keine Betreuung von 4 Wochen zustande.`,
+  test: 'Test-Anfrage (zählt nicht)',
 } as const;
 
 // ─── Partnerbereich /partner ───────────────────────────────────────────────
@@ -279,10 +289,37 @@ export const ARTEN = [
   { wert: 'gruppe', label: 'Gruppe (z. B. Facebook-Gruppe)' },
 ] as const;
 
-/** Die drei Pflicht-Häkchen. Genau diese Texte landen als Nachweis in partners.zustimmung. */
+/** Ausgeschlossene Gruppen, sichtbar über dem Häkchen „beruf“ (Bedingungen 3.1 a–e im Wortlaut von
+ *  texte-final.md Abschnitt 7; 3.3 nach Vorschlag E4, Schalter AUSSCHLUSS_ERWEITERT). Die Liste geht
+ *  mit in den Zustimmungsnachweis. Ein Test prüft, dass jede Gruppe aus 3.1 vorkommt. */
+export const AUSSCHLUSS_TITEL = 'Nicht teilnehmen können, auch für Empfehlungen im privaten Umfeld:';
+export const AUSSCHLUSS_3_1: readonly string[] = [
+  'Ärztinnen und Ärzte',
+  'examinierte Pflegefachkräfte',
+  'Mitarbeitende von Sozialdiensten und Entlassmanagement in Kliniken und Reha-Kliniken',
+  'Pflegeberaterinnen und Pflegeberater der Pflegekassen, der Pflegestützpunkte und von compass sowie alle, die beruflich Beratungsbesuche bei Pflegegeld-Empfängern machen',
+  'Mitarbeitende von Pflege- und Krankenkassen',
+];
+/** Bedingungen 3.3 (Vorschlag, MARTIN ENTSCHEIDET E4 / ANWALT PRÜFT A1). */
+export const AUSSCHLUSS_3_3: readonly string[] = [
+  'andere Heilberufe mit staatlich geregelter Ausbildung, z. B. Zahnärzte, Apotheker, Psychotherapeuten, Physio- und Ergotherapeuten, Logopäden, Hebammen, Pflegehilfs- und Pflegeassistenzkräfte',
+  'ambulante Pflegedienste, Pflegeheime und Tagespflegen',
+  'selbstständige Pflegeberaterinnen und Pflegeberater, auch ohne Auftrag einer Kasse',
+  'Gutachterinnen und Gutachter des Medizinischen Dienstes, Mitarbeitende von Sozialämtern und anderen Behörden',
+  'rechtliche Betreuer und Bevollmächtigte, soweit sie die Menschen empfehlen, die sie vertreten',
+  'Mitarbeitende von Primundus, auch Betreuungskräfte im Einsatz',
+  'Vermittlungsagenturen, Vergleichs- und Anfrageportale, Callcenter und Adresshändler',
+];
+export function ausschlussGruppen(erweitert = AUSSCHLUSS_ERWEITERT): string[] {
+  return [...AUSSCHLUSS_3_1, ...(erweitert ? AUSSCHLUSS_3_3 : [])];
+}
+
+/** Die vier Pflicht-Häkchen (Bedingungen 3.4: Gruppen aus 3.1, 3.3 und 3.6). Genau diese Texte und
+ *  die Liste darüber landen als Nachweis in partners.zustimmung. */
 export const HAEKCHEN = {
   bedingungen: 'Ich habe die Teilnahmebedingungen gelesen und stimme ihnen zu.',
-  beruf: 'Ich gehöre keinem ausgeschlossenen Beruf an (Ärzte, Pflegefachkräfte, Klinik-Sozialdienst/Entlassmanagement, Pflegeberatung, Pflegekassen).',
+  beruf: 'Ich gehöre keiner der oben genannten Gruppen an.',
+  kunde: 'Ich bin weder Kundin oder Kunde von Primundus noch Angehörige oder Angehöriger einer Kundin oder eines Kunden.',
   volljaehrig: 'Ich bin volljährig.',
 } as const;
 
@@ -302,9 +339,14 @@ export const UI = {
   bedingungenFehlen: 'Die Teilnahmebedingungen werden noch veröffentlicht.',
   kundenHinweis: 'Kundinnen und Kunden von Primundus und ihre Angehörigen nehmen an diesem Programm nicht teil.',
   anmeldungKnopf: 'Partner-Link anfordern',
+  datenschutzVor: 'Was wir mit Ihrem Namen und Ihrer E-Mail-Adresse tun, steht in unserer',
+  datenschutzLink: 'Datenschutzerklärung',
+  impressum: 'Impressum',
+  datenschutz: 'Datenschutz',
   anmeldungGesendet: `Danke. Bitte bestätigen Sie Ihre Adresse: Wir haben Ihnen einen Link geschickt, der ${LOGIN_LINK_MINUTEN} Minuten gilt.`,
   fehlerAllgemein: 'Das hat gerade nicht geklappt. Bitte versuchen Sie es in einigen Minuten noch einmal.',
   nichtMoeglich: 'Die Anmeldung ist derzeit nicht möglich. Bitte versuchen Sie es später noch einmal.',
+  sicherheitspruefung: 'Die Sicherheitsprüfung ist fehlgeschlagen. Bitte laden Sie die Seite neu.',
   wartetTitel: 'Ihre Anmeldung wird geprüft',
   wartetText: 'Sobald wir Ihren Zugang freigeschaltet haben, bekommen Sie eine E-Mail. Danach finden Sie hier Ihren Link, Ihren Code und die Materialien.',
   hallo: (name: string) => `Guten Tag, ${name}`,
@@ -314,12 +356,13 @@ export const UI = {
   kopiert: 'Kopiert',
   qrLaden: 'QR-Code herunterladen (PNG)',
   linkTesten: 'Link testen',
-  testErklaerung: 'Öffnet den Kostenrechner mit Ihrem Link im Testmodus. Es wird keine Anfrage angelegt, der Klick zählt als Test.',
+  testErklaerung: 'Öffnet den Kostenrechner mit Ihrem Link im Testmodus. Füllen Sie ihn aus und senden Sie ab: In Ihrer Liste erscheint eine Test-Anfrage, an Primundus geht nichts. Der Klick zählt als Test.',
   zaehlerTitel: 'Ihre Zahlen',
   zaehler: {
     klicks: 'Klicks',
     testKlicks: 'Test-Klicks',
     anfragen: 'Anfragen',
+    testAnfragen: 'Test-Anfragen',
     gebucht: 'Gebucht',
     faellig: 'Prämie fällig',
     ausgezahlt: 'Ausgezahlt',
@@ -329,8 +372,8 @@ export const UI = {
   spalteDatum: 'Datum',
   spalteNummer: 'Nummer',
   spalteStand: 'Stand',
-  datenschutz: 'Namen, Adressen und Angaben zur Pflege sehen Sie hier nicht. Sie sehen nur Datum, Nummer und Stand der Anfrage.',
-  praemieRegel: `${PRAEMIE} erhalten Sie für jede neue Familie, die innerhalb von ${FRIST_BUCHUNG_TAGE} Tagen nach ihrer Anfrage bucht und 4 Wochen betreut wird. Die Auszahlung gibt unser Team frei.`,
+  anfragenDatenschutz: 'Namen, Adressen und Angaben zur Pflege sehen Sie hier nicht. Sie sehen nur Datum, Nummer und Stand der Anfrage.',
+  praemieRegel: `${PRAEMIE} erhalten Sie für jede neue Familie, die innerhalb von ${FRIST_BUCHUNG_TAGE} Tagen nach ihrer Anfrage bucht, 4 Wochen betreut wird und die Rechnungen für diese 4 Wochen bezahlt hat. Die Auszahlung gibt unser Team frei.`,
   materialienLink: 'Texte und Materialien',
   zurUebersicht: 'Zur Übersicht',
   abmelden: 'Abmelden',
@@ -352,7 +395,14 @@ export const UI = {
 
 export const TESTMODUS = {
   banner: (code: string) => `Testmodus: Ihr Partner-Code ${code} wurde erkannt.`,
-  sperre: 'Im Testmodus wird keine Anfrage angelegt.',
+  hinweis: 'Im Testmodus geht keine Anfrage an Primundus. Wenn Sie absenden, erscheint eine Test-Anfrage in Ihrem Partnerbereich.',
+  sendet: 'Test-Anfrage wird angelegt …',
+  angelegt: (kennung: string) => `Test-Anfrage ${kennung} angelegt. Sie steht jetzt in Ihrem Partnerbereich.`,
+  zumBereich: 'Zum Partnerbereich',
+  limit: 'Für heute sind genug Test-Anfragen angelegt. Morgen geht es wieder.',
+  fehler: 'Die Test-Anfrage hat nicht geklappt. Bitte laden Sie die Seite neu.',
+  /** Antwort 409 von /api/angebot-anfordern (Testmodus, kein Lead). */
+  sperre: 'Im Testmodus geht keine Anfrage an Primundus.',
 } as const;
 
 // ─── Seiten der Anmeldelinks (/api/partner/anmelden) ───────────────────────
@@ -401,7 +451,7 @@ export const MAIL_TEXTE = {
   },
   teamAnmeldung: {
     betreff: (name: string) => `Neue Partner-Anmeldung: ${name}`,
-    text: 'Neue Anmeldung zum Partnerprogramm. Bitte im Admin prüfen und freischalten oder sperren.',
+    text: 'Neue Anmeldung zum Partnerprogramm, die E-Mail-Adresse ist bestätigt. Bitte im Admin prüfen und freischalten oder sperren.',
     knopf: 'Im Admin öffnen',
   },
 } as const;

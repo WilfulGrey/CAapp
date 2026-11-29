@@ -2,11 +2,13 @@
 
 /*
  * Partnerbereich ohne Sitzung (Registry #176): Reiter „Anmelden“ (Anmeldelink per Mail) und
- * „Partner werden“ (Name bzw. Firma, E-Mail, Art, drei Pflicht-Häkchen). Honigtopf-Feld `website`
- * und Startzeit `gestartet_ms` wie das Bewertungsformular. Texte: lib/partner-texte.ts (ENTWURF).
+ * „Partner werden“ (Name bzw. Firma, E-Mail, Art, sichtbare Liste der ausgeschlossenen Gruppen,
+ * vier Pflicht-Häkchen nach Bedingungen 3.4). Honigtopf-Feld `website` wie das Bewertungsformular;
+ * die Startzeit ist ein vom Server signierter Stempel (`formular`). Turnstile nur, wenn der Server
+ * einen Site-Key mitgibt (PARTNER_TURNSTILE_SITE_KEY). Texte: lib/partner-texte.ts (ENTWURF).
  */
 import { useEffect, useRef, useState } from 'react';
-import { ARTEN, HAEKCHEN, UI } from '@/lib/partner-texte';
+import { ARTEN, AUSSCHLUSS_TITEL, HAEKCHEN, UI, ausschlussGruppen } from '@/lib/partner-texte';
 
 type Reiter = 'anmelden' | 'werden';
 type Zustand = { art: 'leer' } | { art: 'sendet' } | { art: 'gesendet'; hinweis?: string } | { art: 'fehler'; text: string; felder?: Record<string, string> };
@@ -38,7 +40,41 @@ function Meldung({ z, erfolg }: { z: Zustand; erfolg: string }) {
   return null;
 }
 
-export function PartnerZugang({ bedingungenUrl }: { bedingungenUrl: string | null }) {
+type TurnstileApi = { render: (el: HTMLElement, o: Record<string, unknown>) => string; remove?: (id: string) => void };
+
+/** Cloudflare Turnstile (explizit gerendert); lädt das Skript erst, wenn ein Site-Key da ist. */
+function Turnstile({ siteKey, onToken }: { siteKey: string; onToken: (t: string) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let widget: string | undefined;
+    const api = () => (window as unknown as { turnstile?: TurnstileApi }).turnstile;
+    const zeichnen = () => {
+      const ts = api();
+      if (!ts || !ref.current || widget) return;
+      widget = ts.render(ref.current, { sitekey: siteKey, language: 'de', callback: onToken, 'expired-callback': () => onToken(''), 'error-callback': () => onToken('') });
+    };
+    if (api()) zeichnen();
+    else {
+      const id = 'cf-turnstile-skript';
+      let skript = document.getElementById(id) as HTMLScriptElement | null;
+      if (!skript) {
+        skript = document.createElement('script');
+        skript.id = id;
+        skript.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        skript.async = true;
+        document.head.appendChild(skript);
+      }
+      skript.addEventListener('load', zeichnen, { once: true });
+    }
+    return () => {
+      const ts = api();
+      if (widget && ts?.remove) ts.remove(widget);
+    };
+  }, [siteKey, onToken]);
+  return <div ref={ref} />;
+}
+
+export function PartnerZugang({ bedingungenUrl, formular, turnstileSiteKey }: { bedingungenUrl: string | null; formular: string; turnstileSiteKey: string | null }) {
   const [reiter, setReiter] = useState<Reiter>('anmelden');
   return (
     <div className="mx-auto max-w-[520px]">
@@ -58,7 +94,7 @@ export function PartnerZugang({ bedingungenUrl }: { bedingungenUrl: string | nul
         ))}
       </div>
       <section className="rounded-2xl border border-[#E5E3DF] bg-white p-6 shadow-[0_1px_2px_rgba(28,28,28,.04),0_14px_38px_-16px_rgba(28,28,28,.18)]">
-        {reiter === 'anmelden' ? <Anmelden /> : <Werden bedingungenUrl={bedingungenUrl} />}
+        {reiter === 'anmelden' ? <Anmelden /> : <Werden bedingungenUrl={bedingungenUrl} formular={formular} turnstileSiteKey={turnstileSiteKey} />}
       </section>
     </div>
   );
@@ -87,17 +123,16 @@ function Anmelden() {
   );
 }
 
-function Werden({ bedingungenUrl }: { bedingungenUrl: string | null }) {
-  const gestartet = useRef<number>(0);
-  useEffect(() => { gestartet.current = Date.now(); }, []);
-  const [d, setD] = useState({ name: '', email: '', art: '', website: '', bedingungen: false, beruf: false, volljaehrig: false });
+function Werden({ bedingungenUrl, formular, turnstileSiteKey }: { bedingungenUrl: string | null; formular: string; turnstileSiteKey: string | null }) {
+  const [d, setD] = useState({ name: '', email: '', art: '', website: '', bedingungen: false, beruf: false, kunde: false, volljaehrig: false });
+  const [turnstileToken, setTurnstileToken] = useState('');
   const [z, setZ] = useState<Zustand>({ art: 'leer' });
   const felder = z.art === 'fehler' ? z.felder ?? {} : {};
   const fehlerText = (f: string) => (felder[f] ? <span className="text-[13px] font-normal text-red-600">{felder[f]}</span> : null);
 
   if (z.art === 'gesendet') return <Meldung z={z} erfolg={UI.anmeldungGesendet} />;
 
-  const haken = (feld: 'bedingungen' | 'beruf' | 'volljaehrig', text: React.ReactNode) => (
+  const haken = (feld: 'bedingungen' | 'beruf' | 'kunde' | 'volljaehrig', text: React.ReactNode) => (
     <label className="flex items-start gap-3 text-[14px] leading-snug">
       <input type="checkbox" checked={d[feld]} onChange={(e) => setD({ ...d, [feld]: e.target.checked })} className="mt-0.5 h-5 w-5 flex-shrink-0 accent-[#8B7355]" required />
       <span className="flex flex-col gap-0.5">{text}{fehlerText(feld)}</span>
@@ -110,7 +145,7 @@ function Werden({ bedingungenUrl }: { bedingungenUrl: string | null }) {
       onSubmit={async (e) => {
         e.preventDefault();
         setZ({ art: 'sendet' });
-        setZ(await senden('/api/partner/anmeldung', { ...d, gestartet_ms: gestartet.current }));
+        setZ(await senden('/api/partner/anmeldung', { ...d, formular, ...(turnstileSiteKey ? { turnstile_token: turnstileToken } : {}) }));
       }}
     >
       <p className="text-[15px] leading-relaxed">{UI.anmeldungEinleitung}</p>
@@ -155,11 +190,26 @@ function Werden({ bedingungenUrl }: { bedingungenUrl: string | null }) {
             )}
           </>,
         )}
+        {/* Bedingungen 3.4: die Gruppen aus 3.1 (und 3.3 nach E4) stehen sichtbar über dem Häkchen. */}
+        <div className="text-[13px] leading-snug text-[#2E2E2E]" data-partner-ausschluss>
+          <p className="mb-1 font-semibold">{AUSSCHLUSS_TITEL}</p>
+          <ul className="list-disc space-y-0.5 pl-5">
+            {ausschlussGruppen().map((g) => <li key={g}>{g}</li>)}
+          </ul>
+        </div>
         {haken('beruf', HAEKCHEN.beruf)}
+        {haken('kunde', HAEKCHEN.kunde)}
         {haken('volljaehrig', HAEKCHEN.volljaehrig)}
         <p className="text-[13px] text-[#6B6B6B]">{UI.kundenHinweis}</p>
       </div>
-      <button type="submit" disabled={z.art === 'sendet'} className={KNOPF}>{UI.anmeldungKnopf}</button>
+      {turnstileSiteKey && <Turnstile siteKey={turnstileSiteKey} onToken={setTurnstileToken} />}
+      <button type="submit" disabled={z.art === 'sendet' || (!!turnstileSiteKey && !turnstileToken)} className={KNOPF}>{UI.anmeldungKnopf}</button>
+      {/* Art. 13 DSGVO: Hinweis bei der Erhebung. Der Partner-Abschnitt der Datenschutzerklärung fehlt
+          noch (Bedingung für live, docs/partnerprogramm.md §10). */}
+      <p className="text-[13px] text-[#6B6B6B]">
+        {UI.datenschutzVor}{' '}
+        <a href="/datenschutz" target="_blank" rel="noreferrer" className="font-semibold text-[#8B7355] underline">{UI.datenschutzLink}</a>.
+      </p>
       <Meldung z={z} erfolg={UI.anmeldungGesendet} />
     </form>
   );

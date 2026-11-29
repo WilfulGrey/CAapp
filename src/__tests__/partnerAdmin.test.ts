@@ -38,7 +38,7 @@ import { PATCH as partnerAendern } from '../../project 3/app/api/admin/partner/[
 import { GET as zuordnungenVon } from '../../project 3/app/api/admin/partner/[id]/zuordnungen/route';
 import { POST as vonHand } from '../../project 3/app/api/admin/partner/zuordnungen/route';
 import { PATCH as zuordnungAendern } from '../../project 3/app/api/admin/partner/zuordnungen/[id]/route';
-import { pruefeHandZuordnung, pruefePartnerAktion, pruefeZuordnungAktion } from '../../project 3/lib/partner-admin';
+import { FREIGABE_PRUEFPUNKTE, pruefeHandZuordnung, pruefePartnerAktion, pruefeZuordnungAktion } from '../../project 3/lib/partner-admin';
 
 const P_ID = '11111111-2222-4333-8444-555555555555';
 const R_ID = '33333333-2222-4333-8444-555555555555';
@@ -53,12 +53,13 @@ const anfrage = (pfad: string, o: { methode?: string; cookie?: string | null; bo
   });
 
 const partner = (teil: Record<string, unknown> = {}) => ({ id: P_ID, code: null, status: 'wartet', name: 'Max Muster', email: 'max@partner.de', art: 'privatperson', zustimmung: {}, email_bestaetigt_am: '2026-11-01T00:00:00Z', freigeschaltet_am: null, gesperrt_am: null, sperr_grund: null, notiz: null, sitzung_version: 1, erstellt_am: '2026-11-01T00:00:00Z', ...teil });
-const referral = (teil: Record<string, unknown> = {}) => ({ id: R_ID, partner_id: P_ID, lead_id: L_ID, kennung: 'E-7K3MX', quelle: 'link', angefragt_am: new Date(Date.now() - 60 * 86400_000).toISOString(), praemie_moeglich: true, ausschluss_grund: null, gebucht_manuell_am: null, vier_wochen_manuell_am: null, team_gespraech_am: null, notiz: null, benachrichtigt_am: null, erstellt_am: '2026-10-01T00:00:00Z', ...teil });
+const referral = (teil: Record<string, unknown> = {}) => ({ id: R_ID, partner_id: P_ID, lead_id: L_ID, kennung: 'E-7K3MX', quelle: 'link', test: false, angefragt_am: new Date(Date.now() - 60 * 86400_000).toISOString(), praemie_moeglich: true, ausschluss_grund: null, gebucht_manuell_am: null, vier_wochen_manuell_am: null, team_gespraech_am: null, notiz: null, benachrichtigt_am: null, erstellt_am: '2026-10-01T00:00:00Z', ...teil });
 const tagVor = (n: number) => new Date(Date.now() - n * 86400_000).toISOString().slice(0, 10);
 
 beforeEach(() => {
   db.tabellen = { partners: [partner()], leads: [{ id: L_ID, email: 'familie@example.de', vorname: 'Erika', nachname: 'F', status: 'angebot_requested', created_at: new Date(Date.now() - 60 * 86400_000).toISOString() }] };
   db.zugriffe = [];
+  db.maxZeilen = null;
   sendEmail.mockClear();
   process.env.PARTNER_PROGRAMM = 'test';
   process.env.PARTNER_MAILS_TEST_AN = 'test-postfach@example.de';
@@ -91,9 +92,29 @@ describe('Zugriffsschutz', () => {
     expect(d).toMatchObject({ modus: 'test', praemieCent: 30000 });
     expect(d.partner).toHaveLength(1);
   });
+
+  it('Liste: Klicks per Zählabfrage, Probe-Anfragen zählen nicht als Anfragen', async () => {
+    db.tabellen.partners[0] = partner({ status: 'aktiv', code: 'K7M3QX' });
+    db.tabellen.partner_clicks = [
+      { id: 1, partner_id: P_ID, at: new Date().toISOString(), test: false },
+      { id: 2, partner_id: P_ID, at: new Date().toISOString(), test: false },
+      { id: 3, partner_id: P_ID, at: new Date().toISOString(), test: true },
+    ];
+    db.tabellen.partner_referrals = [referral(), referral({ id: '55555555-2222-4333-8444-555555555555', kennung: 'E-PRB22', lead_id: null, test: true, praemie_moeglich: false, ausschluss_grund: 'test' })];
+    const d = await (await liste(anfrage('/api/admin/partner'))).json();
+    expect(d.partner[0].zaehler).toMatchObject({ klicks: 2, testKlicks: 1, anfragen: 1, testAnfragen: 1, mitPraemie: 1 });
+  });
 });
 
 describe('Freischalten und Sperren', () => {
+  it('freischalten erst nach dem Double-Opt-in (unbestätigte Adresse ⇒ 409, kein Code, keine Mail)', async () => {
+    db.tabellen.partners[0] = partner({ email_bestaetigt_am: null });
+    const r = await partnerAendern(anfrage(`/api/admin/partner/${P_ID}`, { methode: 'PATCH', body: { aktion: 'freischalten' } }), { params: { id: P_ID } });
+    expect(r.status).toBe(409);
+    expect(db.tabellen.partners[0]).toMatchObject({ status: 'wartet', code: null });
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
   it('freischalten: Code nach Muster, aktiv, Mail „freigeschaltet“ an die Testadresse; zweites Mal 409', async () => {
     const r = await partnerAendern(anfrage(`/api/admin/partner/${P_ID}`, { methode: 'PATCH', body: { aktion: 'freischalten' } }), { params: { id: P_ID } });
     expect(r.status).toBe(200);
@@ -131,13 +152,28 @@ describe('Zuordnung von Hand', () => {
     expect(r.status).toBe(200);
     const [z] = db.tabellen.partner_referrals as Array<Record<string, unknown>>;
     expect(z).toMatchObject({ quelle: 'team', team_gespraech_am: '2026-11-20', lead_id: L_ID, angefragt_am: db.tabellen.leads[0].created_at, praemie_moeglich: true });
-    expect((await vonHand(anfrage('/api/admin/partner/zuordnungen', { methode: 'POST', body: { lead: L_ID, code: 'K7M3QX' } }))).status).toBe(409);
+    expect((await vonHand(anfrage('/api/admin/partner/zuordnungen', { methode: 'POST', body: { lead: L_ID, code: 'K7M3QX', gespraech_am: '2026-11-20' } }))).status).toBe(409);
+  });
+
+  it('ohne Datum des Gesprächs ⇒ 400 (Bedingungen 11.2: Code nur im ersten Gespräch, mit Vermerk)', async () => {
+    expect((await vonHand(anfrage('/api/admin/partner/zuordnungen', { methode: 'POST', body: { lead: L_ID, code: 'K7M3QX' } }))).status).toBe(400);
+    expect(db.tabellen.partner_referrals ?? []).toEqual([]);
+  });
+
+  it('anderer Lead derselben Familie schon zugeordnet ⇒ 409 mit dieser Zuordnung', async () => {
+    const L2 = '66666666-2222-4333-8444-555555555555';
+    db.tabellen.leads.push({ id: L2, email: 'FAMILIE@example.de', vorname: 'Erika', nachname: 'F', status: 'angebot_requested', created_at: new Date(Date.now() - 10 * 86400_000).toISOString() });
+    db.tabellen.partner_referrals = [referral({ angefragt_am: new Date(Date.now() - 60 * 86400_000).toISOString() })];
+    const r = await vonHand(anfrage('/api/admin/partner/zuordnungen', { methode: 'POST', body: { lead: L2, code: 'K7M3QX', gespraech_am: '2026-11-20' } }));
+    expect(r.status).toBe(409);
+    expect((await r.json()).zuordnung.kennung).toBe('E-7K3MX');
+    expect(db.tabellen.partner_referrals).toHaveLength(1);
   });
 
   it('unbekannter Lead oder Code ⇒ 404, ungültige Eingabe ⇒ 400', async () => {
-    expect((await vonHand(anfrage('/api/admin/partner/zuordnungen', { methode: 'POST', body: { lead: 'niemand@example.de', code: 'K7M3QX' } }))).status).toBe(404);
-    expect((await vonHand(anfrage('/api/admin/partner/zuordnungen', { methode: 'POST', body: { lead: L_ID, code: 'ZZZZZZ' } }))).status).toBe(404);
-    expect((await vonHand(anfrage('/api/admin/partner/zuordnungen', { methode: 'POST', body: { lead: 'x', code: 'K7M3QX' } }))).status).toBe(400);
+    expect((await vonHand(anfrage('/api/admin/partner/zuordnungen', { methode: 'POST', body: { lead: 'niemand@example.de', code: 'K7M3QX', gespraech_am: '2026-11-20' } }))).status).toBe(404);
+    expect((await vonHand(anfrage('/api/admin/partner/zuordnungen', { methode: 'POST', body: { lead: L_ID, code: 'ZZZZZZ', gespraech_am: '2026-11-20' } }))).status).toBe(404);
+    expect((await vonHand(anfrage('/api/admin/partner/zuordnungen', { methode: 'POST', body: { lead: 'x', code: 'K7M3QX', gespraech_am: '2026-11-20' } }))).status).toBe(400);
   });
 });
 
@@ -175,12 +211,63 @@ describe('Prämie', () => {
     expect((await aendern({ aktion: 'keine_praemie', grund: 'team' })).status).toBe(409);
   });
 
+  it('Buchung nur aus lead_jobs (ohne Datum): keine Freigabe, „4 Wochen“ erst nach Team-Datum', async () => {
+    db.tabellen.lead_jobs = [{ id: 'j1', lead_id: L_ID, status: 'gebucht', anreise: tagVor(40), abreise: null, pflegekraft: 'Anna', created_at: tagVor(59) }];
+    const z1 = (await (await zuordnungenVon(anfrage(`/api/admin/partner/${P_ID}/zuordnungen`), { params: { id: P_ID } })).json()).zuordnungen[0];
+    expect(z1.stand).toMatchObject({ stufe: 'gebucht', gebuchtAm: null, buchungsdatumFehlt: true });
+    expect(z1.freigebbar).toBe(false);
+    expect((await aendern({ aktion: 'praemie_freigeben', bestaetigt: true })).status).toBe(409);
+    await aendern({ aktion: 'gebucht', datum: tagVor(45) });
+    const z2 = (await (await zuordnungenVon(anfrage(`/api/admin/partner/${P_ID}/zuordnungen`), { params: { id: P_ID } })).json()).zuordnungen[0];
+    expect(z2.stand.stufe).toBe('vier_wochen');
+    expect(z2.freigebbar).toBe(true);
+  });
+
+  it('Probe-Anfrage: keine Aktion außer Notiz', async () => {
+    db.tabellen.partner_referrals = [referral({ lead_id: null, test: true, praemie_moeglich: false, ausschluss_grund: 'test' })];
+    for (const body of [{ aktion: 'gebucht', datum: tagVor(1) }, { aktion: 'ausschluss_aufheben' }, { aktion: 'praemie_freigeben', bestaetigt: true }]) {
+      expect((await aendern(body)).status, body.aktion).toBe(409);
+    }
+    expect((await aendern({ aktion: 'notiz', notiz: 'Test von Max' })).status).toBe(200);
+    expect(db.tabellen.partner_referrals[0]).toMatchObject({ test: true, praemie_moeglich: false, notiz: 'Test von Max' });
+    expect(db.tabellen.partner_payouts ?? []).toEqual([]);
+  });
+
   it('keine Prämie mit Grund, Ausschluss aufheben, stornieren', async () => {
     await aendern({ aktion: 'keine_praemie', grund: 'bestandskunde', notiz: 'Mutter war 2024 Kundin' });
     expect(db.tabellen.partner_referrals[0]).toMatchObject({ praemie_moeglich: false, ausschluss_grund: 'bestandskunde', notiz: 'Mutter war 2024 Kundin' });
     await aendern({ aktion: 'ausschluss_aufheben' });
     expect(db.tabellen.partner_referrals[0]).toMatchObject({ praemie_moeglich: true, ausschluss_grund: null });
     expect((await aendern({ aktion: 'praemie_stornieren' })).status).toBe(409);
+  });
+});
+
+describe('Seitenweise lesen (PostgREST kappt bei 1.000 Zeilen)', () => {
+  it('viele Bewerbungs-Ereignisse eines Leads verdrängen das Profil-Signal eines anderen nicht', async () => {
+    db.maxZeilen = 1000;
+    const L2 = '77777777-2222-4333-8444-555555555555';
+    db.tabellen.partners[0] = partner({ status: 'aktiv', code: 'K7M3QX' });
+    db.tabellen.leads.push({ id: L2, email: 'zwei@example.de', vorname: 'Z', nachname: 'W', status: 'angebot_requested', created_at: new Date(Date.now() - 30 * 86400_000).toISOString() });
+    db.tabellen.partner_referrals = [referral(), referral({ id: '88888888-2222-4333-8444-555555555555', lead_id: L2, kennung: 'E-ZWE22', angefragt_am: new Date(Date.now() - 30 * 86400_000).toISOString() })];
+    db.tabellen.lead_events = [
+      ...Array.from({ length: 1000 }, (_, i) => ({ id: `e${i}`, lead_id: L_ID, event_type: 'application_received', created_at: new Date().toISOString() })),
+      { id: 'e-zwei', lead_id: L2, event_type: 'patient_data_saved', created_at: new Date().toISOString() },
+    ];
+    const d = await (await zuordnungenVon(anfrage(`/api/admin/partner/${P_ID}/zuordnungen`), { params: { id: P_ID } })).json();
+    const zwei = d.zuordnungen.find((z: { kennung: string }) => z.kennung === 'E-ZWE22');
+    expect(zwei.stand.stufe).toBe('in_beratung');
+    db.maxZeilen = null;
+  });
+
+  it('mehr als 1.000 Zuordnungen eines Partners: alle kommen an', async () => {
+    db.maxZeilen = 1000;
+    db.tabellen.partners[0] = partner({ status: 'aktiv', code: 'K7M3QX' });
+    db.tabellen.partner_referrals = Array.from({ length: 1001 }, (_, i) =>
+      referral({ id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, lead_id: null, kennung: `E-${String(i).padStart(5, 'A').replace(/[01]/g, 'B')}` }),
+    );
+    const d = await (await zuordnungenVon(anfrage(`/api/admin/partner/${P_ID}/zuordnungen`), { params: { id: P_ID } })).json();
+    expect(d.zuordnungen).toHaveLength(1001);
+    db.maxZeilen = null;
   });
 });
 
@@ -198,9 +285,17 @@ describe('Eingaben (pure)', () => {
     expect(pruefeZuordnungAktion({ aktion: 'praemie_freigeben', bestaetigt: 'ja' }).ok).toBe(false);
   });
 
-  it('Hand-Zuordnung: Lead-ID oder E-Mail, Code nach Muster', () => {
-    expect(pruefeHandZuordnung({ lead: L_ID, code: 'K7M3QX' })).toMatchObject({ ok: true, e: { lead: { id: L_ID } } });
-    expect(pruefeHandZuordnung({ lead: 'A@B.de', code: 'k7m3qx' })).toMatchObject({ ok: true, e: { lead: { email: 'a@b.de' }, code: 'K7M3QX' } });
-    expect(pruefeHandZuordnung({ lead: L_ID, code: 'K7M3Q0' }).ok).toBe(false);
+  it('Hand-Zuordnung: Lead-ID oder E-Mail, Code nach Muster, Datum des Gesprächs Pflicht', () => {
+    expect(pruefeHandZuordnung({ lead: L_ID, code: 'K7M3QX', gespraech_am: '2026-11-20' })).toMatchObject({ ok: true, e: { lead: { id: L_ID }, gespraechAm: '2026-11-20' } });
+    expect(pruefeHandZuordnung({ lead: 'A@B.de', code: 'k7m3qx', gespraech_am: '2026-11-20' })).toMatchObject({ ok: true, e: { lead: { email: 'a@b.de' }, code: 'K7M3QX' } });
+    expect(pruefeHandZuordnung({ lead: L_ID, code: 'K7M3Q0', gespraech_am: '2026-11-20' }).ok).toBe(false);
+    expect(pruefeHandZuordnung({ lead: L_ID, code: 'K7M3QX' }).ok).toBe(false);
+    expect(pruefeHandZuordnung({ lead: L_ID, code: 'K7M3QX', gespraech_am: '2026-02-30' }).ok).toBe(false);
+  });
+
+  it('Freigabe fragt die 90-Tage-Frist und den Code im ersten Gespräch ab', () => {
+    expect(FREIGABE_PRUEFPUNKTE.join(' ')).toContain('innerhalb von 90 Tagen nach der Anfrage');
+    expect(FREIGABE_PRUEFPUNKTE.join(' ')).toContain('im ersten Gespräch');
+    expect(FREIGABE_PRUEFPUNKTE.join(' ')).toContain('Rechnungen');
   });
 });

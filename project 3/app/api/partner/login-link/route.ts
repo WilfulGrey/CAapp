@@ -1,10 +1,11 @@
 import { normEmail } from '@/lib/partner-sitzung';
 import { UI } from '@/lib/partner-texte';
-import { anmeldelinkSenden, fehlerText, herkunftOk, json, modus, nichtGefunden, partnerNachEmail, sitzungMoeglich } from '@/lib/partner-server';
+import { absenderErlaubt, anmeldelinkSenden, fehlerText, herkunftOk, json, modus, nichtGefunden, partnerNachEmail, sitzungMoeglich } from '@/lib/partner-server';
 
 /**
  * POST /api/partner/login-link — Anmeldelink per Mail (Registry #176). 30 Minuten, einmal gültig.
- * Unbekannte und gesperrte Adressen bekommen keine Mail; die Antwort ist immer gleich.
+ * Unbekannte und gesperrte Adressen bekommen keine Mail; die Antwort ist immer gleich. Grenzen:
+ * 5 Links je Stunde und Adresse (Datenbank), LOGIN_LINKS_JE_STUNDE_IP je Absender (Arbeitsspeicher).
  */
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -22,6 +23,11 @@ export async function POST(request: Request) {
   }
   const email = normEmail(body?.email);
   if (!email) return json({ fehler: 'Bitte geben Sie eine gültige E-Mail-Adresse an.', felder: { email: 'Bitte geben Sie eine gültige E-Mail-Adresse an.' } }, 400);
+
+  if (!absenderErlaubt(request, 'login')) {
+    console.warn('[partner] Login-Link: Grenze je Absender erreicht');
+    return json({ ok: true });
+  }
 
   try {
     const partner = await partnerNachEmail(email);

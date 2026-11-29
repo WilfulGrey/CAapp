@@ -4,7 +4,8 @@ import { adminAngemeldet, anfragenMitStand, fehlerText, json, partnerDb, partner
 
 /**
  * GET /api/admin/partner/[id]/zuordnungen — Anfragen des Partners mit interner Stufe, betreuten
- * Tagen, Quellen der Signale, Prämie und Link zum Lead im Admin (Registry #176). Nur Team.
+ * Tagen, Quellen der Signale, Prämie, Link zum Lead und zu weiteren Leads derselben Adresse im Admin
+ * (Registry #176). Probe-Anfragen stehen dabei (test = true, ohne Lead). Nur Team.
  */
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -30,6 +31,8 @@ export async function GET(request: Request, { params }: { params: { id: string }
         return {
           ...a.referral,
           lead: lead ? { ...lead, adminUrl: `/admin/leads/${lead.id}` } : null,
+          // Weitere Leads derselben Adresse, deren Jobs/Annahmen mitzählen (Familie bucht über neuen Lead)
+          weitereLeads: a.weitereLeadIds.map((id) => ({ id, adminUrl: `/admin/leads/${id}` })),
           stand: a.stand,
           payout: a.payout,
           freigebbar: praemieFreigebbar(a.stand, a.referral, a.payout ? { status: a.payout.status, betrag_cent: a.payout.betrag_cent } : null),

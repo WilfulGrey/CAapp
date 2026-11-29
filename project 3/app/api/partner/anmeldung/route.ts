@@ -1,30 +1,37 @@
-import { BEDINGUNGEN_URL, TEAM_POSTFACH } from '@/lib/partner-programm';
+import { BEDINGUNGEN_URL } from '@/lib/partner-programm';
 import { anmeldungVerwerfen, pruefeAnmeldung, zustimmungsNachweis } from '@/lib/partner-sitzung';
-import { teamAnmeldungMail } from '@/lib/partner-mails';
-import { ARTEN, UI } from '@/lib/partner-texte';
+import { UI } from '@/lib/partner-texte';
 import {
   PARTNER_SPALTEN,
+  absenderErlaubt,
   anmeldelinkSenden,
-  basis,
+  aufraeumen,
   fehlerText,
   herkunftOk,
   json,
   modus,
+  neueAnmeldungenMoeglich,
   nichtGefunden,
   partnerDb,
   partnerNachEmail,
-  sendePartnerMail,
   sitzungMoeglich,
+  turnstilePruefen,
   type PartnerZeile,
 } from '@/lib/partner-server';
 
 /**
  * POST /api/partner/anmeldung — „Partner werden“ (Registry #176).
  *
- * Neue Adresse: Zeile `wartet` mit Zustimmungsnachweis, Anmeldelink (Double-Opt-in) und Team-Mail
- * „Neue Partner-Anmeldung“. Bekannte Adresse: nur ein Anmeldelink (gesperrt: nichts). Die Antwort ist
- * in allen Fällen gleich — niemand kann abfragen, wer angemeldet ist. Schutz: Origin, Honigtopf,
- * Mindest-Ausfüllzeit, höchstens 5 Links je Stunde und Adresse. Keine IP-Speicherung.
+ * Neue Adresse: Zeile `wartet` mit Zustimmungsnachweis und ein Anmeldelink (Double-Opt-in), OHNE
+ * Namen in der Anrede. Die Team-Mail „Neue Partner-Anmeldung“ geht erst, wenn die Adresse bestätigt
+ * ist (/api/partner/anmelden). Bekannte Adresse: nur ein Anmeldelink (gesperrt: nichts). Die Antwort
+ * ist in allen Fällen gleich — niemand kann abfragen, wer angemeldet ist.
+ *
+ * Schutz (die Mails laufen über dasselbe SMTP-Konto wie die Kundenmails): Origin, Honigtopf,
+ * Mindest-Ausfüllzeit ab einem vom Server signierten Stempel, höchstens ANMELDUNGEN_JE_STUNDE_IP je
+ * Absender (gehashte IP, nur Arbeitsspeicher), höchstens NEUE_ANMELDUNGEN_JE_STUNDE neue Zeilen
+ * insgesamt, höchstens 5 Links je Stunde und Adresse, optional Turnstile. Unbestätigte Anmeldungen
+ * werden nach 7 Tagen gelöscht (aufraeumen). Keine IP-Speicherung.
  */
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -48,7 +55,7 @@ export async function POST(request: Request) {
   } catch {
     return json({ fehler: 'Ungültige Anfrage.' }, 400);
   }
-  const verwerfen = body && typeof body === 'object' ? anmeldungVerwerfen(body, Date.now()) : 'ohne_zeit';
+  const verwerfen = body && typeof body === 'object' ? anmeldungVerwerfen(body, Date.now(), process.env.PARTNER_SESSION_SECRET) : 'ohne_zeit';
   if (verwerfen) {
     console.log(`[partner] Anmeldung verworfen (${verwerfen})`);
     return json(OK);
@@ -57,11 +64,27 @@ export async function POST(request: Request) {
   if (!pruefung.ok) return json({ fehler: 'Bitte die markierten Felder prüfen.', felder: pruefung.fehler }, 400);
   const { name, email, art } = pruefung.daten;
 
+  if (!absenderErlaubt(request, 'anmeldung')) {
+    console.warn('[partner] Anmeldung: Grenze je Absender erreicht');
+    return json({ fehler: UI.nichtMoeglich }, 429);
+  }
+  const turnstile = await turnstilePruefen(request, body.turnstile_token);
+  if (turnstile === 'ohne_geheimnis') {
+    console.error('[partner] PARTNER_TURNSTILE_SITE_KEY gesetzt, aber TURNSTILE_SECRET_KEY fehlt: Anmeldung zu');
+    return json({ fehler: UI.nichtMoeglich }, 503);
+  }
+  if (turnstile === 'abgelehnt') return json({ fehler: UI.sicherheitspruefung }, 400);
+
   try {
+    await aufraeumen();
     const vorhanden = await partnerNachEmail(email);
     if (vorhanden) {
       if (vorhanden.status === 'gesperrt') return json(OK);
       return antwort(await anmeldelinkSenden(vorhanden, 'login'));
+    }
+    if (!(await neueAnmeldungenMoeglich())) {
+      console.error('[partner] Anmeldung: Gesamtgrenze neuer Anmeldungen je Stunde erreicht');
+      return json({ fehler: UI.nichtMoeglich }, 503);
     }
 
     const jetzt = new Date();
@@ -78,21 +101,7 @@ export async function POST(request: Request) {
     if (error || !data) throw new Error(error?.message ?? 'Insert ohne Zeile');
     const neu = data as PartnerZeile;
     console.log(`[partner] neue Anmeldung ${neu.id} (${art})`);
-
-    const mail = await anmeldelinkSenden(neu, 'anmeldung');
-    const artLabel = ARTEN.find((a) => a.wert === art)?.label ?? art;
-    const team = await sendePartnerMail(
-      TEAM_POSTFACH,
-      teamAnmeldungMail({
-        name,
-        email,
-        art: artLabel,
-        erstelltAm: jetzt.toLocaleString('de-DE', { timeZone: 'Europe/Berlin' }),
-        adminUrl: `${basis()}/admin/partner`,
-      }),
-    );
-    if (!team.gesendet) console.error(`[partner] Team-Mail Anmeldung ${neu.id} nicht gesendet: ${team.grund}`);
-    return antwort(mail);
+    return antwort(await anmeldelinkSenden(neu, 'anmeldung'));
   } catch (e) {
     console.error('[partner] Anmeldung:', fehlerText(e));
     return json({ fehler: UI.fehlerAllgemein }, 500);

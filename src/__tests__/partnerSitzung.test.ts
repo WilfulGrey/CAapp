@@ -8,6 +8,8 @@ import {
   SitzungsGeheimnisFehlt,
   anmeldungVerwerfen,
   cookieAusHeader,
+  formularStempel,
+  formularStempelPruefen,
   originErlaubt,
   pruefeAnmeldung,
   sitzungLoeschenCookie,
@@ -16,7 +18,7 @@ import {
   sitzungsWert,
   zustimmungsNachweis,
 } from '../../project 3/lib/partner-sitzung';
-import { HAEKCHEN } from '../../project 3/lib/partner-texte';
+import { AUSSCHLUSS_TITEL, HAEKCHEN, ausschlussGruppen } from '../../project 3/lib/partner-texte';
 import { BEDINGUNGEN_VERSION } from '../../project 3/lib/partner-programm';
 
 const GEHEIM = 'x'.repeat(48);
@@ -102,14 +104,14 @@ describe('Herkunft der POST-Anfragen', () => {
 });
 
 describe('Anmeldeformular', () => {
-  const gut = { name: '  Max   Muster ', email: ' Max@Example.de ', art: 'privatperson', bedingungen: true, beruf: true, volljaehrig: true };
+  const gut = { name: '  Max   Muster ', email: ' Max@Example.de ', art: 'privatperson', bedingungen: true, beruf: true, kunde: true, volljaehrig: true };
 
   it('gültig ⇒ bereinigte Daten', () => {
     expect(pruefeAnmeldung(gut)).toEqual({ ok: true, daten: { name: 'Max Muster', email: 'max@example.de', art: 'privatperson' } });
   });
 
-  it('alle drei Häkchen sind Pflicht', () => {
-    for (const feld of ['bedingungen', 'beruf', 'volljaehrig'] as const) {
+  it('alle vier Häkchen sind Pflicht (auch „kein Kunde, kein Angehöriger“, Bedingungen 3.6)', () => {
+    for (const feld of ['bedingungen', 'beruf', 'kunde', 'volljaehrig'] as const) {
       const r = pruefeAnmeldung({ ...gut, [feld]: 'true' });
       expect(r.ok).toBe(false);
       if (!r.ok) expect(Object.keys(r.fehler)).toEqual([feld]);
@@ -124,17 +126,34 @@ describe('Anmeldeformular', () => {
     expect(pruefeAnmeldung(null).ok).toBe(false);
   });
 
-  it('Honigtopf und Ausfüllzeit', () => {
+  it('Honigtopf und Ausfüllzeit ab dem signierten Stempel', () => {
     const jetzt = 1_000_000_000_000;
-    expect(anmeldungVerwerfen({ website: 'spam', gestartet_ms: jetzt - 10_000 }, jetzt)).toBe('honigtopf');
-    expect(anmeldungVerwerfen({ gestartet_ms: jetzt - 1000 }, jetzt)).toBe('zu_schnell');
-    expect(anmeldungVerwerfen({}, jetzt)).toBe('ohne_zeit');
-    expect(anmeldungVerwerfen({ gestartet_ms: jetzt - 2 * 24 * 3600 * 1000 }, jetzt)).toBe('zu_alt');
-    expect(anmeldungVerwerfen({ website: '', gestartet_ms: jetzt - 10_000 }, jetzt)).toBeNull();
+    const stempel = (ms: number) => formularStempel(ms, GEHEIM);
+    expect(anmeldungVerwerfen({ website: 'spam', formular: stempel(jetzt - 10_000) }, jetzt, GEHEIM)).toBe('honigtopf');
+    expect(anmeldungVerwerfen({ formular: stempel(jetzt - 1000) }, jetzt, GEHEIM)).toBe('zu_schnell');
+    expect(anmeldungVerwerfen({}, jetzt, GEHEIM)).toBe('ohne_zeit');
+    expect(anmeldungVerwerfen({ formular: stempel(jetzt - 2 * 24 * 3600 * 1000) }, jetzt, GEHEIM)).toBe('zu_alt');
+    expect(anmeldungVerwerfen({ website: '', formular: stempel(jetzt - 10_000) }, jetzt, GEHEIM)).toBeNull();
   });
 
-  it('Nachweis enthält Version, die drei Texte und den Zeitpunkt', () => {
+  it('Stempel: eine selbst gewählte Zahl oder ein fremd signierter Stempel gilt nicht', () => {
+    const jetzt = 1_000_000_000_000;
+    expect(formularStempelPruefen(formularStempel(jetzt, GEHEIM), GEHEIM)).toBe(jetzt);
+    expect(anmeldungVerwerfen({ formular: jetzt - 10_000 }, jetzt, GEHEIM)).toBe('ohne_zeit');
+    expect(anmeldungVerwerfen({ gestartet_ms: jetzt - 10_000 }, jetzt, GEHEIM)).toBe('ohne_zeit');
+    expect(anmeldungVerwerfen({ formular: formularStempel(jetzt - 10_000, 'y'.repeat(48)) }, jetzt, GEHEIM)).toBe('ohne_zeit');
+    const gefaelscht = formularStempel(jetzt - 10_000, GEHEIM).replace(/^f1\.\d+/, `f1.${jetzt - 20_000}`);
+    expect(formularStempelPruefen(gefaelscht, GEHEIM)).toBeNull();
+    expect(() => formularStempel(jetzt, undefined)).toThrow(SitzungsGeheimnisFehlt);
+  });
+
+  it('Nachweis enthält Version, die sichtbare Liste, die vier Texte und den Zeitpunkt', () => {
     const n = zustimmungsNachweis(new Date('2026-12-01T10:00:00Z'));
-    expect(n).toEqual({ version: BEDINGUNGEN_VERSION, texte: [HAEKCHEN.bedingungen, HAEKCHEN.beruf, HAEKCHEN.volljaehrig], at: '2026-12-01T10:00:00.000Z' });
+    expect(n).toEqual({
+      version: BEDINGUNGEN_VERSION,
+      ausschluss: [AUSSCHLUSS_TITEL, ...ausschlussGruppen()],
+      texte: [HAEKCHEN.bedingungen, HAEKCHEN.beruf, HAEKCHEN.kunde, HAEKCHEN.volljaehrig],
+      at: '2026-12-01T10:00:00.000Z',
+    });
   });
 });

@@ -12,6 +12,8 @@ export type FakeDb = {
   zugriffe: Array<{ tabelle: string; art: string; daten?: unknown }>;
   /** Diese Tabelle antwortet nur mit Fehlern (Ausfall simulieren). */
   kaputt?: string | null;
+  /** Wie PostgREST max-rows: jede Antwort höchstens so viele Zeilen, ohne Fehler (Registry #47). */
+  maxZeilen?: number | null;
 };
 
 /** Eindeutige Spalten je Tabelle (wie die Migration). `lower:` = ohne Groß/klein. */
@@ -117,7 +119,8 @@ export function fakeClient(db: FakeDb) {
           db.tabellen[tabelle] = liste.filter((z) => !treffer.includes(z));
           return { data: treffer, error: null };
         }
-        const seite = treffer.slice(von, grenze === null ? undefined : von + grenze).map((z) => ({ ...z }));
+        let seite = treffer.slice(von, grenze === null ? undefined : von + grenze).map((z) => ({ ...z }));
+        if (db.maxZeilen) seite = seite.slice(0, db.maxZeilen);
         return { data: nurKopf ? null : seite, error: null, ...(zaehlen ? { count: treffer.length } : {}) };
       };
 

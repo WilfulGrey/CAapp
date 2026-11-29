@@ -1,6 +1,8 @@
 /*
  * Partnerprogramm (Registry #176): Stand je Anfrage aus den echten Statuswerten
- * (lead_jobs, lead_application_acceptances, PROFIL_EREIGNISSE, Team-Eingaben).
+ * (lead_jobs, lead_application_acceptances, lead_events application_accepted_internal,
+ * PROFIL_EREIGNISSE, Team-Eingaben). Buchungsdatum nur aus echten Zeitpunkten, nie aus
+ * lead_jobs.created_at (Nachbesserung 30.11.).
  * Cross-Import des puren Moduls project 3/lib/partner-status.ts.
  */
 import { describe, expect, it } from 'vitest';
@@ -16,6 +18,7 @@ import {
   type ZuordnungFuerStatus,
 } from '../../project 3/lib/partner-status';
 import { STUFEN_TEXTE } from '../../project 3/lib/partner-texte';
+import { ZWISCHENSTUFEN_ZEIGEN } from '../../project 3/lib/partner-programm';
 
 const z = (teil: Partial<ZuordnungFuerStatus> = {}): ZuordnungFuerStatus => ({
   angefragt_am: '2026-01-01T10:00:00.000Z',
@@ -25,8 +28,8 @@ const z = (teil: Partial<ZuordnungFuerStatus> = {}): ZuordnungFuerStatus => ({
   vier_wochen_manuell_am: null,
   ...teil,
 });
-const s = (teil: Partial<StatusSignale> = {}): StatusSignale => ({ jobs: [], annahmen: [], ereignisse: [], payout: null, ...teil });
-const job = (teil: Partial<JobSignal>): JobSignal => ({ status: 'gebucht', anreise: null, abreise: null, pflegekraft: 'Anna', created_at: '2026-01-05T08:00:00Z', ...teil });
+const s = (teil: Partial<StatusSignale> = {}): StatusSignale => ({ jobs: [], annahmen: [], buchungsMeldungen: [], ereignisse: [], payout: null, ...teil });
+const job = (teil: Partial<JobSignal>): JobSignal => ({ status: 'gebucht', anreise: null, abreise: null, pflegekraft: 'Anna', ...teil });
 
 describe('betreute Tage', () => {
   it('einfacher Zeitraum bis gestern', () => {
@@ -80,10 +83,41 @@ describe('Stufe', () => {
     expect(partnerStufe(z(), s({ ereignisse: ['angebot_requested', 'email_eingangsbestaetigung_sent'] }), '2026-01-10').stufe).toBe('eingegangen');
   });
 
-  it('gebucht über Annahme, lead_jobs oder Team', () => {
-    expect(partnerStufe(z(), s({ annahmen: ['2026-01-20T09:00:00Z'] }), '2026-01-25')).toMatchObject({ stufe: 'gebucht', gebuchtAm: '2026-01-20', quellen: ['annahme'] });
-    expect(partnerStufe(z(), s({ jobs: [job({ anreise: '2026-02-01' })] }), '2026-01-25')).toMatchObject({ stufe: 'gebucht', quellen: ['lead_jobs'] });
+  it('gebucht über Annahme, Meldung der Annahme, Team — lead_jobs allein ohne Datum', () => {
+    expect(partnerStufe(z(), s({ annahmen: ['2026-01-20T09:00:00Z'] }), '2026-01-25')).toMatchObject({ stufe: 'gebucht', gebuchtAm: '2026-01-20', quellen: ['annahme'], buchungsdatumFehlt: false });
+    expect(partnerStufe(z(), s({ buchungsMeldungen: ['2026-01-21T09:00:00Z'] }), '2026-01-25')).toMatchObject({ stufe: 'gebucht', gebuchtAm: '2026-01-21', quellen: ['meldung'] });
+    expect(partnerStufe(z(), s({ jobs: [job({ anreise: '2026-02-01' })] }), '2026-01-25')).toMatchObject({ stufe: 'gebucht', gebuchtAm: null, buchungsdatumFehlt: true, quellen: ['lead_jobs'] });
     expect(partnerStufe(z({ gebucht_manuell_am: '2026-01-22' }), s(), '2026-01-25')).toMatchObject({ stufe: 'gebucht', gebuchtAm: '2026-01-22', quellen: ['team'] });
+  });
+
+  it('Befund 30.11.: Job vor Tag 90 gespiegelt, Buchung erst an Tag 104 ⇒ keine Prämie (nicht lead_jobs.created_at)', () => {
+    const anfrage = z({ angefragt_am: '2026-12-01T10:00:00.000Z' });
+    // Spiegelzeile seit 03.12. (zuerst 'geplant'), Buchung im SA-Portal am 15.03.2027 = Tag 104, Anreise 20.03.
+    const jobs = [job({ anreise: '2027-03-20' })];
+    const mitMeldung = partnerStufe(anfrage, s({ jobs, buchungsMeldungen: ['2027-03-15T10:00:00Z'] }), '2027-04-30');
+    expect(mitMeldung).toMatchObject({ stufe: 'keine_praemie', grund: 'nicht_gebucht', gebuchtAm: '2027-03-15' });
+    expect(praemieFreigebbar(mitMeldung, anfrage, null)).toBe(false);
+    // Kennt CAapp die Buchung nur aus lead_jobs: Datum unbekannt, nie „4 Wochen“ (trotz 41 Tagen), nie freigebbar
+    const ohneDatum = partnerStufe(anfrage, s({ jobs }), '2027-04-30');
+    expect(ohneDatum).toMatchObject({ stufe: 'gebucht', gebuchtAm: null, buchungsdatumFehlt: true, betreuteTage: 41 });
+    expect(praemieFreigebbar(ohneDatum, anfrage, null)).toBe(false);
+    // Trägt das Team das echte Vertragsdatum ein (Tag 104), gibt es keine Prämie
+    expect(partnerStufe({ ...anfrage, gebucht_manuell_am: '2027-03-15' }, s({ jobs }), '2027-04-30')).toMatchObject({ stufe: 'keine_praemie', grund: 'nicht_gebucht' });
+    // … mit einem Datum in der Frist: 4 Wochen erreicht
+    expect(partnerStufe({ ...anfrage, gebucht_manuell_am: '2027-02-20' }, s({ jobs }), '2027-04-30').stufe).toBe('vier_wochen');
+  });
+
+  it('frühestes echtes Datum zählt: Team-Datum vor der Meldung korrigiert eine späte Meldung', () => {
+    const e = partnerStufe(z({ gebucht_manuell_am: '2026-03-30' }), s({ buchungsMeldungen: ['2026-04-05T10:00:00Z'] }), '2026-04-10');
+    expect(e).toMatchObject({ stufe: 'gebucht', gebuchtAm: '2026-03-30' });
+  });
+
+  it('Probe-Anfrage: immer „eingegangen“ mit test, keine Signale, nie freigebbar', () => {
+    const probe = z({ test: true, praemie_moeglich: false, ausschluss_grund: 'test' });
+    const e = partnerStufe(probe, s({ annahmen: ['2026-01-05T10:00:00Z'], jobs: [job({ anreise: '2026-01-06' })] }), '2026-03-01');
+    expect(e).toMatchObject({ stufe: 'eingegangen', test: true, betreuteTage: 0 });
+    expect(praemieFreigebbar({ stufe: 'vier_wochen' }, probe, null)).toBe(false);
+    expect(partnerSicht(e)).toEqual({ key: 'test', text: STUFEN_TEXTE.test });
   });
 
   it('90-Tage-Grenze genau: am 90. Tag offen, am 91. keine Prämie', () => {
@@ -100,15 +134,17 @@ describe('Stufe', () => {
     const e = partnerStufe(z(), s({ annahmen: ['2026-01-05T10:00:00Z'], jobs: [job({ anreise: '2026-01-10' })] }), '2026-02-07');
     expect(e).toMatchObject({ stufe: 'vier_wochen', betreuteTage: 28 });
     expect(partnerSicht(e, true)).toEqual({ key: 'gebucht', text: STUFEN_TEXTE.gebucht });
+    expect(STUFEN_TEXTE.gebucht).toBe('Gebucht'); // ohne Zeitversprechen (Prämie hängt auch an bezahlten Rechnungen)
   });
 
   it('28 Tage von Hand gesetzt ⇒ vier_wochen', () => {
     expect(partnerStufe(z({ gebucht_manuell_am: '2026-01-10', vier_wochen_manuell_am: '2026-02-08' }), s(), '2026-02-10').stufe).toBe('vier_wochen');
   });
 
-  it('vor dem 28. Tag beendet, ohne offenen Job ⇒ keine Prämie', () => {
+  it('vor dem 28. Tag beendet, ohne offenen Job ⇒ keine Prämie (mit und ohne bekanntes Datum)', () => {
     const jobs = [job({ anreise: '2026-01-10', abreise: '2026-01-25', status: 'abgeschlossen' })];
     expect(partnerStufe(z(), s({ jobs }), '2026-02-01')).toMatchObject({ stufe: 'keine_praemie', grund: 'vor_28_tagen_beendet', betreuteTage: 15 });
+    expect(partnerStufe(z(), s({ jobs, annahmen: ['2026-01-05T10:00:00Z'] }), '2026-02-01')).toMatchObject({ stufe: 'keine_praemie', grund: 'vor_28_tagen_beendet' });
   });
 
   it('Folge-Job (geplant) hebt „beendet“ auf', () => {
@@ -140,26 +176,43 @@ describe('Stufe', () => {
 });
 
 describe('Was der Partner sieht', () => {
-  it('gleicher Satz für bestandskunde und schon_bekannt', () => {
-    const a = partnerSicht({ stufe: 'keine_praemie', grund: 'bestandskunde' });
-    const b = partnerSicht({ stufe: 'keine_praemie', grund: 'schon_bekannt' });
+  it('Standard bis zur Klärung von A6: keine Zwischenstufen', () => {
+    expect(ZWISCHENSTUFEN_ZEIGEN).toBe(false);
+  });
+
+  it('gleicher Satz für bestandskunde und schon_bekannt (nach Ablauf der Frist)', () => {
+    const a = partnerSicht({ stufe: 'keine_praemie', grund: 'bestandskunde', fristVorbei: true });
+    const b = partnerSicht({ stufe: 'keine_praemie', grund: 'schon_bekannt', fristVorbei: true });
     expect(a).toEqual(b);
     expect(a.text).toBe('Keine Prämie: Diese Anfrage war uns bereits bekannt.');
+    expect(partnerSicht({ stufe: 'keine_praemie', grund: 'schon_bekannt' }, true).text).toBe(a.text);
   });
 
-  it('selbst und team: „zählt nach den Teilnahmebedingungen nicht“', () => {
-    expect(partnerSicht({ stufe: 'keine_praemie', grund: 'selbst' }).text).toBe(STUFEN_TEXTE.keine_praemie_bedingungen);
-    expect(partnerSicht({ stufe: 'keine_praemie', grund: 'team' }).text).toBe(STUFEN_TEXTE.keine_praemie_bedingungen);
+  it('ohne Zwischenstufen: „bekannt“ und Team-Ausschluss erst nach der Frist (keine Abfrage fremder Adressen), Selbstempfehlung sofort', () => {
+    for (const grund of ['schon_bekannt', 'bestandskunde', 'team', 'nicht_gebucht', 'vor_28_tagen_beendet'] as const) {
+      expect(partnerSicht({ stufe: 'keine_praemie', grund, fristVorbei: false }, false), grund).toEqual({ key: 'eingegangen', text: 'Eingegangen' });
+    }
+    expect(partnerSicht({ stufe: 'keine_praemie', grund: 'selbst', fristVorbei: false }, false).text).toBe(STUFEN_TEXTE.keine_praemie_bedingungen);
+    expect(partnerSicht({ stufe: 'keine_praemie', grund: 'team', fristVorbei: true }, false).text).toBe(STUFEN_TEXTE.keine_praemie_bedingungen);
   });
 
-  it('ZWISCHENSTUFEN_ZEIGEN = false: nur Eingegangen / Prämie fällig / Ausgezahlt / Keine Prämie', () => {
+  it('ZWISCHENSTUFEN_ZEIGEN = false: nur Eingegangen / Prämie fällig / Ausgezahlt / Keine Prämie, „nicht gebucht“ und „beendet“ gleich', () => {
     expect(partnerSicht({ stufe: 'in_beratung', grund: null }, false).text).toBe('Eingegangen');
     expect(partnerSicht({ stufe: 'gebucht', grund: null }, false).text).toBe('Eingegangen');
     expect(partnerSicht({ stufe: 'vier_wochen', grund: null }, false).text).toBe('Eingegangen');
-    expect(partnerSicht({ stufe: 'keine_praemie', grund: 'vor_28_tagen_beendet' }, false).text).toBe('Keine Prämie');
+    const beendet = partnerSicht({ stufe: 'keine_praemie', grund: 'vor_28_tagen_beendet', fristVorbei: true }, false);
+    const nichtGebucht = partnerSicht({ stufe: 'keine_praemie', grund: 'nicht_gebucht', fristVorbei: true }, false);
+    expect(beendet).toEqual(nichtGebucht);
+    expect(beendet.text).toBe(STUFEN_TEXTE.keine_praemie_neutral);
     expect(partnerSicht({ stufe: 'keine_praemie', grund: 'vor_28_tagen_beendet' }, true).text).toBe(STUFEN_TEXTE.keine_praemie_beendet);
     expect(partnerSicht({ stufe: 'praemie_faellig', grund: null }, false).text).toBe('Prämie fällig');
     expect(partnerSicht({ stufe: 'ausgezahlt', grund: null }, false).text).toBe('Ausgezahlt');
+  });
+
+  it('mit Zwischenstufen (nach A6): Gründe sofort', () => {
+    expect(partnerSicht({ stufe: 'keine_praemie', grund: 'team' }, true).text).toBe(STUFEN_TEXTE.keine_praemie_bedingungen);
+    expect(partnerSicht({ stufe: 'keine_praemie', grund: 'nicht_gebucht' }, true).text).toBe(STUFEN_TEXTE.keine_praemie_nicht_gebucht);
+    expect(partnerSicht({ stufe: 'in_beratung', grund: null }, true).text).toBe('In Beratung');
   });
 
   it('Texte enthalten keine Fristen-Tilde und kein „vermittel“', () => {
@@ -180,16 +233,17 @@ describe('Zähler und Freigabe', () => {
       { stufe: 'ausgezahlt' as const, payout: { status: 'ausgezahlt' as const, betrag_cent: 25000 } },
       { stufe: 'keine_praemie' as const, payout: null },
     ];
-    const k = partnerZaehler([{ test: false }, { test: false }, { test: true }], zeilen, true);
+    const k = partnerZaehler({ klicks: 2, testKlicks: 1 }, [...zeilen, { stufe: 'eingegangen' as const, payout: null, test: true }], true);
     expect(k).toEqual({
       klicks: 2,
       testKlicks: 1,
       anfragen: 6,
+      testAnfragen: 1,
       gebucht: 4,
       faellig: { anzahl: 1, cent: 30000 },
       ausgezahlt: { anzahl: 1, cent: 25000 },
     });
-    expect(partnerZaehler([], zeilen, false).gebucht).toBeNull();
+    expect(partnerZaehler({ klicks: 0, testKlicks: 0 }, zeilen, false).gebucht).toBeNull();
   });
 
   it('praemieFreigebbar nur bei vier_wochen, praemie_moeglich und ohne aktive Prämie', () => {

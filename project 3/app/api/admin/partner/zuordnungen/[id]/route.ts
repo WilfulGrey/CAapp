@@ -43,6 +43,8 @@ export async function PATCH(request: Request, { params }: { params: { id: string
     if (refFehler) throw new Error(refFehler.message);
     const referral = refRoh as ReferralZeile | null;
     if (!referral) return json({ fehler: 'Unbekannte Zuordnung.' }, 404);
+    // Probe-Anfragen („Link testen“) kennen keine Buchung und keine Prämie — nur eine Notiz.
+    if (referral.test && p.e.aktion !== 'notiz') return json({ fehler: 'Probe-Anfrage: keine Buchung, keine Prämie.' }, 409);
     const aktuell = (await anfragenMitStand(referral.partner_id)).find((a) => a.referral.id === referral.id);
     if (!aktuell) return json({ fehler: 'Unbekannte Zuordnung.' }, 404);
     const payout = aktuell.payout;
