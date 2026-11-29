@@ -273,7 +273,7 @@ describe('Nur frische Leads bekommen Mails', () => {
     expect(gesendet.map((g) => g.an)).toEqual(['sabine@example.com', 'info@primundus.de']);
     expect(gesendet[0].betreff).toBe('Ihre Instagram-Anfrage zur 24-Stunden-Betreuung');
     const team = gesendet[1];
-    expect(team.betreff).toBe('2 Facebook-Anfragen');
+    expect(team.betreff).toBe('🟡🟡 2 neue Leads – Facebook-/Instagram-Formular'); // Sabine ig, Hans fb
     expect(team.html).toContain('Sabine Beispiel');
     expect(team.html).toContain('hans muster');
     expect(team.optionen?.replyTo).toBeUndefined(); // mehrere Leads ⇒ Antworten gehen ans Team-Postfach
@@ -299,7 +299,7 @@ describe('Nur frische Leads bekommen Mails', () => {
     await lauf(speicher);
     expect(gesendet.map((g) => g.an)).toEqual(['sabine@example.com', 'info@primundus.de']);
     const team = gesendet[1];
-    expect(team.betreff).toBe('Facebook-Anfrage: Sabine Beispiel, So bald wie möglich');
+    expect(team.betreff).toBe('🟡🟡 Neuer Lead – Instagram-Formular: Sabine Beispiel, So bald wie möglich');
     expect(team.html).not.toContain('hans muster');
     expect(team.optionen?.replyTo).toBe('sabine@example.com');
     expect(team.text).toContain(`${META_LEAD_TEXTE.team.einleitungEiner} ${META_LEAD_TEXTE.team.bestaetigtEiner}`);
@@ -325,7 +325,7 @@ describe('Bestätigung übersprungen', () => {
     const r = await lauf(speicher);
     expect(r).toMatchObject({ inserted: 1, confirmations: 0, withoutConfirmation: 1 });
     expect(gesendet.map((g) => g.an)).toEqual(['info@primundus.de']);
-    expect(gesendet[0].betreff).toBe('Facebook-Anfrage: hans muster');
+    expect(gesendet[0].betreff).toBe('🟡🟡 Neuer Lead – Facebook-Formular: hans muster');
     expect(gesendet[0].optionen?.replyTo).toBeUndefined();
     expect(markiert).toEqual([{ ids: ['lead-hans'], feld: 'notified_at' }]);
   });
@@ -510,7 +510,7 @@ describe('Mails', () => {
 
   it('Team-Mail: Karte mit Anrufen-Knopf, Zeitraum, Eingang (Berlin), Kanal, Anzeige; Name wird escaped', () => {
     const m = metaLeadTeamMail([{ lead: lead({ platform: 'ig', name: 'Sabine <b>Beispiel</b>' }), bestaetigung: 'verschickt' }]);
-    expect(m.subject).toBe('Facebook-Anfrage: Sabine <b>Beispiel</b>, So bald wie möglich');
+    expect(m.subject).toBe('🟡🟡 Neuer Lead – Instagram-Formular: Sabine <b>Beispiel</b>, So bald wie möglich');
     expect(m.html).not.toContain('<b>Beispiel</b>');
     expect(m.html).toContain('href="tel:+4915123456789"');
     expect(m.html).toContain('>Anrufen<');
@@ -522,12 +522,17 @@ describe('Mails', () => {
     expect(m.text).toContain(META_LEAD_TEXTE.team.bestaetigtEiner);
   });
 
+  it('Team-Mail: Betreff ohne bekannten Kanal nennt beide', () => {
+    const m = metaLeadTeamMail([{ lead: lead({ platform: null }), bestaetigung: 'verschickt' }]);
+    expect(m.subject).toBe('🟡🟡 Neuer Lead – Facebook-/Instagram-Formular: Sabine Beispiel, So bald wie möglich');
+  });
+
   it('Team-Mail mit mehreren Leads: Mehrzahl', () => {
     const m = metaLeadTeamMail([
       { lead: lead({}), bestaetigung: 'verschickt' },
       { lead: lead({ id: 'l2', name: 'Hans Muster' }), bestaetigung: 'verschickt' },
     ]);
-    expect(m.subject).toBe('2 Facebook-Anfragen');
+    expect(m.subject).toBe('🟡🟡 2 neue Leads – Facebook-Formular'); // beide fb
     expect(m.text).toContain(`${META_LEAD_TEXTE.team.einleitungMehrere} ${META_LEAD_TEXTE.team.bestaetigtMehrere}`);
   });
 });
