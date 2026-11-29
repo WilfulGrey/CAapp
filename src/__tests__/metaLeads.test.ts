@@ -457,14 +457,14 @@ describe('Mails', () => {
     expect(m.html.indexOf('>Hallo Sabine Beispiel,<')).toBeLessThan(m.html.indexOf('Vielen Dank für Ihre'));
     expect(m.html).toContain(B.vorschau);
     // Fassung 5 (27.11.): Online-Weg über dem Knopf, Rückruf erst über Martas Karte; letztes Wort hängt per &nbsp; am vorletzten.
-    const a1 = m.html.indexOf(B.absatz1.replace(/ (\S+)$/, '&nbsp;$1'));
+    const a1 = m.html.indexOf('können Sie sich in Ruhe informieren.');
     const a2 = m.html.indexOf(B.absatz2.replace(/ (\S+)$/, '&nbsp;$1'));
     expect(a1).toBeGreaterThan(-1);
     expect(a2).toBeGreaterThan(-1);
-    expect(a1).toBeLessThan(m.html.indexOf('>Angebot &amp; Pflegekräfte ansehen<'));
+    expect(a1).toBeLessThan(m.html.indexOf('>Jetzt Preis &amp; Pflegekräfte ansehen<'));
     expect(a2).toBeGreaterThan(m.html.indexOf('Keine Mindestlaufzeit'));
     expect(m.html).toContain(`href="${B.knopfUrl.replace(/&/g, '&amp;')}"`);
-    expect(m.html).toContain('>Angebot &amp; Pflegekräfte ansehen<');
+    expect(m.html).toContain('>Jetzt Preis &amp; Pflegekräfte ansehen<');
     // Punkte wie unter dem Knopf der Startseite (lib/hero-punkte.ts PORTAL_PUNKTE).
     for (const p of ['Bestpreisgarantie', 'Keine Vorauszahlung', 'Keine Vermittlungsgebühr', 'Keine Mindestlaufzeit']) expect(m.html).toContain(p);
     expect(m.html).toContain('href="https://kostenrechner.primundus.de/bestpreisgarantie"');
@@ -480,7 +480,7 @@ describe('Mails', () => {
     expect(m.html).toContain('sabine@example.com');
     expect(m.html).not.toContain('{{EMAIL}}');
     expect(m.html).not.toMatch(/Rückruf/);
-    expect(m.text).toContain(`Angebot & Pflegekräfte ansehen: ${B.knopfUrl}`);
+    expect(m.text).toContain(`Jetzt Preis & Pflegekräfte ansehen: ${B.knopfUrl}`);
     expect(m.text).toContain('Bestpreisgarantie · Keine Vorauszahlung · Keine Vermittlungsgebühr · Keine Mindestlaufzeit');
     expect(m.text).toContain('4,9 von 5 aus 126 Bewertungen');
     expect(m.text).toContain('Marta Kapcio, Pflegeberaterin, Primundus');
@@ -496,6 +496,27 @@ describe('Mails', () => {
     expect(ohne.subject).toBe('Ihre Anfrage zur 24-Stunden-Betreuung');
     expect(ohne.text).toContain('Vielen Dank für Ihre Anfrage zur 24-Stunden-Betreuung\n');
     expect(ohne.html).not.toContain('{kanal}');
+  });
+
+  it('Bestätigung Fassung 11 (Martin 29.11.): Übergang, dann Website oder Preis; ohne Minuten, Kontaktdaten, Anreise', () => {
+    const B = META_LEAD_TEXTE.bestaetigung;
+    for (const m of [metaLeadBestaetigung(lead({}), STAND), metaLeadBestaetigung(lead({ rechner_token: 'AbCdEfGhIjKlMnOpQrStUvWxYz012-_9' }), STAND)]) {
+      const sichtbar = m.html.replace(/<!--[\s\S]*?-->/g, '') + m.text;
+      expect(sichtbar).not.toMatch(/Minuten|Kontaktdaten|anreisen|3\u00a0Tagen|3 Tagen/);
+      const titel = m.html.indexOf('Vielen Dank für Ihre');
+      const uebergang = m.html.indexOf(B.einleitung.replace(/ (\S+)$/, '&nbsp;$1'));
+      const wege = m.html.indexOf('Auf <a href="' + B.infoUrl.replace(/&/g, '&amp;') + '"');
+      const knopf = m.html.indexOf('>Jetzt Preis &amp; Pflegekräfte ansehen<');
+      expect(titel).toBeGreaterThan(-1);
+      expect(uebergang).toBeGreaterThan(titel);
+      expect(wege).toBeGreaterThan(uebergang);
+      expect(knopf).toBeGreaterThan(wege);
+      expect(m.html).toContain('>primundus.de</a> können Sie sich in Ruhe informieren.');
+      expect(m.html).toContain('Alles kostenfrei und&nbsp;unverbindlich.');
+      expect(m.html).toContain(B.vorschau);
+      expect(m.text).toContain(`Auf primundus.de (${B.infoUrl}) können Sie sich in Ruhe informieren.`);
+      expect(m.text).toContain(B.einleitung);
+    }
   });
 
   it('Bestätigung: ohne oder mit ungültigem Schlüssel normaler Link ohne #fb=', () => {
