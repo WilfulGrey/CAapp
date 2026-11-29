@@ -137,9 +137,10 @@ export function PartnerUebersicht(p: { name: string; code: string; link: string;
               <tbody>
                 {p.zeilen.map((a) => (
                   <tr key={a.kennung} className="border-b border-[#F0EDE8] last:border-0" data-partner-stand={a.sicht.key}>
-                    <td className="py-2.5 pr-4 tabular-nums">{a.tag}</td>
-                    <td className="py-2.5 pr-4 font-mono">{a.kennung}</td>
-                    <td className="py-2.5"><span className={`inline-block rounded-full px-3 py-1 text-[13px] font-semibold ${STAND_FARBE[a.sicht.key]}`}>{a.sicht.text}</span></td>
+                    <td className="whitespace-nowrap py-2.5 pr-4 tabular-nums">{a.tag}</td>
+                    {/* nowrap: am Handy (390 px) brach die Kennung sonst nach „E-“ um */}
+                    <td className="whitespace-nowrap py-2.5 pr-4 font-mono">{a.kennung}</td>
+                    <td className="py-2.5"><span className={`inline-block rounded-2xl px-3 py-1 text-[13px] font-semibold leading-snug ${STAND_FARBE[a.sicht.key]}`}>{a.sicht.text}</span></td>
                   </tr>
                 ))}
               </tbody>
