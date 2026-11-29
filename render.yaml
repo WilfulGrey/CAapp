@@ -205,10 +205,13 @@ services:
       # Dashboard. PARTNER_PROGRAMM: aus (Standard, auch leer) | test | live —
       # Prod bleibt aus bis zur Freigabe der Texte. PARTNER_SESSION_SECRET ohne
       # Ersatzwert (fehlt es, ist die Anmeldung zu). PARTNER_MAILS_TEST_AN nur
-      # fuer test: alle Partner-Mails gehen dorthin.
+      # fuer test: alle Partner-Mails gehen dorthin. PARTNER_TURNSTILE_SITE_KEY
+      # optional (Turnstile im Anmeldeformular, braucht TURNSTILE_SECRET_KEY).
       - key: PARTNER_PROGRAMM
         sync: false
       - key: PARTNER_SESSION_SECRET
         sync: false
       - key: PARTNER_MAILS_TEST_AN
+        sync: false
+      - key: PARTNER_TURNSTILE_SITE_KEY
         sync: false

@@ -83,7 +83,7 @@ Pliki `.env` dostaniesz **osobnym kanałem** od Michała (Signal / encrypted ema
 
 Facebook-Formular-Leads (ENTWURF, `project 3/lib/meta-leads.ts`) dokładają w `project 3/.env` opcjonalnie `META_PAGE_ID`, `META_PAGE_TOKEN` (sekret) i `META_LEADS_TO` — bez nich route `/api/cron/meta-leads` nic nie robi, lokalnie zostaw puste.
 
-Partnerprogramm (Registry #176, [docs/partnerprogramm.md](docs/partnerprogramm.md)) dokłada w `project 3/.env` opcjonalnie `PARTNER_PROGRAMM` (`aus` = standard, `test`, `live`), `PARTNER_SESSION_SECRET` (sekret, ≥ 32 znaki, własny lokalnie) i `PARTNER_MAILS_TEST_AN` (tylko `test`: WSZYSTKIE maile partnerów idą tu). Bez `PARTNER_PROGRAMM` program jest wyłączony (`/partner` = 404). Lokalnie testuj tylko z `test` i własną skrzynką testową — nigdy z adresami prawdziwych osób.
+Partnerprogramm (Registry #176, [docs/partnerprogramm.md](docs/partnerprogramm.md)) dokłada w `project 3/.env` opcjonalnie `PARTNER_PROGRAMM` (`aus` = standard, `test`, `live`), `PARTNER_SESSION_SECRET` (sekret, ≥ 32 znaki, własny lokalnie) i `PARTNER_MAILS_TEST_AN` (tylko `test`: WSZYSTKIE maile partnerów idą tu); opcjonalnie `PARTNER_TURNSTILE_SITE_KEY` (publiczny klucz Cloudflare Turnstile — ustawiony ⇒ widget w formularzu „Partner werden“ i wymagany `TURNSTILE_SECRET_KEY`; lokalnie zostaw puste). Bez `PARTNER_PROGRAMM` program jest wyłączony (`/partner` = 404). Lokalnie testuj tylko z `test` i własną skrzynką testową — nigdy z adresami prawdziwych osób.
 
 Template'y są w repo (`.env.example` w obu lokalizacjach) — pokazują które klucze są potrzebne, ale wartości są puste; podstawisz je z paczki Michała.
 

@@ -394,10 +394,17 @@ Prod `kostenrechner.primundus.de`), Muster `apiBasis` in `lib/bewertungen.ts:326
 1. Knopf „Link testen“ → `GET /api/partner/test` (neuer Tab): Test-Klick, Weiterleitung auf
    `/?start=1&p=CODE&ptest=1`.
 2. Rechner sieht `ptest=1` und fragt `GET /api/partner/testmodus?c=CODE`. Nur wenn die Sitzung passt:
-   Banner „Testmodus: Ihr Partner-Code CODE wurde erkannt.“ und Absende-Knopf gesperrt
-   („Im Testmodus wird keine Anfrage angelegt.“). Familien ohne `ptest` lösen keinen Abruf aus.
-3. Serverseitige Sperre in `angebot-anfordern` (Abschnitt 5, Schritt 1).
-4. Zähler zeigt „Test-Klicks: n“ getrennt.
+   Banner „Testmodus: Ihr Partner-Code CODE wurde erkannt.“ Familien ohne `ptest` lösen keinen Abruf aus.
+3. **Geändert 30.11. (Review, Martin: „sehen, dass die Anfragen … reingehen und denen zugeordnet
+   werden“):** Statt das Absenden nur zu sperren, legen die drei Absende-Wege eine **Probe-Anfrage** an
+   (`POST /api/partner/probe`): eine Zeile in `partner_referrals` mit `test = true`, ohne Lead, ohne
+   Prämie, ohne Kunden- oder Team-Mail. Sie erscheint in der Liste des Partners als „Test-Anfrage (zählt
+   nicht)“ mit Kennung. Bitte von Martin bestätigen lassen; der freigegebene Plan sah nur die Sperre vor.
+4. Serverseitige Sperre in `angebot-anfordern` (Abschnitt 5, Schritt 1) bleibt als zweite Sicherung, aber
+   nur bei `partnerTest: true` UND passendem Cookie (das Cookie allein sperrte die echte Anfrage einer
+   Familie, die ein angemeldeter Partner mit ihr ausfüllt).
+5. Zähler zeigt „Test-Klicks“ und „Test-Anfragen“ getrennt; der eigene Aufruf von `/e/CODE` mit Sitzung
+   zählt als Test-Klick.
 
 ---
 
@@ -507,20 +514,30 @@ Kein Edge-Function-Deploy nötig. Reihenfolge:
 
 > **Empfehlungslinks (Partnerprogramm).** Wenn Sie über den Link oder QR-Code eines Partners in
 > unseren Kostenrechner kommen, speichern wir dessen Partner-Code mit Ihrer Anfrage. Dafür setzen wir
-> kein Cookie; der Code steht in der Adresse der Seite. Der Partner erfährt keine Angaben zu Ihnen,
-> zu Ihrer Pflegesituation oder zu Ihrem Angebot. Er sieht nur, dass über seinen Link eine Anfrage
-> eingegangen ist, und ob daraus eine Betreuung zustande kam. Rechtsgrundlage ist unser berechtigtes
-> Interesse an der Abrechnung der Empfehlung (Art. 6 Abs. 1 lit. f DSGVO).
+> kein Cookie und speichern nichts auf Ihrem Gerät; der Code steht in der Adresse der Seite. Der Partner
+> erfährt keine Angaben zu Ihnen, zu Ihrer Pflegesituation oder zu Ihrem Angebot. Er sieht zu jeder
+> Anfrage über seinen Link nur ein Datum, eine Nummer und ob eine Prämie fällig wurde, also ob daraus
+> eine Betreuung von mindestens vier Wochen zustande kam. «ANWALT PRÜFT A6: Rechtsgrundlage. Auch „eine
+> Betreuung kam zustande“ kann bei einer einzelnen Empfehlung Gesundheitsdaten einer erkennbaren Person
+> verraten (Art. 9 DSGVO); Art. 6 Abs. 1 lit. f allein trägt das vermutlich nicht. Mögliche Wege: Hinweis
+> oder Einwilligung im Anfrageformular bei Anfragen mit Partner-Code.»
 
-(Abhängig von A5/A6; bei `PARTNER_CODE_SPEICHER = 'tab'` Satz zum Tab-Speicher ergänzen. Für die
-Partner selbst braucht es einen eigenen Abschnitt, Ziffer 14.5 der Bedingungen.)
+(Stand Nachbesserung 30.11.: passt zum Code mit `ZWISCHENSTUFEN_ZEIGEN = false` und `MAIL_JE_ANFRAGE =
+false`. Der Partner-Link trägt keine utm-Werte mehr. Bei `ZWISCHENSTUFEN_ZEIGEN = true` müsste der Text
+„In Beratung“ und „Gebucht“ nennen; bei `PARTNER_CODE_SPEICHER = 'tab'` einen Satz zum Tab-Speicher. Für
+die Partner selbst braucht es einen eigenen Abschnitt nach Art. 13 DSGVO, Ziffer 14.5 der Bedingungen; das
+Anmeldeformular verlinkt bis dahin die allgemeine Datenschutzerklärung `/datenschutz`.)
 
 ---
 
 ## 16. Offene Fragen
 
-1. **A6 / Stufen:** Dürfen Partner „In Beratung“ und „Gebucht“ sehen, oder nur „Prämie fällig“?
-   (Schalter vorhanden, Standard laut Auftrag: sichtbar.)
+1. **A6 / Stufen und Mail je Anfrage:** Dürfen Partner „In Beratung“ und „Gebucht“ sehen, oder nur
+   „Prämie fällig“? Darf je Anfrage eine Mail gehen? Seit der Nachbesserung 30.11. sind beide Schalter
+   AUS (`ZWISCHENSTUFEN_ZEIGEN`, `MAIL_JE_ANFRAGE`), bis A6 geklärt ist; Martins „Status des Kunden sehen“
+   ist damit nur grob erfüllt (Eingegangen / Prämie fällig / Ausgezahlt / Keine Prämie nach der Frist).
+1a. **E4 / Ausschlüsse 3.3:** Im Häkchen stehen sie (Vorschlag „alle übernehmen“, Schalter
+   `AUSSCHLUSS_ERWEITERT = true`). Martin entscheidet, Anwalt prüft A1.
 2. **E14 / A5:** Code nur in der Adresse (Standard) oder zusätzlich im Tab-Speicher?
 3. **Bedingungen:** Wo liegen sie für das Pflicht-Häkchen (primundus.de/partner/bedingungen oder eine
    Seite im Rechner)? Welche Version gilt beim Start?
@@ -531,6 +548,10 @@ Partner selbst braucht es einen eigenen Abschnitt, Ziffer 14.5 der Bedingungen.)
    eine eigene Adresse partner@primundus.de?
 7. **Freischaltung:** Wer im Team prüft Anmeldungen, und welche Prüfdauer sagen wir zu (T4)?
 8. **Programmname** „Primundus-Partnerprogramm“ oder „Empfehlungspartner“ (zentral änderbar).
+9. **Probe-Anfrage** statt nur gesperrtem Absenden im Testmodus (Nachbesserung 30.11., siehe §9): passt das
+   so?
+10. **Löschfristen:** unbestätigte Anmeldungen nach 7 Tagen, abgelaufene Links nach 1 Tag (gebaut). Frist
+   für gesperrte und abgelehnte Partner?
 
 ---
 
@@ -553,4 +574,23 @@ Partner selbst braucht es einen eigenen Abschnitt, Ziffer 14.5 der Bedingungen.)
 - Zuordnung von Hand: Fristbeginn ist die Anlage der Anfrage (`leads.created_at`).
 - Tests: zusätzlich `partnerRouten`, `partnerAdmin`, `partnerTeamMail` und die Speicher-Attrappe
   `test/fixtures/partnerFakeDb.ts`.
+- **Nachbesserung nach dem Review vom 30.11.2026** (Code, Sicherheit, Datenschutz):
+  - Buchungsdatum nur aus echten Zeitpunkten (Annahme, Meldung `application_accepted_internal`, Datum vom
+    Team), nie `lead_jobs.created_at`; ohne Datum `buchungsdatumFehlt`, keine Freigabe. Prüfpunkt „Vertrag
+    innerhalb von 90 Tagen“ im Freigabedialog.
+  - „Erster Partner gewinnt“ familienweit (andere Leads derselben Adresse), Signale auch von diesen Leads.
+  - Testmodus: Probe-Anfrage (§9), Sperre in `angebot-anfordern` nur mit `partnerTest`, eigener Klick mit
+    Sitzung zählt als Test, 409 zeigt den Testmodus-Hinweis.
+  - Anmeldung: signierter Formular-Stempel, Grenzen je Absender (Arbeitsspeicher) und insgesamt, optional
+    Turnstile, Anmeldelink ohne Namen bis zur Bestätigung, Team-Mail erst nach dem Double-Opt-in, Löschen
+    unbestätigter Anmeldungen, Freischalten nur mit bestätigter Adresse.
+  - Klicks: Zählabfragen statt Zeilen laden, Grenzen je Absender und je Code und Stunde.
+  - Seitenweise Lesen (`alleSeiten`) in `anfragenMitStand` und der Admin-Liste.
+  - Datenschutz: Ausschlussliste 3.1 (+ 3.3) sichtbar, viertes Häkchen 3.6, `ZWISCHENSTUFEN_ZEIGEN` und
+    `MAIL_JE_ANFRAGE` aus, „Keine Prämie“ erst nach der Frist, Impressum/Datenschutz im Partnerbereich,
+    Hinweis am Formular, utm aus dem Partner-Link, `partner_zugeordnet` nur mit Kennung, Team-Mail ohne
+    Namen des Partners.
+  - Texte (ENTWURF, Freigabe offen): B5 „Was kostet das?“ mit Vergütungssatz vor dem Link (texte-final.md
+    B5 muss nachgezogen werden), Beschreibung mit „Werbung“-Zeile, „Bitte nicht“ mit Bedingungen 7.2,
+    Prämienregel mit bezahlten Rechnungen, Stand „Gebucht“ ohne Zeitversprechen.
 
