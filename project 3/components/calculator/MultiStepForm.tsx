@@ -6,6 +6,8 @@ import { CircleCheck as CheckCircle2, Phone } from "lucide-react";
 import Image from "next/image";
 import { analytics, variantenSeite, websiteHerkunft } from "@/lib/analytics";
 import { websiteEinstieg } from "@/lib/website-einstieg";
+import { partnerCode } from "@/lib/partner-code";
+import { PartnerTestHinweis, usePartnerTestmodus } from "@/components/calculator/PartnerTestmodus";
 import { cookieConsent } from "@/lib/cookie-consent";
 import { scrollToCalculator, isCalculatorAligned, OPEN_CALCULATOR_EVENT } from "@/lib/scroll-to-calculator";
 import { useFormTracking } from "@/hooks/use-form-tracking";
@@ -371,6 +373,11 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
     acceptPrivacy: '',
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  /* Partnerprogramm (Registry #176): Testmodus aus „Link testen“ ⇒ Hinweis oben, Absenden gesperrt
+     (auch serverseitig, /api/angebot-anfordern antwortet 409). */
+  const partnerTest = usePartnerTestmodus();
+  const partnerTestRef = useRef<string | null>(null);
+  partnerTestRef.current = partnerTest;
 
   /* Facebook-/Instagram-Formular (Registry #172, lib/fb-kontakt.ts): der Knopf der Bestätigungsmail
      trägt `#fb=<Schlüssel>`. Wir nehmen ihn sofort aus der Adresse (sessionStorage hält ihn fürs
@@ -807,6 +814,8 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
         ablauf: ablaufRef.current,
         // Registry #172: Schlüssel aus der Facebook-Formular-Mail, die Route verknüpft fb_leads mit dem Lead.
         ...(fbTokenRef.current ? { fbToken: fbTokenRef.current } : {}),
+        // Registry #176: Partner-Code aus ?p= (nur Arbeitsspeicher/Adresse); die Zuordnung macht der Server.
+        ...(partnerCode() ? { partnerCode: partnerCode() } : {}),
         careStartTiming: state.careStartTiming,
         adParams: analytics.getAdParams(),
         // Von welcher Seite kam die Anfrage (Martin, 27.08.). Die
@@ -923,6 +932,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
     setKontaktServerFehler('');
     const erstes = (['name', 'email', 'phone'] as const).find((k) => f[k]);
     if (erstes) { document.getElementById(KONTAKT_FELD_ID[erstes])?.focus(); return; }
+    if (partnerTestRef.current) return; // Testmodus: keine Anfrage
     zaehle('absenden_geklickt', zaehlVariante());
     setIsSubmitting(true);
     try {
@@ -944,6 +954,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
     if (!validateForm()) {
       return;
     }
+    if (partnerTestRef.current) return; // Testmodus: keine Anfrage
     zaehle('absenden_geklickt', zaehlVariante());
     setIsSubmitting(true);
 
@@ -995,6 +1006,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
       if (!EMAIL_MUSTER.test(formData.email.trim())) { setStufenFehler(STUFEN.email.fehler); return; }
       setStufenFehler('');
       if (leadGespeichert) { setStufe('telefon'); return; }
+      if (partnerTestRef.current) return; // Testmodus: keine Anfrage
       zaehle('absenden_geklickt', zaehlVariante());
       setIsSubmitting(true);
       try {
@@ -1255,6 +1267,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
       {fullscreen && (portalLook ? <SheetGrundPortal /> : <div className="fixed inset-0 z-[80] bg-black/60" aria-hidden="true" />)}
       <div ref={formRef} id="calculator-form" className={outerClass}>
         {portalLook && <KopfleistePortal />}
+        {partnerTest && <PartnerTestHinweis code={partnerTest} />}
         <MatchingAnimation
           // Warte-Screen immer mit den drei Schritten aus WARTE („Preis
           // berechnet“ …) — auch ohne Karten-Seite (Martin 11.09.: Warten bleibt).
@@ -1286,6 +1299,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
   if (mode === 'cta' && !fullscreen) {
     return (
       <div ref={formRef} id="calculator-form" className="scroll-mt-24 lg:scroll-mt-32">
+        {partnerTest && <PartnerTestHinweis code={partnerTest} />}
         <button
           type="button"
           onClick={() => {
@@ -1392,6 +1406,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
     <div ref={formRef} id="calculator-form" className={outerClass}>
       <div className="relative">
       {portalLook && fullscreen && <KopfleistePortal onSchliessen={schliessen} />}
+      {partnerTest && <PartnerTestHinweis code={partnerTest} />}
       {/* Portal-Look: bei den Fragen die Einleitung mit Marta, im Kontakt-Schritt nur der Titel (wie pflege-helfer24 ohne Gesicht
           am Schluss; so bleibt der Knopf auf dem iPhone SE im ersten Bild). */}
       {portalLook && fullscreen && (currentStep < totalSteps

@@ -7,7 +7,12 @@
 import { randomUUID } from 'node:crypto';
 
 type Zeile = Record<string, unknown>;
-export type FakeDb = { tabellen: Record<string, Zeile[]>; zugriffe: Array<{ tabelle: string; art: string; daten?: unknown }> };
+export type FakeDb = {
+  tabellen: Record<string, Zeile[]>;
+  zugriffe: Array<{ tabelle: string; art: string; daten?: unknown }>;
+  /** Diese Tabelle antwortet nur mit Fehlern (Ausfall simulieren). */
+  kaputt?: string | null;
+};
 
 /** Eindeutige Spalten je Tabelle (wie die Migration). `lower:` = ohne Groß/klein. */
 const EINDEUTIG: Record<string, string[]> = {
@@ -83,6 +88,7 @@ export function fakeClient(db: FakeDb) {
       k.delete = () => { art = 'delete'; return k; };
 
       const ausfuehren = (): { data: unknown; error: unknown; count?: number } => {
+        if (db.kaputt === tabelle) return { data: null, error: { message: `${tabelle}: Datenbank nicht erreichbar` } };
         const liste = db.tabellen[tabelle];
         if (art === 'insert') {
           db.zugriffe.push({ tabelle, art, daten });

@@ -792,6 +792,9 @@ export function getTeamNotificationTemplate(
      unbekannter Quelle bleibt der alte Betreff. `text` steht auch in der
      Überschrift und in der Textfassung — alle drei ändern sich zusammen. */
   const betreffZusatz = status === 'angebot_requested' ? quelleBetreff(quelleRoh) : null;
+  /* Partnerprogramm (Registry #176): wer die Anfrage empfohlen hat, als eigene Zeile unter „Kam über“
+     (lib/partner-zuordnung.ts empfohlenVonZeile). Nur intern; der Partner sieht nie Kundendaten. */
+  const empfohlenVon = typeof additionalData?.partner === 'string' && additionalData.partner.trim() ? additionalData.partner.trim() : null;
   if (betreffZusatz) text = `Neuer Lead – ${betreffZusatz}`;
 
   const betreuungFuer = getLabel('betreuung_fuer');
@@ -1011,6 +1014,7 @@ export function getTeamNotificationTemplate(
             <tr><td><strong>Telefon</strong></td><td>${lead.telefon || additionalData?.telefonHinweis || 'N/A'}</td></tr>
             <tr><td><strong>Status</strong></td><td>${lead.status}</td></tr>
             <tr><td><strong>Kam über</strong></td><td>${herkunft}</td></tr>
+            ${empfohlenVon ? `<tr><td><strong>Empfohlen von</strong></td><td>${escBasic(empfohlenVon)}</td></tr>` : ''}
           </table>
 
           <div class="section-title">Pflegesituation & Anforderungen</div>
@@ -1044,7 +1048,7 @@ export function getTeamNotificationTemplate(
           ${additionalData && status !== 'application_accepted_internal' ? `
             <div class="section-title">Zusätzliche Daten</div>
             <table>
-              ${Object.entries(additionalData).map(([key, value]) => `
+              ${Object.entries(additionalData).filter(([key]) => key !== 'partner').map(([key, value]) => `
                 <tr><td><strong>${key}</strong></td><td>${typeof value === 'object' ? JSON.stringify(value) : value}</td></tr>
               `).join('')}
             </table>
@@ -1072,7 +1076,8 @@ Name: ${[lead.anrede_text, capitalize(lead.vorname || ''), capitalize(lead.nachn
 E-Mail: ${lead.email}
 Telefon: ${lead.telefon || additionalData?.telefonHinweis || 'N/A'}
 Status: ${lead.status}
-Kam über: ${herkunft}
+Kam über: ${herkunft}${empfohlenVon ? `
+Empfohlen von: ${empfohlenVon}` : ''}
 
 === PFLEGESITUATION & ANFORDERUNGEN ===
 Betreuung für: ${betreuungFuer}
@@ -1095,7 +1100,7 @@ Zuschüsse gesamt: ${kalkulation?.zuschüsse?.gesamt ? kalkulation.zuschüsse.ge
 
 ${additionalData && status !== 'application_accepted_internal' ? `
 === ZUSÄTZLICHE DATEN ===
-${Object.entries(additionalData).map(([key, value]) => `${key}: ${typeof value === 'object' ? JSON.stringify(value) : value}`).join('\n')}
+${Object.entries(additionalData).filter(([key]) => key !== 'partner').map(([key, value]) => `${key}: ${typeof value === 'object' ? JSON.stringify(value) : value}`).join('\n')}
 ` : ''}
 
 ${actionHighlightText}

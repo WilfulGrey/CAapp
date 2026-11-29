@@ -97,3 +97,25 @@ export function neuPruefung(e: NeuPruefungEingabe): NeuPruefungErgebnis {
   }
   return { praemie_moeglich: true, ausschluss_grund: null };
 }
+
+// ─── Zeile in der Team-Mail „Neuer Lead“ ───────────────────────────────────
+
+const GRUND_TEAM: Record<AusschlussGrund, string> = {
+  schon_bekannt: 'schon bekannt (Anfrage in den 90 Tagen davor)',
+  bestandskunde: 'Bestandskunde',
+  selbst: 'Selbstempfehlung',
+  team: 'vom Team ausgeschlossen',
+};
+
+export type ZuordnungFuerTeam =
+  | { art: 'neu' | 'vorhanden'; code: string | null; name: string | null; kennung: string; praemie_moeglich: boolean; ausschluss_grund: AusschlussGrund | null }
+  | { art: 'unbekannt'; code: string };
+
+/** „Empfohlen von: Partner K7M3QX (Name) · Anfrage E-7K3MX“, bei Ausschluss mit Grund. Nur intern. */
+export function empfohlenVonZeile(z: ZuordnungFuerTeam | null): string | null {
+  if (!z) return null;
+  if (z.art === 'unbekannt') return `Partner-Code ${z.code} unbekannt oder gesperrt, nicht zugeordnet`;
+  const wer = `Partner ${z.code ?? '?'}${z.name ? ` (${z.name})` : ''} · Anfrage ${z.kennung}${z.art === 'vorhanden' ? ' (schon zugeordnet)' : ''}`;
+  if (z.praemie_moeglich) return wer;
+  return `${wer} – keine Prämie: ${z.ausschluss_grund ? GRUND_TEAM[z.ausschluss_grund] : 'ausgeschlossen'}`;
+}
