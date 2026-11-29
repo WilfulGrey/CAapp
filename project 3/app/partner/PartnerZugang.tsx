@@ -51,7 +51,7 @@ export function PartnerZugang({ bedingungenUrl }: { bedingungenUrl: string | nul
             role="tab"
             aria-selected={reiter === r}
             onClick={() => setReiter(r)}
-            className={`rounded-full px-4 py-2 text-[15px] font-semibold transition ${reiter === r ? 'bg-[#8B7355] text-white' : 'text-[#6B6B6B] hover:bg-[#F2F1EE]'}`}
+            className={`rounded-full px-4 py-2 text-[15px] font-semibold transition ${reiter === r ? 'bg-[#6B5A44] text-white' : 'text-[#6B6B6B] hover:bg-[#F2F1EE]'}`}
           >
             {r === 'anmelden' ? UI.reiterAnmelden : UI.reiterWerden}
           </button>
