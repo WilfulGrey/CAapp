@@ -215,9 +215,19 @@ Content-Type: application/json
       "fuehrerschein":     "<state.driving>",
       "geschlecht":        "<state.gender>"
     }
-  }
+  },
+  "partnerCode": "<CODE z ?p=, opcjonalnie>"
 }
 ```
+
+**`partnerCode`** (Registry #176, Partnerprogramm): `MultiStepForm.erzeugeLead` dokleja go tylko,
+gdy `partnerCode()` (`project 3/lib/partner-code.ts`) coś zwraca — kod z `?p=` trzymany w pamięci
+(standard `PARTNER_CODE_SPEICHER = 'adresse'`, nic na urządzeniu; tryb `tab` = sessionStorage
+`_prim_partner`). `p` NIE jest w `AD_PARAM_KEYS` (nie trafia do `analytics_sessions` ani do `leads`).
+Kurzlink `/e/CODE` prowadzi na `/?start=1&p=CODE&utm_source=partner&utm_medium=empfehlung`
+(utm bez kodu ⇒ kanał w Primundus Daily). Przy `ptest=1` (przycisk „Link testen“ w Partnerbereich)
+rechner pyta `GET /api/partner/testmodus?c=CODE`; tylko sesja partnera z tym kodem włącza Testmodus
+(baner + blokada wysyłki we wszystkich trzech ścieżkach). Szczegóły: [docs/partnerprogramm.md](partnerprogramm.md).
 
 ### Co robi `/api/angebot-anfordern`
 
@@ -226,6 +236,11 @@ Content-Type: application/json
 1. Walidacja `vorname` / `email` / `kalkulation`
 2. Split `vorname` → `vorname` + `nachname`, detect `anrede` z imienia
    (`detectGenderFromName`)
+2a. **Partnerprogramm — blokada Testmodus (Registry #176), PRZED `findOrCreateLead`:** body niesie
+   `partnerCode` + request niesie ważne cookie `pm_partner` partnera z tym samym kodem ⇒ `409
+   { error: 'Testmodus' }`, bez leada, bez maili. Tylko przy `PARTNER_PROGRAMM ≠ aus`. Sam `ptest=1`
+   nic nie blokuje; błąd sprawdzenia (DB) ⇒ zapytanie idzie normalnie dalej. Czas wysyłki
+   (`angefragtAm`) zapisywany jest tu, przed `findOrCreateLead`.
 3. **`findOrCreateLead(email, 'angebot_requested', {...})`** — upsert do
    Supabase `leads`:
    - email już istnieje → `isUpgrade=true`, nowy token
@@ -257,6 +272,15 @@ Content-Type: application/json
    przyszło zapytanie.
    Ereignis `website_einstieg` (Registry #120): direkt nach dem Klick-ID-Update, wenn der Body einen gültigen
    `websiteEinstieg` trägt — auch beim Duplikat; best-effort.
+   **Partnerprogramm — przypisanie (Registry #176)**, best-effort (try/catch, błąd NIE blokuje leada),
+   PRZED blokiem team-maila: `zuordnenNachAnfrage` (`project 3/lib/partner-server.ts`) — tylko
+   `PARTNER_PROGRAMM ≠ aus`, poprawny format, partner `aktiv`; „pierwszy partner wygrywa“
+   (`partner_referrals.lead_id` unique); sprawdzenie „nowa rodzina“ po e-mailu (ilike + escaping)
+   po WSZYSTKICH leadach adresu (`lib/partner-zuordnung.ts`: selbst / bestandskunde jemals /
+   schon_bekannt 90 dni, także `fb_leads`). Nieznany/zablokowany kod ⇒ tylko `lead_events`
+   `partner_code_unbekannt { code }`. Team-mail dostaje wiersz **„Empfohlen von“** (pod „Kam über“,
+   `additionalData.partner`). Partner dostaje mail „Neue Anfrage über Ihren Partner-Link“ (tylko
+   numer `E-XXXXX` i dzień, nigdy dane rodziny; tryb `test` ⇒ `PARTNER_MAILS_TEST_AN`).
 5. Build `portalUrl = ${NEXT_PUBLIC_PORTAL_URL}/?token=<lead.token>`
 
 ### Preis zuerst (Registry #77, 2026-09-17)

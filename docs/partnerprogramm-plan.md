@@ -1,7 +1,8 @@
 # Partnerprogramm im Kostenrechner: Bauplan (Entwurf, 29.11.2026)
 
 Stand: Branch `feat/partnerprogramm` (eigener Klon `CAapp-partner`), abgezweigt von
-`origin/integration/mamamia-onboarding` @ `2f45d3aa` (Registry #175). Noch kein Code, nur dieser Plan.
+`origin/integration/mamamia-onboarding` @ `2f45d3aa` (Registry #175). **Umgesetzt** (Registry #176);
+Betriebsdoku: [partnerprogramm.md](partnerprogramm.md). Abweichungen vom Plan stehen dort und in §17 unten.
 
 Auftrag (Martin, 29.11.2026): „Sofort System, die gehen rein, können sich einloggen, haben
 Affiliate-Links, können sich Sachen herunterladen, Ideen für Werbung, Beschreibung, Seite
@@ -530,3 +531,26 @@ Partner selbst braucht es einen eigenen Abschnitt, Ziffer 14.5 der Bedingungen.)
    eine eigene Adresse partner@primundus.de?
 7. **Freischaltung:** Wer im Team prüft Anmeldungen, und welche Prüfdauer sagen wir zu (T4)?
 8. **Programmname** „Primundus-Partnerprogramm“ oder „Empfehlungspartner“ (zentral änderbar).
+
+---
+
+## 17. Abweichungen bei der Umsetzung
+
+- `lib/partner-texte.ts` kam schon in Commit 3, weil Status und Anmeldung die Texte brauchen.
+- Zusätzlich `lib/partner-seiten.ts` (Knopf-Seite des Anmeldelinks, Referrer-Policy `same-origin`: bei
+  `no-referrer` schicken Browser zum POST `Origin: null`, die Herkunftsprüfung wiese die eigene Seite ab)
+  und `lib/partner-admin.ts` (pure Prüfung der Admin-Eingaben).
+- Bestandskunde zählt auch `leads.status = 'betreuung_beauftragt'` (steht wie `vertrag_abgeschlossen` in
+  `CLOSED_STATUSES`, `app/api/lead-regenerate-token/route.ts`).
+- „Schon bekannt“ prüft frühere Anfrage-Ereignisse aller Leads der Adresse, nicht nur des aktuellen
+  (Ziffer 10.2: „auf welchem Weg auch immer“).
+- Die Team-Mail „Neue Partner-Anmeldung“ läuft ebenfalls über `sendePartnerMail`: im Modus `test` geht
+  sie an `PARTNER_MAILS_TEST_AN`, nie an info@primundus.de.
+- Der Absende-Knopf des Rechners bleibt im Testmodus farbig (Registry #121: nie grau); gesperrt sind die
+  drei Absende-Wege, der Hinweis steht oben im Fragebogen.
+- Admin-Aktion zusätzlich `praemie_stornieren` (freigegeben → storniert); `zuruecksetzen` löscht die
+  Daten von Hand (gebucht / 4 Wochen).
+- Zuordnung von Hand: Fristbeginn ist die Anlage der Anfrage (`leads.created_at`).
+- Tests: zusätzlich `partnerRouten`, `partnerAdmin`, `partnerTeamMail` und die Speicher-Attrappe
+  `test/fixtures/partnerFakeDb.ts`.
+

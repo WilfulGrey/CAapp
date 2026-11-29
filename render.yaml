@@ -201,3 +201,14 @@ services:
       # ein Durchlauf geprueft wird, ohne die halbe Firma zu beteiligen.
       - key: PORTAL_TESTPHASE_EMPFAENGER
         sync: false
+      # Partnerprogramm (Registry #176, docs/partnerprogramm.md). Werte nur im
+      # Dashboard. PARTNER_PROGRAMM: aus (Standard, auch leer) | test | live —
+      # Prod bleibt aus bis zur Freigabe der Texte. PARTNER_SESSION_SECRET ohne
+      # Ersatzwert (fehlt es, ist die Anmeldung zu). PARTNER_MAILS_TEST_AN nur
+      # fuer test: alle Partner-Mails gehen dorthin.
+      - key: PARTNER_PROGRAMM
+        sync: false
+      - key: PARTNER_SESSION_SECRET
+        sync: false
+      - key: PARTNER_MAILS_TEST_AN
+        sync: false
