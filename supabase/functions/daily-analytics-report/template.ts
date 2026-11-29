@@ -10,7 +10,7 @@
 // Zahlen wenig aussagen wenn Traffic schwankt.
 
 import { PORTAL_PREISE, UPLOAD_ALARM_STUNDEN } from "./queries.ts";
-import type { BesucherKohorte, DailyStats, LeadKohorte, PeriodStats } from "./queries.ts";
+import type { BesucherKohorte, DailyStats, FacebookStand, LeadKohorte, PeriodStats } from "./queries.ts";
 
 // Spiegelt MultiStepForm.getStepId() — 9 Schritte (Betreuungsbeginn /
 // care_start_timing wurde aus dem Funnel entfernt, Kontaktformular ist
@@ -100,6 +100,9 @@ export function buildReportEmail(opts: {
   /** Besucher je Tag inkl. Ads-Anteil — erstes Diagramm. Fehlt sie,
    *  entfällt das Diagramm (fail-soft wie die Lead-Kohorten). */
   besucherKohorten?: BesucherKohorte[];
+  /** Registry #175 — Facebook & Instagram (Leads über FB/IG + Formular-Kontakte aus der Anzeige).
+   *  Fehlt er, entfällt der Abschnitt; mit `error` steht eine sichtbare Fehlerzeile. */
+  facebook?: FacebookStand | null;
 }): { subject: string; html: string; text: string } {
   const { yesterday, period, yesterdayLabel, periodLabel, totalLeads, bookedCustomers, totalBookings, siteUrl, mailHealth, buchungHealth, uploadHealth, prevPeriod, agentNotes, adsSpend } = opts;
   const leadKohorten = opts.leadKohorten ?? [];
@@ -574,6 +577,41 @@ export function buildReportEmail(opts: {
      Jede Zahl bleibt in ihrer Gruppe: Werbung erzeugt nur eigene Leads, Einkauf
      nur eingekaufte. Ein „je Profil" ueber alles gaebe es nicht ehrlich,
      deshalb steht es NUR je Gruppe. */
+  /* ── Facebook & Instagram (Registry #175) ─────────────────────────────
+     Martin 29.11.2026: Formular-Kontakte aus der Anzeige sind KEINE Leads,
+     „erst wenn er den Preis anfordert". Deshalb stehen sie hier getrennt und
+     nie in „Leads"; die Leads über Facebook/Instagram sind dort schon drin. */
+  const fb = opts.facebook;
+  const FB_ZEILEN: Array<[string, keyof NonNullable<typeof fb>["gestern"], boolean]> = [
+    ["Leads über Facebook/Instagram", "leads", false],
+    ["davon mit Profil", "mitProfil", true],
+    ["Formular-Kontakte (noch kein Lead)", "kontakte", false],
+    ["davon Preis angefordert", "kontakteMitPreis", true],
+  ];
+  const zelleFb = (wert: string, fett: boolean) =>
+    `<td align="right" width="18%" style="padding:6px 0 6px 10px;font-size:12px;font-weight:${fett ? "700" : "400"};color:${FARBE.tinte};border-top:1px solid ${FARBE.rand};">${wert}</td>`;
+  const facebookKarte = !fb ? "" : diagrammKarte(
+    "Facebook &amp; Instagram",
+    `gestern &middot; ${periodLabel}`,
+    fb.error
+      ? `<p style="margin:0;font-size:12px;color:${FARBE.schlecht};">Zahlen nicht lesbar: ${fb.error.replace(/</g, "&lt;")}</p>`
+      : `<table width="100%" cellpadding="0" cellspacing="0" role="presentation">
+        <tr><td></td>
+          <td align="right" style="padding:0 0 4px 10px;font-size:11px;color:${FARBE.leise};">gestern</td>
+          <td align="right" style="padding:0 0 4px 10px;font-size:11px;color:${FARBE.leise};">${period.tage} Tage</td></tr>
+        ${FB_ZEILEN.map(([name, k, eingerueckt]) => `<tr>
+          <td style="padding:6px 0 6px ${eingerueckt ? "14px" : "0"};font-size:12px;color:${eingerueckt ? FARBE.leise : FARBE.text};border-top:1px solid ${FARBE.rand};">${name}</td>
+          ${zelleFb(String(fb.gestern[k]), !eingerueckt)}${zelleFb(String(fb.periode[k]), !eingerueckt)}</tr>`).join("")}
+      </table>`,
+    "Leads über Facebook/Instagram sind in „Leads“ schon enthalten. Formular-Kontakte aus der Anzeige zählen erst als Lead, wenn der Preis im Kostenrechner angefordert wurde.",
+  );
+  const facebookText = !fb ? "" : `FACEBOOK & INSTAGRAM (gestern / ${periodLabel})
+${fb.error ? `  Zahlen nicht lesbar: ${fb.error}` : FB_ZEILEN.map(([name, k, eingerueckt]) =>
+    `  ${(eingerueckt ? "  " + name : name).padEnd(36)} ${String(fb.gestern[k]).padStart(3)} / ${String(fb.periode[k]).padStart(3)}`).join("\n")}
+  (Formular-Kontakte sind noch keine Leads)
+
+`;
+
   const werbungY = adsSpend?.yesterday ?? 0;
   const werbungP = adsSpend?.period ?? 0;
   const einkaufP = period.sums.kostenEingekauft ?? 0;
@@ -645,6 +683,7 @@ export function buildReportEmail(opts: {
           ${chartLeads}
           ${chartConv}
           ${chartEinstieg}
+          ${facebookKarte}
           ${gruppeEingekauft}
           ${notesHtml}
           <p style="margin:20px 0 0;text-align:center;">
@@ -684,7 +723,7 @@ ${leadKohorten.map((k) => `  ${k.label}  ${String(k.mitProfil).padStart(2)} / ${
 WOHER KAMEN DIE LEADS (${periodLabel})
 ${einstiegPeriode.gesamt === 0 ? "  noch keine Leads im Zeitraum" : EINSTIEGE.map((e) => `  ${e.name.padEnd(28)} ${String(e.wert).padStart(3)} von ${einstiegPeriode.gesamt}`).join("\n")}
 
-${agentNotes?.notes?.length ? "NOTIZEN DER AGENTEN\n" + agentNotes.notes.map((n) => `  [${n.source}] ${n.note}`).join("\n") : ""}
+${facebookText}${agentNotes?.notes?.length ? "NOTIZEN DER AGENTEN\n" + agentNotes.notes.map((n) => `  [${n.source}] ${n.note}`).join("\n") : ""}
 Admin: ${siteUrl}/admin/leads
 `;
 
