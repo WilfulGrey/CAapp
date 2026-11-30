@@ -2,13 +2,14 @@
 
 /*
  * Partnerbereich ohne Sitzung (Registry #176): Reiter „Anmelden“ (Anmeldelink per Mail) und
- * „Partner werden“ (Name bzw. Firma, E-Mail, Art, sichtbare Liste der ausgeschlossenen Gruppen,
- * vier Pflicht-Häkchen nach Bedingungen 3.4). Honigtopf-Feld `website` wie das Bewertungsformular;
+ * „Partner werden“ (Name bzw. Firma, E-Mail, Art, EIN Pflicht-Häkchen „Ich akzeptiere die
+ * Teilnahmebedingungen“ mit Link; die ausgeschlossenen Gruppen stehen nur in den Bedingungen,
+ * Martin 30.11.). Honigtopf-Feld `website` wie das Bewertungsformular;
  * die Startzeit ist ein vom Server signierter Stempel (`formular`). Turnstile nur, wenn der Server
  * einen Site-Key mitgibt (PARTNER_TURNSTILE_SITE_KEY). Texte: lib/partner-texte.ts (ENTWURF).
  */
 import { useEffect, useRef, useState } from 'react';
-import { ARTEN, AUSSCHLUSS_TITEL, HAEKCHEN, UI, ausschlussGruppen } from '@/lib/partner-texte';
+import { ARTEN, HAEKCHEN_TEILE, UI } from '@/lib/partner-texte';
 
 type Reiter = 'anmelden' | 'werden';
 type Zustand = { art: 'leer' } | { art: 'sendet' } | { art: 'gesendet'; hinweis?: string } | { art: 'fehler'; text: string; felder?: Record<string, string> };
@@ -124,20 +125,13 @@ function Anmelden() {
 }
 
 function Werden({ bedingungenUrl, formular, turnstileSiteKey }: { bedingungenUrl: string | null; formular: string; turnstileSiteKey: string | null }) {
-  const [d, setD] = useState({ name: '', email: '', art: '', website: '', bedingungen: false, beruf: false, kunde: false, volljaehrig: false });
+  const [d, setD] = useState({ name: '', email: '', art: '', website: '', bedingungen: false });
   const [turnstileToken, setTurnstileToken] = useState('');
   const [z, setZ] = useState<Zustand>({ art: 'leer' });
   const felder = z.art === 'fehler' ? z.felder ?? {} : {};
   const fehlerText = (f: string) => (felder[f] ? <span className="text-[13px] font-normal text-red-600">{felder[f]}</span> : null);
 
   if (z.art === 'gesendet') return <Meldung z={z} erfolg={UI.anmeldungGesendet} />;
-
-  const haken = (feld: 'bedingungen' | 'beruf' | 'kunde' | 'volljaehrig', text: React.ReactNode) => (
-    <label className="flex items-start gap-3 text-[14px] leading-snug">
-      <input type="checkbox" checked={d[feld]} onChange={(e) => setD({ ...d, [feld]: e.target.checked })} className="mt-0.5 h-5 w-5 flex-shrink-0 accent-[#8B7355]" required />
-      <span className="flex flex-col gap-0.5">{text}{fehlerText(feld)}</span>
-    </label>
-  );
 
   return (
     <form
@@ -178,29 +172,23 @@ function Werden({ bedingungenUrl, formular, turnstileSiteKey }: { bedingungenUrl
           <input tabIndex={-1} autoComplete="off" value={d.website} onChange={(e) => setD({ ...d, website: e.target.value })} />
         </label>
       </div>
-      <div className="flex flex-col gap-3 rounded-xl bg-[#F7F5F1] p-4">
-        {haken(
-          'bedingungen',
-          <>
-            {HAEKCHEN.bedingungen}{' '}
-            {bedingungenUrl ? (
-              <a href={bedingungenUrl} target="_blank" rel="noreferrer" className="font-semibold text-[#8B7355] underline">{UI.bedingungenLink}</a>
-            ) : (
-              <span className="text-[13px] text-[#8B5A12]">{UI.bedingungenFehlen}</span>
-            )}
-          </>,
-        )}
-        {/* Bedingungen 3.4: die Gruppen aus 3.1 (und 3.3 nach E4) stehen sichtbar über dem Häkchen. */}
-        <div className="text-[13px] leading-snug text-[#2E2E2E]" data-partner-ausschluss>
-          <p className="mb-1 font-semibold">{AUSSCHLUSS_TITEL}</p>
-          <ul className="list-disc space-y-0.5 pl-5">
-            {ausschlussGruppen().map((g) => <li key={g}>{g}</li>)}
-          </ul>
-        </div>
-        {haken('beruf', HAEKCHEN.beruf)}
-        {haken('kunde', HAEKCHEN.kunde)}
-        {haken('volljaehrig', HAEKCHEN.volljaehrig)}
-        <p className="text-[13px] text-[#6B6B6B]">{UI.kundenHinweis}</p>
+      <div className="rounded-xl bg-[#F7F5F1] p-4">
+        <label className="flex items-start gap-3 text-[14px] leading-snug">
+          <input type="checkbox" checked={d.bedingungen} onChange={(e) => setD({ ...d, bedingungen: e.target.checked })} className="mt-0.5 h-5 w-5 flex-shrink-0 accent-[#8B7355]" required />
+          <span className="flex flex-col gap-0.5">
+            <span>
+              {HAEKCHEN_TEILE.vor}
+              {bedingungenUrl ? (
+                <a href={bedingungenUrl} target="_blank" rel="noreferrer" className="font-semibold text-[#8B7355] underline">{HAEKCHEN_TEILE.link}</a>
+              ) : (
+                HAEKCHEN_TEILE.link
+              )}
+              {HAEKCHEN_TEILE.nach}
+            </span>
+            {!bedingungenUrl && <span className="text-[13px] text-[#8B5A12]">{UI.bedingungenFehlen}</span>}
+            {fehlerText('bedingungen')}
+          </span>
+        </label>
       </div>
       {turnstileSiteKey && <Turnstile siteKey={turnstileSiteKey} onToken={setTurnstileToken} />}
       <button type="submit" disabled={z.art === 'sendet' || (!!turnstileSiteKey && !turnstileToken)} className={KNOPF}>{UI.anmeldungKnopf}</button>

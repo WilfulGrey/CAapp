@@ -18,7 +18,7 @@ import {
   sitzungsWert,
   zustimmungsNachweis,
 } from '../../project 3/lib/partner-sitzung';
-import { AUSSCHLUSS_TITEL, HAEKCHEN, ausschlussGruppen } from '../../project 3/lib/partner-texte';
+import { HAEKCHEN } from '../../project 3/lib/partner-texte';
 import { BEDINGUNGEN_VERSION } from '../../project 3/lib/partner-programm';
 
 const GEHEIM = 'x'.repeat(48);
@@ -104,18 +104,24 @@ describe('Herkunft der POST-Anfragen', () => {
 });
 
 describe('Anmeldeformular', () => {
-  const gut = { name: '  Max   Muster ', email: ' Max@Example.de ', art: 'privatperson', bedingungen: true, beruf: true, kunde: true, volljaehrig: true };
+  const gut = { name: '  Max   Muster ', email: ' Max@Example.de ', art: 'privatperson', bedingungen: true };
 
   it('gültig ⇒ bereinigte Daten', () => {
     expect(pruefeAnmeldung(gut)).toEqual({ ok: true, daten: { name: 'Max Muster', email: 'max@example.de', art: 'privatperson' } });
   });
 
-  it('alle vier Häkchen sind Pflicht (auch „kein Kunde, kein Angehöriger“, Bedingungen 3.6)', () => {
-    for (const feld of ['bedingungen', 'beruf', 'kunde', 'volljaehrig'] as const) {
-      const r = pruefeAnmeldung({ ...gut, [feld]: 'true' });
+  it('nur das Häkchen „Teilnahmebedingungen“ ist Pflicht, und nur als echtes true', () => {
+    for (const wert of ['true', 1, false, undefined]) {
+      const r = pruefeAnmeldung({ ...gut, bedingungen: wert });
       expect(r.ok).toBe(false);
-      if (!r.ok) expect(Object.keys(r.fehler)).toEqual([feld]);
+      if (!r.ok) expect(Object.keys(r.fehler)).toEqual(['bedingungen']);
     }
+  });
+
+  it('frühere Häkchen (beruf, kunde, volljaehrig) sind nicht mehr nötig und stören nicht', () => {
+    expect(pruefeAnmeldung(gut).ok).toBe(true);
+    expect(pruefeAnmeldung({ ...gut, beruf: true, kunde: true, volljaehrig: true }).ok).toBe(true);
+    expect(pruefeAnmeldung({ ...gut, beruf: false, kunde: false, volljaehrig: false }).ok).toBe(true);
   });
 
   it('Art nur aus der Liste, Name 2–120, E-Mail gültig', () => {
@@ -147,13 +153,14 @@ describe('Anmeldeformular', () => {
     expect(() => formularStempel(jetzt, undefined)).toThrow(SitzungsGeheimnisFehlt);
   });
 
-  it('Nachweis enthält Version, die sichtbare Liste, die vier Texte und den Zeitpunkt', () => {
+  it('Nachweis enthält Version der Bedingungen, den einen Satz und den Zeitpunkt', () => {
     const n = zustimmungsNachweis(new Date('2026-12-01T10:00:00Z'));
     expect(n).toEqual({
       version: BEDINGUNGEN_VERSION,
-      ausschluss: [AUSSCHLUSS_TITEL, ...ausschlussGruppen()],
-      texte: [HAEKCHEN.bedingungen, HAEKCHEN.beruf, HAEKCHEN.kunde, HAEKCHEN.volljaehrig],
+      texte: [HAEKCHEN.bedingungen],
       at: '2026-12-01T10:00:00.000Z',
     });
+    expect(n).not.toHaveProperty('ausschluss');
+    expect(BEDINGUNGEN_VERSION).toBe('entwurf-2026-11-29-fassung-2-haekchen-4');
   });
 });

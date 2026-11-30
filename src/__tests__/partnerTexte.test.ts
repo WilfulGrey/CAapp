@@ -31,9 +31,6 @@ const TEXTE = [
   ...alleTexte(T.STUFEN_TEXTE),
   ...alleTexte(T.ARTEN),
   ...alleTexte(T.HAEKCHEN),
-  T.AUSSCHLUSS_TITEL,
-  ...alleTexte(T.AUSSCHLUSS_3_1),
-  ...alleTexte(T.AUSSCHLUSS_3_3),
   ...alleTexte(T.UI),
   ...alleTexte(T.TESTMODUS),
   ...alleTexte(T.ANMELDE_SEITE),
@@ -45,11 +42,10 @@ describe('Schreibregeln', () => {
     expect(TEXTE.length).toBeGreaterThan(80);
   });
 
-  it('kein „vermitteln“ außer „Vermittlungsgebühr“, den „Vermittlungsagenturen“ (3.3) und dem Verbot aus 7.2', () => {
+  it('kein „vermitteln“ außer „Vermittlungsgebühr“ und dem Verbot aus 7.2', () => {
     for (const t of TEXTE) {
       const ohneGebuehr = t
         .replace(/Vermittlungsgebühr/g, '')
-        .replace(/Vermittlungsagenturen/g, '')
         .replace('Schreiben Sie nicht, Primundus vermittle Pflegekräfte', '');
       expect(ohneGebuehr.toLowerCase(), t).not.toContain('vermittl');
       expect(ohneGebuehr.toLowerCase(), t).not.toContain('vermittel');
@@ -125,24 +121,21 @@ describe('Kennzeichnung', () => {
   });
 });
 
-describe('Anmeldung: Ausschlüsse (Bedingungen 3.1, 3.3, 3.6)', () => {
-  it('jede Gruppe aus 3.1 a–e steht in der sichtbaren Liste', () => {
-    const liste = T.ausschlussGruppen(false).join(' | ');
-    for (const wort of ['Ärztinnen und Ärzte', 'Pflegefachkräfte', 'Sozialdiensten', 'Entlassmanagement', 'Reha-Kliniken', 'Pflegeberater', 'Beratungsbesuche', 'Pflege- und Krankenkassen']) {
-      expect(liste, wort).toContain(wort);
+describe('Anmeldung: ein Häkchen, Ausschlüsse nur in den Bedingungen (Martin 30.11.)', () => {
+  it('genau ein Pflicht-Häkchen „Ich akzeptiere die Teilnahmebedingungen“', () => {
+    expect(Object.keys(T.HAEKCHEN)).toEqual(['bedingungen']);
+    expect(T.HAEKCHEN.bedingungen).toBe('Ich akzeptiere die Teilnahmebedingungen');
+    expect(`${T.HAEKCHEN_TEILE.vor}${T.HAEKCHEN_TEILE.link}${T.HAEKCHEN_TEILE.nach}`).toBe(T.HAEKCHEN.bedingungen);
+    expect(T.HAEKCHEN_TEILE.link).toBe('Teilnahmebedingungen');
+  });
+
+  it('keine Liste der ausgeschlossenen Gruppen in den Texten der Anmeldung', () => {
+    const modul = T as Record<string, unknown>;
+    for (const alt of ['AUSSCHLUSS_TITEL', 'AUSSCHLUSS_3_1', 'AUSSCHLUSS_3_3', 'ausschlussGruppen']) expect(modul[alt], alt).toBeUndefined();
+    const anmeldung = [...alleTexte(T.HAEKCHEN), ...alleTexte(T.UI)].join(' | ');
+    for (const wort of ['Ärztinnen', 'Pflegefachkräfte', 'Sozialdienst', 'Pflegekassen', 'Angehörige', 'volljährig']) {
+      expect(anmeldung, wort).not.toContain(wort);
     }
-  });
-
-  it('3.3 nur mit AUSSCHLUSS_ERWEITERT (Vorschlag E4)', () => {
-    expect(T.ausschlussGruppen(false)).toHaveLength(T.AUSSCHLUSS_3_1.length);
-    expect(T.ausschlussGruppen(true)).toEqual([...T.AUSSCHLUSS_3_1, ...T.AUSSCHLUSS_3_3]);
-    expect(T.AUSSCHLUSS_3_3.join(' ')).toMatch(/Apotheker.*Pflegedienste|Pflegedienste/);
-  });
-
-  it('vier Pflicht-Häkchen, eines für Kunden und Angehörige (3.6)', () => {
-    expect(Object.keys(T.HAEKCHEN)).toEqual(['bedingungen', 'beruf', 'kunde', 'volljaehrig']);
-    expect(T.HAEKCHEN.kunde).toContain('Kundin oder Kunde');
-    expect(T.HAEKCHEN.kunde).toContain('Angehörige');
   });
 
   it('Prämienregel nennt die bezahlten Rechnungen (9.1 e)', () => {

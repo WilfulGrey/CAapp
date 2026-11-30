@@ -44,16 +44,17 @@ export const ZWISCHENSTUFEN_ZEIGEN = false;
  *  der Partner sieht die Anfrage im Partnerbereich. Bei praemie_moeglich = false nie eine Mail. */
 export const MAIL_JE_ANFRAGE = false;
 
-/** Ausschlüsse der Bedingungen 3.3 (andere Heilberufe, Pflegedienste, MD …) zusätzlich zu 3.1 im
- *  Pflicht-Häkchen. Vorschlag aus Anhang A (E4: „alle übernehmen“); Martin entscheidet, Anwalt prüft A1. */
-export const AUSSCHLUSS_ERWEITERT = true;
+/* Ausgeschlossene Gruppen (Bedingungen 3.1, 3.3, 3.6) stehen NUR in den Teilnahmebedingungen, nicht
+ * in der Anmeldung (Martin 30.11.: „musst du nicht auflisten … machst du in den AGBs“). Der frühere
+ * Schalter AUSSCHLUSS_ERWEITERT diente nur der sichtbaren Liste und ist entfallen. */
 
 /** Teilnahmebedingungen für das Pflicht-Häkchen. Noch nicht veröffentlicht (Entwurf Fassung 2 vom
  *  29.11.2026, Anwalt prüft). null ⇒ das Häkchen steht ohne Link, und im Modus `live` nimmt die
  *  Anmeldung niemanden an (lieber sichtbar zu als ein toter Link). */
 export const BEDINGUNGEN_URL: string | null = null;
-/** Welcher Fassung zugestimmt wurde (Nachweis in partners.zustimmung). Bei Textänderung hochzählen. */
-export const BEDINGUNGEN_VERSION = 'entwurf-2026-11-29-fassung-2-haekchen-3';
+/** Welcher Fassung zugestimmt wurde (Nachweis in partners.zustimmung). Bei Textänderung hochzählen.
+ *  haekchen-4 (30.11.): nur noch EIN Häkchen „Ich akzeptiere die Teilnahmebedingungen“. */
+export const BEDINGUNGEN_VERSION = 'entwurf-2026-11-29-fassung-2-haekchen-4';
 
 /** Anmeldelink per Mail: Gültigkeit und Limit je Adresse. */
 export const LOGIN_LINK_MINUTEN = 30;

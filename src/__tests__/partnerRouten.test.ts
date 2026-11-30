@@ -58,6 +58,7 @@ import { GET as testmodus } from '../../project 3/app/api/partner/testmodus/rout
 import { POST as probe } from '../../project 3/app/api/partner/probe/route';
 import { formularStempel, neuerToken, sitzungsWert, tokenHash } from '../../project 3/lib/partner-sitzung';
 import { _limitsLeeren } from '../../project 3/lib/partner-server';
+import { BEDINGUNGEN_VERSION } from '../../project 3/lib/partner-programm';
 
 const BASIS = 'https://kostenrechner-staging.onrender.com';
 const HOST = 'kostenrechner-staging.onrender.com';
@@ -87,7 +88,7 @@ const sitzungsCookie = (teil: { version?: number; id?: string } = {}) =>
 
 const stempel = (vorMs = 10_000) => formularStempel(Date.now() - vorMs, GEHEIM);
 const anmeldeBody = (teil: Record<string, unknown> = {}) =>
-  JSON.stringify({ name: 'Erika Beispiel', email: 'Erika@Example.de', art: 'privatperson', bedingungen: true, beruf: true, kunde: true, volljaehrig: true, website: '', formular: stempel(), ...teil });
+  JSON.stringify({ name: 'Erika Beispiel', email: 'Erika@Example.de', art: 'privatperson', bedingungen: true, website: '', formular: stempel(), ...teil });
 
 beforeEach(() => {
   db.tabellen = {};
@@ -193,8 +194,7 @@ describe('Anmeldung', () => {
     expect(await r.json()).toEqual({ ok: true });
     const [p] = db.tabellen.partners;
     expect(p).toMatchObject({ status: 'wartet', email: 'erika@example.de', code: null });
-    expect((p.zustimmung as { texte: string[]; ausschluss: string[] }).texte).toHaveLength(4);
-    expect((p.zustimmung as { ausschluss: string[] }).ausschluss.join(' ')).toContain('Krankenkassen');
+    expect(p.zustimmung).toEqual({ version: BEDINGUNGEN_VERSION, texte: ['Ich akzeptiere die Teilnahmebedingungen'], at: expect.any(String) });
     expect(db.tabellen.partner_login_tokens).toHaveLength(1);
     expect(db.tabellen.partner_login_tokens[0]).toMatchObject({ zweck: 'anmeldung', partner_id: p.id });
     expect(sendEmail).toHaveBeenCalledTimes(1);
@@ -274,10 +274,11 @@ describe('Anmeldung', () => {
     expect(sendEmail).not.toHaveBeenCalled();
   });
 
-  it('fehlendes Häkchen ⇒ 400 mit Feld', async () => {
-    const r = await anmeldung(anfrage('/api/partner/anmeldung', { methode: 'POST', body: anmeldeBody({ beruf: false }) }));
+  it('fehlendes Häkchen ⇒ 400 mit Feld, nichts gespeichert', async () => {
+    const r = await anmeldung(anfrage('/api/partner/anmeldung', { methode: 'POST', body: anmeldeBody({ bedingungen: false }) }));
     expect(r.status).toBe(400);
-    expect((await r.json()).felder).toHaveProperty('beruf');
+    expect(Object.keys((await r.json()).felder)).toEqual(['bedingungen']);
+    expect(db.tabellen.partners ?? []).toEqual([]);
   });
 
   it('höchstens 5 Links je Stunde und Adresse', async () => {

@@ -12,7 +12,7 @@
  * bekommen es nie.
  */
 import { createHmac, timingSafeEqual } from 'crypto';
-import { ARTEN, AUSSCHLUSS_TITEL, HAEKCHEN, ausschlussGruppen } from './partner-texte';
+import { ARTEN, HAEKCHEN } from './partner-texte';
 import { BEDINGUNGEN_VERSION, MAX_FORMULAR_ALTER_MS, MIN_AUSFUELLZEIT_MS, SITZUNG_TAGE } from './partner-programm';
 
 export { ilikeExakt, istTokenFormat, neuerToken, tokenHash } from './bewertungen';
@@ -135,10 +135,7 @@ export const ANMELDUNG_FEHLER = {
   name: 'Bitte geben Sie Ihren Namen bzw. Ihre Firma an (2 bis 120 Zeichen).',
   email: 'Bitte geben Sie eine gültige E-Mail-Adresse an.',
   art: 'Bitte wählen Sie aus, als was Sie empfehlen.',
-  bedingungen: 'Bitte bestätigen Sie die Teilnahmebedingungen.',
-  beruf: 'Bitte bestätigen Sie, dass Sie keiner der genannten Gruppen angehören.',
-  kunde: 'Bitte bestätigen Sie, dass Sie weder Kundin oder Kunde noch Angehörige oder Angehöriger sind.',
-  volljaehrig: 'Bitte bestätigen Sie, dass Sie volljährig sind.',
+  bedingungen: 'Bitte akzeptieren Sie die Teilnahmebedingungen.',
 } as const;
 
 const EMAIL_MUSTER = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;
@@ -164,10 +161,9 @@ export function pruefeAnmeldung(body: unknown):
   if (!email) fehler.email = ANMELDUNG_FEHLER.email;
   const art = ARTEN.find((a) => a.wert === body.art)?.wert;
   if (!art) fehler.art = ANMELDUNG_FEHLER.art;
+  // Ein Pflicht-Häkchen (Teilnahmebedingungen). Ausschlüsse und Volljährigkeit regeln die Bedingungen
+  // (2.1, 3.1–3.6); weitere Felder alter Formulare (beruf, kunde, volljaehrig) werden ignoriert.
   if (body.bedingungen !== true) fehler.bedingungen = ANMELDUNG_FEHLER.bedingungen;
-  if (body.beruf !== true) fehler.beruf = ANMELDUNG_FEHLER.beruf;
-  if (body.kunde !== true) fehler.kunde = ANMELDUNG_FEHLER.kunde;
-  if (body.volljaehrig !== true) fehler.volljaehrig = ANMELDUNG_FEHLER.volljaehrig;
   if (Object.keys(fehler).length) return { ok: false, fehler };
   return { ok: true, daten: { name, email: email as string, art: art as PartnerArt } };
 }
@@ -210,13 +206,13 @@ export function anmeldungVerwerfen(body: Record<string, unknown>, jetztMs: numbe
   return null;
 }
 
-/** Nachweis der Pflicht-Häkchen für partners.zustimmung (Bedingungen Ziffer 3.4): Version, die
- *  sichtbare Liste der ausgeschlossenen Gruppen und die vier bestätigten Sätze. */
-export function zustimmungsNachweis(jetzt: Date): { version: string; ausschluss: string[]; texte: string[]; at: string } {
+/** Nachweis des Pflicht-Häkchens für partners.zustimmung: Version der Teilnahmebedingungen, der
+ *  bestätigte Satz und der Zeitpunkt. Ältere Zeilen (bis haekchen-3) haben zusätzlich `ausschluss`
+ *  und vier Sätze; sie bleiben unverändert. */
+export function zustimmungsNachweis(jetzt: Date): { version: string; texte: string[]; at: string } {
   return {
     version: BEDINGUNGEN_VERSION,
-    ausschluss: [AUSSCHLUSS_TITEL, ...ausschlussGruppen()],
-    texte: [HAEKCHEN.bedingungen, HAEKCHEN.beruf, HAEKCHEN.kunde, HAEKCHEN.volljaehrig],
+    texte: [HAEKCHEN.bedingungen],
     at: jetzt.toISOString(),
   };
 }

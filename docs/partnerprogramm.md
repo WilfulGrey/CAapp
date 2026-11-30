@@ -30,8 +30,8 @@ Im Modus `live` nimmt die Anmeldung niemanden an, solange `BEDINGUNGEN_URL` in
 Zentrale Stellen für alles, was Martin noch entscheidet:
 - `project 3/lib/partner-programm.ts`: `PROGRAMM_NAME`, `PRAEMIE_CENT` (30000), `FRIST_BUCHUNG_TAGE` (90),
   `BETREUUNG_TAGE` (28), `FRUEHERE_ANFRAGE_TAGE` (90), `PARTNER_CODE_SPEICHER` (`adresse`),
-  `ZWISCHENSTUFEN_ZEIGEN` (**false** bis A6), `MAIL_JE_ANFRAGE` (**false** bis A6), `AUSSCHLUSS_ERWEITERT`
-  (true = Bedingungen 3.3 im Häkchen, Vorschlag E4), `BEDINGUNGEN_URL` (null), `BEDINGUNGEN_VERSION`,
+  `ZWISCHENSTUFEN_ZEIGEN` (**false** bis A6), `MAIL_JE_ANFRAGE` (**false** bis A6),
+  `BEDINGUNGEN_URL` (null), `BEDINGUNGEN_VERSION` (`entwurf-2026-11-29-fassung-2-haekchen-4`),
   Link-/Sitzungsdauer, Grenzen (`ANMELDUNGEN_JE_STUNDE_IP` 5, `LOGIN_LINKS_JE_STUNDE_IP` 10,
   `NEUE_ANMELDUNGEN_JE_STUNDE` 30, `KLICK_SPERRE_MS` 60 s, `KLICKS_JE_STUNDE_MAX` 200, `PROBE_JE_TAG` 10),
   Löschfristen (`UNBESTAETIGT_LOESCHEN_TAGE` 7, `TOKEN_LOESCHEN_TAGE` 1).
@@ -47,7 +47,7 @@ Next-Routen mit `SUPABASE_SERVICE_ROLE_KEY` (`project 3/lib/partner-server.ts`).
 
 | Tabelle | Inhalt |
 |---|---|
-| `partners` | `code` (erst bei Freischaltung, `^[A-HJKMNP-Z2-9]{6}$`), `status` wartet/aktiv/gesperrt, `name`, `email` (unique lower), `art` privatperson/firma/website/gruppe, `zustimmung` (Version, sichtbare Liste der ausgeschlossenen Gruppen, vier Texte, Zeitpunkt), `email_bestaetigt_am` (Double-Opt-in), `freigeschaltet_am`, `gesperrt_am`, `sperr_grund`, `notiz`, `sitzung_version`. **Keine** IBAN, Anschrift, Telefon, Steuer-ID. |
+| `partners` | `code` (erst bei Freischaltung, `^[A-HJKMNP-Z2-9]{6}$`), `status` wartet/aktiv/gesperrt, `name`, `email` (unique lower), `art` privatperson/firma/website/gruppe, `zustimmung` (`{ version, texte: [„Ich akzeptiere die Teilnahmebedingungen“], at }`; Zeilen bis `…-haekchen-3` zusätzlich mit `ausschluss` und vier Texten), `email_bestaetigt_am` (Double-Opt-in), `freigeschaltet_am`, `gesperrt_am`, `sperr_grund`, `notiz`, `sitzung_version`. **Keine** IBAN, Anschrift, Telefon, Steuer-ID. |
 | `partner_login_tokens` | sha256 des Anmeldelinks, `zweck` anmeldung/login, 30 Min., einmal (`verwendet_am`). |
 | `partner_clicks` | `partner_id`, `at`, `test`. **Keine** IP, kein User-Agent, kein Referrer. |
 | `partner_referrals` | Zuordnung: `lead_id` unique (erster Partner gewinnt, `on delete set null`; dazu familienweit, §5), `kennung` `E-XXXXX`, `quelle` link/team, `test` (Probe-Anfrage, Migration `20261130100000_partnerprogramm_probe.sql`: dann `lead_id` null, `praemie_moeglich` false, `ausschluss_grund` `test`, CHECK `partner_referrals_test_passt`), `angefragt_am` (Fristbeginn), `praemie_moeglich` + `ausschluss_grund` (schon_bekannt/bestandskunde/selbst/team/test), `gebucht_manuell_am`, `vier_wochen_manuell_am`, `team_gespraech_am`, `notiz`, `benachrichtigt_am`. |
@@ -61,9 +61,11 @@ und für Löschanfragen nach Art. 17 entscheidet Martin (bis dahin von Hand in d
 ## 3. Ablauf für Partner
 
 1. **Anmelden** auf `kostenrechner.primundus.de/partner`, Reiter „Partner werden“: Name bzw. Firma, E-Mail,
-   Art, sichtbare Liste der ausgeschlossenen Gruppen (Bedingungen 3.1 a–e, mit `AUSSCHLUSS_ERWEITERT` auch
-   3.3) und vier Pflicht-Häkchen (Bedingungen, keiner der Gruppen, weder Kunde noch Angehöriger nach 3.6,
-   volljährig). Unter dem Knopf ein Satz mit Link zur Datenschutzerklärung; Fußzeile mit Impressum und
+   Art und EIN Pflicht-Häkchen „Ich akzeptiere die Teilnahmebedingungen“ (das Wort verlinkt auf
+   `BEDINGUNGEN_URL`; solange null, steht „Die Teilnahmebedingungen werden noch veröffentlicht.“ darunter).
+   Die ausgeschlossenen Gruppen (Bedingungen 3.1, 3.3, 3.6) und die Volljährigkeit (2.1) stehen nur in den
+   Bedingungen, nicht in der Anmeldung (Martin 30.11.); Felder `beruf`/`kunde`/`volljaehrig` alter
+   Formulare ignoriert der Server. Unter dem Knopf ein Satz mit Link zur Datenschutzerklärung; Fußzeile mit Impressum und
    Datenschutz. Schutz: Origin, Honigtopf, Mindest-Ausfüllzeit 3 s ab einem vom Server signierten Stempel
    (`formularStempel`, HMAC mit `PARTNER_SESSION_SECRET`; eine Zahl aus dem Body zählt nicht), höchstens 5
    Anmeldungen je Absender und Stunde (gehashte IP nur im Arbeitsspeicher, `lib/partner-limit.ts`),

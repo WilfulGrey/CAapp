@@ -14,9 +14,9 @@
  * [NAME] = Name bzw. Firma des Partners. [NAME DES EMPFÄNGERS] füllt der Partner selbst.
  */
 import { COMPANY } from './company';
-import { AUSSCHLUSS_ERWEITERT, BETREUUNG_TAGE, FRIST_BUCHUNG_TAGE, LOGIN_LINK_MINUTEN, PRAEMIE_CENT, PROGRAMM_NAME, euro } from './partner-programm';
+import { BETREUUNG_TAGE, FRIST_BUCHUNG_TAGE, LOGIN_LINK_MINUTEN, PRAEMIE_CENT, PROGRAMM_NAME, euro } from './partner-programm';
 
-export const TEXTE_STAND = 'Entwurf 2026-11-29, Fassung 2 (texte-final.md) mit Nachbesserung 2026-11-30 (B5 „Was kostet das?“, Beschreibung mit Kennzeichnung, Ausschlüsse 3.1/3.3/3.6), OpenAI-Check und Freigabe Martin offen';
+export const TEXTE_STAND = 'Entwurf 2026-11-29, Fassung 2 (texte-final.md) mit Nachbesserung 2026-11-30 (B5 „Was kostet das?“, Beschreibung mit Kennzeichnung) und 30.11. (Anmeldung mit einem Häkchen, Ausschlüsse nur in den Bedingungen), OpenAI-Check und Freigabe Martin offen';
 /** Solange true, zeigt der Partnerbereich über den Texten den Hinweis „Entwurf“. */
 export const IST_ENTWURF = true;
 /** Du-Fassung der WhatsApp-Nachricht (T5): erst nach Martins Freigabe sichtbar. */
@@ -289,38 +289,12 @@ export const ARTEN = [
   { wert: 'gruppe', label: 'Gruppe (z. B. Facebook-Gruppe)' },
 ] as const;
 
-/** Ausgeschlossene Gruppen, sichtbar über dem Häkchen „beruf“ (Bedingungen 3.1 a–e im Wortlaut von
- *  texte-final.md Abschnitt 7; 3.3 nach Vorschlag E4, Schalter AUSSCHLUSS_ERWEITERT). Die Liste geht
- *  mit in den Zustimmungsnachweis. Ein Test prüft, dass jede Gruppe aus 3.1 vorkommt. */
-export const AUSSCHLUSS_TITEL = 'Nicht teilnehmen können, auch für Empfehlungen im privaten Umfeld:';
-export const AUSSCHLUSS_3_1: readonly string[] = [
-  'Ärztinnen und Ärzte',
-  'examinierte Pflegefachkräfte',
-  'Mitarbeitende von Sozialdiensten und Entlassmanagement in Kliniken und Reha-Kliniken',
-  'Pflegeberaterinnen und Pflegeberater der Pflegekassen, der Pflegestützpunkte und von compass sowie alle, die beruflich Beratungsbesuche bei Pflegegeld-Empfängern machen',
-  'Mitarbeitende von Pflege- und Krankenkassen',
-];
-/** Bedingungen 3.3 (Vorschlag, MARTIN ENTSCHEIDET E4 / ANWALT PRÜFT A1). */
-export const AUSSCHLUSS_3_3: readonly string[] = [
-  'andere Heilberufe mit staatlich geregelter Ausbildung, z. B. Zahnärzte, Apotheker, Psychotherapeuten, Physio- und Ergotherapeuten, Logopäden, Hebammen, Pflegehilfs- und Pflegeassistenzkräfte',
-  'ambulante Pflegedienste, Pflegeheime und Tagespflegen',
-  'selbstständige Pflegeberaterinnen und Pflegeberater, auch ohne Auftrag einer Kasse',
-  'Gutachterinnen und Gutachter des Medizinischen Dienstes, Mitarbeitende von Sozialämtern und anderen Behörden',
-  'rechtliche Betreuer und Bevollmächtigte, soweit sie die Menschen empfehlen, die sie vertreten',
-  'Mitarbeitende von Primundus, auch Betreuungskräfte im Einsatz',
-  'Vermittlungsagenturen, Vergleichs- und Anfrageportale, Callcenter und Adresshändler',
-];
-export function ausschlussGruppen(erweitert = AUSSCHLUSS_ERWEITERT): string[] {
-  return [...AUSSCHLUSS_3_1, ...(erweitert ? AUSSCHLUSS_3_3 : [])];
-}
-
-/** Die vier Pflicht-Häkchen (Bedingungen 3.4: Gruppen aus 3.1, 3.3 und 3.6). Genau diese Texte und
- *  die Liste darüber landen als Nachweis in partners.zustimmung. */
+/** Das eine Pflicht-Häkchen der Anmeldung (Martin 30.11.: keine Liste der ausgeschlossenen Gruppen
+ *  in der Anmeldung, die stehen in den Teilnahmebedingungen 3.1, 3.3 und 3.6). `link` ist das Wort,
+ *  das auf die Bedingungen verlinkt. Der ganze Satz landet als Nachweis in partners.zustimmung. */
+export const HAEKCHEN_TEILE = { vor: 'Ich akzeptiere die ', link: 'Teilnahmebedingungen', nach: '' } as const;
 export const HAEKCHEN = {
-  bedingungen: 'Ich habe die Teilnahmebedingungen gelesen und stimme ihnen zu.',
-  beruf: 'Ich gehöre keiner der oben genannten Gruppen an.',
-  kunde: 'Ich bin weder Kundin oder Kunde von Primundus noch Angehörige oder Angehöriger einer Kundin oder eines Kunden.',
-  volljaehrig: 'Ich bin volljährig.',
+  bedingungen: `${HAEKCHEN_TEILE.vor}${HAEKCHEN_TEILE.link}${HAEKCHEN_TEILE.nach}`,
 } as const;
 
 export const UI = {
@@ -335,9 +309,7 @@ export const UI = {
   feldName: 'Name bzw. Firma',
   feldEmail: 'E-Mail-Adresse',
   feldArt: 'Sie empfehlen als',
-  bedingungenLink: 'Teilnahmebedingungen lesen',
   bedingungenFehlen: 'Die Teilnahmebedingungen werden noch veröffentlicht.',
-  kundenHinweis: 'Kundinnen und Kunden von Primundus und ihre Angehörigen nehmen an diesem Programm nicht teil.',
   anmeldungKnopf: 'Partner-Link anfordern',
   datenschutzVor: 'Was wir mit Ihrem Namen und Ihrer E-Mail-Adresse tun, steht in unserer',
   datenschutzLink: 'Datenschutzerklärung',

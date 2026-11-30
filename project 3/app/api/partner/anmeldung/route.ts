@@ -22,6 +22,10 @@ import {
 /**
  * POST /api/partner/anmeldung — „Partner werden“ (Registry #176).
  *
+ * Pflicht ist EIN Häkchen „Ich akzeptiere die Teilnahmebedingungen“ (`bedingungen: true`); die
+ * ausgeschlossenen Gruppen stehen nur in den Bedingungen (Martin 30.11.). Der Nachweis in
+ * partners.zustimmung hält Version der Bedingungen, den Satz und den Zeitpunkt (zustimmungsNachweis).
+ *
  * Neue Adresse: Zeile `wartet` mit Zustimmungsnachweis und ein Anmeldelink (Double-Opt-in), OHNE
  * Namen in der Anrede. Die Team-Mail „Neue Partner-Anmeldung“ geht erst, wenn die Adresse bestätigt
  * ist (/api/partner/anmelden). Bekannte Adresse: nur ein Anmeldelink (gesperrt: nichts). Die Antwort
