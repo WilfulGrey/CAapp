@@ -13,6 +13,17 @@ import { parseCustomerName } from '@/lib/calculation';
 import { scheduleEmail, flushScheduledEmails } from '@/lib/lead-mails';
 import { quelleBereinigen } from '@/lib/lead-quelle';
 import { FB_TOKEN_MUSTER } from '@/lib/fb-kontakt';
+import { normCode } from '@/lib/partner-code';
+import { empfohlenVonZeile, type ZuordnungFuerTeam } from '@/lib/partner-zuordnung';
+import { TESTMODUS } from '@/lib/partner-texte';
+import {
+  modus as partnerModus,
+  partnerAusSitzung,
+  partnerBenachrichtigen,
+  sitzungMoeglich as partnerSitzungMoeglich,
+  zuordnenNachAnfrage,
+  type ZuordnungsErgebnis,
+} from '@/lib/partner-server';
 
 function getSupabaseClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -60,6 +71,8 @@ async function handlePost(request: NextRequest) {
       kontaktVariante,
       ablauf,
       fbToken,
+      partnerCode: partnerCodeRoh,
+      partnerTest,
     }: {
       vorname?: string;
       email: string;
@@ -86,6 +99,10 @@ async function handlePost(request: NextRequest) {
       websiteEinstieg?: unknown;
       /* Schlüssel aus dem Knopf der Facebook-Formular-Mail (Registry #172, lib/fb-kontakt.ts). */
       fbToken?: unknown;
+      /* Partner-Code aus ?p= (Registry #176, lib/partner-code.ts). Der Server prüft Format und Partner. */
+      partnerCode?: unknown;
+      /* true nur, wenn der Rechner im Testmodus ist (ptest=1 UND /api/partner/testmodus ⇒ test:true). */
+      partnerTest?: unknown;
     } = body;
     /* Der Client schickt die Quelle, der Server entscheidet, was gültig ist —
        sonst landet beliebiger Text in leads.source (Martin, 04.09.2026). */
@@ -164,6 +181,31 @@ async function handlePost(request: NextRequest) {
     const rawName = (vorname ?? '').trim();
     const { vorname: parsedVorname, nachname: parsedNachname, anrede: detectedAnrede } =
       parseCustomerName(rawName);
+
+    /* Partnerprogramm (Registry #176), Schritt 1 — Testmodus-Sperre VOR dem Anlegen. Gesperrt wird NUR,
+       wenn der Rechner den Testmodus ausdrücklich meldet (`partnerTest: true`, nur bei ptest=1 und
+       bestätigter Sitzung) UND das Cookie pm_partner zum mitgeschickten Code passt. Das Cookie allein
+       sperrt nichts: Ein angemeldeter Partner, der im Büro mit einer Familie deren Anfrage über seinen
+       Link ausfüllt, legt eine echte Anfrage an. `ptest=1` allein sperrt auch nichts (geteilter
+       Testlink). Im Testmodus ruft der Rechner diese Route gar nicht auf, sondern /api/partner/probe;
+       die Sperre hier ist die zweite Sicherung. Prüfung fehlgeschlagen (DB) ⇒ die Anfrage geht durch,
+       eine Familie wird nie blockiert. */
+    const partnerCodeSicher = normCode(partnerCodeRoh);
+    const cookieKopf = request.headers.get('cookie');
+    if (partnerTest === true && partnerCodeSicher && partnerModus() !== 'aus' && partnerSitzungMoeglich() && cookieKopf?.includes('pm_partner=')) {
+      try {
+        const testPartner = await partnerAusSitzung(cookieKopf);
+        if (testPartner && testPartner.code === partnerCodeSicher) {
+          console.log(`angebot-anfordern: Testmodus von Partner ${testPartner.id} — keine Anfrage angelegt.`);
+          return NextResponse.json({ error: 'Testmodus', message: TESTMODUS.sperre }, { status: 409 });
+        }
+      } catch (e) {
+        console.error('Testmodus-Prüfung fehlgeschlagen (Anfrage läuft normal weiter):', e instanceof Error ? e.message : String(e));
+      }
+    }
+    // Zeitpunkt der Absendung VOR findOrCreateLead: Fristbeginn der Zuordnung, und was danach an
+    // Ereignissen entsteht, gehört zu genau dieser Absendung (lib/partner-zuordnung.ts).
+    const angefragtAm = new Date();
 
     const { lead, isNew, isUpgrade, kalkulationChanged } = await findOrCreateLead(
       email,
@@ -260,6 +302,26 @@ async function handlePost(request: NextRequest) {
       }
     }
 
+    /* Partnerprogramm (Registry #176), Schritt 3 — Zuordnung (best-effort wie Klick-IDs und fb_leads):
+       nur bei PARTNER_PROGRAMM ≠ aus, gültigem Code und aktivem Partner. „Erster Partner gewinnt“
+       (unique lead_id), Neu-Prüfung serverseitig über alle Leads der Adresse. Läuft VOR der Team-Mail,
+       damit dort „Empfohlen von“ steht. Ein Fehler hier lässt die Anfrage durch. */
+    let partnerErgebnis: ZuordnungsErgebnis | null = null;
+    if (partnerCodeRoh !== undefined && partnerCodeRoh !== null && partnerCodeRoh !== '') {
+      try {
+        partnerErgebnis = await zuordnenNachAnfrage({ lead: { id: lead.id, email: lead.email }, isNew, partnerCode: partnerCodeRoh, angefragtAm });
+      } catch (e) {
+        console.error('Partner-Zuordnung fehlgeschlagen (Lead trotzdem angelegt):', e instanceof Error ? e.message : String(e));
+      }
+    }
+    const partnerTeamZeile = empfohlenVonZeile(teamSicht(partnerErgebnis));
+    if (partnerErgebnis?.art === 'neu') {
+      // Partner-Mail „Neue Anfrage über Ihren Link“ — nur Kennung und Tag, fire-and-forget. Geht nur bei
+      // MAIL_JE_ANFRAGE (Standard aus, A6) und möglicher Prämie (lib/partner-server.ts).
+      partnerBenachrichtigen(partnerErgebnis.partner, partnerErgebnis.referral)
+        .catch((e) => console.error('Partner-Mail neue Anfrage fehlgeschlagen:', e instanceof Error ? e.message : String(e)));
+    }
+
     // Re-Submit-Dedupe: wenn der Kunde dasselbe Formular nochmal schickt UND
     // die letzte Eingangsbestätigung <24h alt ist, schlucken wir die zweite
     // Mail komplett (kein Customer-Mail, kein Team-Mail). Bei Änderungen am
@@ -321,6 +383,8 @@ async function handlePost(request: NextRequest) {
         // Ohne Nummer angelegt: das Team soll wissen, dass sie noch kommen
         // kann (Telefon-Schritt, sonst Patientenprofil) — nicht „N/A".
         telefonHinweis: ohneTelefon && !lead.telefon ? 'noch nicht angegeben – kommt per Nachtrag oder Patientenprofil' : undefined,
+        // Registry #176: Zeile „Empfohlen von“ (nur wenn ein Partner-Code dabei war)
+        ...(partnerTeamZeile ? { partner: partnerTeamZeile } : {}),
       });
       sendEmail('info@primundus.de', teamEmail)
         .then(async (r) => {
@@ -434,6 +498,19 @@ import { withMem } from '@/lib/memlog';
 import { PORTAL_BASIS } from '@/lib/portal-url';
 import { kundenEmpfaenger } from '@/lib/empfaenger';
 import { websiteEinstiegBereinigen, websiteEinstiegEreignis } from '@/lib/website-einstieg';
+
+/** Partner-Zuordnung → Zeile der Team-Mail (nur Code, Kennung, Grund — kein Name, intern). */
+function teamSicht(e: ZuordnungsErgebnis | null): ZuordnungFuerTeam | null {
+  if (!e) return null;
+  if (e.art === 'unbekannt') return { art: 'unbekannt', code: e.code };
+  return {
+    art: e.art,
+    code: e.partner?.code ?? null,
+    kennung: e.referral.kennung,
+    praemie_moeglich: e.referral.praemie_moeglich,
+    ausschluss_grund: e.referral.ausschluss_grund,
+  };
+}
 
 /* Was vom Client-`adParams` (sessionStorage `_prim_ad_params`) den Lead
    erreichen darf: Google-Klick-IDs für den Offline-Import, die
