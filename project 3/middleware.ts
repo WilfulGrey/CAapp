@@ -37,6 +37,13 @@ export function middleware(request: NextRequest) {
   // z instrumentation-node.ts. Zostaje, dopóki [mem] na prodzie nie stoi
   // płasko przez tygodnie — z tych linii powstała diagnoza #176.
   if (pathname === '/_next/image') {
+    // Tylko GET (Registry #177). Next 13.5.11: HEAD na wariant obrazu, którego
+    // serwer jeszcze nie policzył, dostaje gołe 200, a każde następne żądanie
+    // tego wariantu wisi do restartu procesu (prod 18.11.2026: 100 minut).
+    // Od #176 proces żyje do następnego deployu, więc obraz zniknąłby na dni.
+    if (request.method !== 'GET') {
+      return new NextResponse(null, { status: 405, headers: { Allow: 'GET' } });
+    }
     const sp = request.nextUrl.searchParams;
     console.log(`[img] w=${sp.get('w') ?? '?'} q=${sp.get('q') ?? '?'} url=${sp.get('url') ?? '?'}`);
     return NextResponse.next();
