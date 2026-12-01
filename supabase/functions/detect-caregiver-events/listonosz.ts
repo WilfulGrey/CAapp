@@ -32,7 +32,29 @@ export interface ListonoszSupabase {
   gesundheit(): Promise<Gesundheit>;
   /** Mail do zespołu (SMTP z Vaulta). false = nie wyszedł. */
   alarmMail(betreff: string, text: string): Promise<boolean>;
+  /** Kolejka zdarzeń Mamamii (detect_queue, plan §3): wiersze z due_at <= now, najstarsze pierwsze. */
+  queueDue(limit: number): Promise<QueueRow[]>;
+  /** Leady klientów Mamamii (kilka leadów na jednego klienta — każdy osobno). */
+  leadsFuerKunden(customerPks: number[]): Promise<Array<LeadStan & { mamamia_customer_id: number }>>;
+  /** Zamknięcie wierszy (processed_at = now). */
+  queueClose(ids: number[], error?: string | null): Promise<void>;
+  /** Porażka: attempts + 1, due_at = now + 2^attempts min; przy MAX_PROB zamknięty z błędem. */
+  queueRetry(rows: QueueRow[], error: string): Promise<void>;
 }
+
+export interface QueueRow {
+  id: number;
+  customer_pk: number | null;
+  attempts: number;
+}
+
+/** Wyłącznik odbioru zdarzeń (plan §10). Brak / nieznana wartość = aus. */
+export type MmEvents = "aus" | "schatten" | "live";
+export function mmEventsModus(v: string | undefined | null): MmEvents {
+  return v === "live" || v === "schatten" ? v : "aus";
+}
+export const KOLEJKA_PORCJA = 200;
+export const KOLEJKA_MAX_PROB = 6;
 
 export type Wynik = "ok" | "fehler" | "odroczone";
 
@@ -167,16 +189,105 @@ export async function odswiez(lead: LeadStan, deps: HandlerDeps, fns: ListonoszF
 
 // ─── Tryb events ───────────────────────────────────────────────────────────
 
+export interface KolejkaResult {
+  wiersze: number;
+  zamkniete: number;
+  bez_leada: number;
+  ponowione: number;
+  leady: number;
+}
+
+/**
+ * Wiersze kolejki due → leady klienta → `odswiez` każdego pod blokadą (plan §5). `schatten`: wiersze zamykane bez
+ * pracy (porównanie z rotacją przed `live`). Zajęta blokada albo koniec czasu → wiersze zostają na następną minutę.
+ * ponytail: bez pomijania Bewerbungen z wierszy nie-due i bez wierszy `rotacja` (§5 pkt 5–6) — rotacja maila od razu,
+ * jak dziś; dodać, gdy `live` ma też opóźniać maile znalezione przez rotację.
+ */
+export async function przetworzKolejke(
+  supa: ListonoszSupabase,
+  deps: HandlerDeps,
+  fns: ListonoszFns,
+  modus: MmEvents,
+  deadline: number,
+  now: () => number = Date.now,
+): Promise<KolejkaResult> {
+  const out: KolejkaResult = { wiersze: 0, zamkniete: 0, bez_leada: 0, ponowione: 0, leady: 0 };
+  if (modus === "aus") return out;
+  const rows = await supa.queueDue(KOLEJKA_PORCJA);
+  out.wiersze = rows.length;
+  if (rows.length === 0) return out;
+  if (modus === "schatten") {
+    await supa.queueClose(rows.map((r) => r.id));
+    out.zamkniete = rows.length;
+    return out;
+  }
+
+  const bezKlienta = rows.filter((r) => r.customer_pk == null);
+  if (bezKlienta.length) {
+    await supa.queueClose(bezKlienta.map((r) => r.id), "brak klienta w zdarzeniu");
+    out.bez_leada += bezKlienta.length;
+  }
+  const pks = [...new Set(rows.map((r) => r.customer_pk).filter((x): x is number => x != null))];
+  const leady = pks.length ? await supa.leadsFuerKunden(pks) : [];
+
+  for (const pk of pks) {
+    if (now() >= deadline - ZAPAS_MS) break;
+    const grupa = rows.filter((r) => r.customer_pk === pk);
+    const ls = leady.filter((l) => l.mamamia_customer_id === pk);
+    if (ls.length === 0) {
+      await supa.queueClose(grupa.map((r) => r.id), "kein lead");
+      out.bez_leada += grupa.length;
+      continue;
+    }
+    let ok = true;
+    let zajety = false;
+    for (const lead of ls) {
+      const token = await supa.detectLock(lead.id);
+      if (!token) { zajety = true; continue; }
+      let wynik: Wynik = "fehler";
+      let nextAt: Date | null = null;
+      try {
+        const r = await odswiez(lead, deps, fns);
+        wynik = r.wynik;
+        nextAt = r.nextAt;
+      } catch (e) {
+        console.error(`[listonosz] kolejka lead=${lead.id} odswiez threw: ${(e as Error).message}`);
+      } finally {
+        await supa.detectRelease(lead.id, token, wynik, nextAt).catch((e) =>
+          console.error(`[listonosz] release lead=${lead.id}: ${(e as Error).message}`)
+        );
+      }
+      out.leady += 1;
+      if (wynik !== "ok") ok = false;
+    }
+    if (zajety) continue; // lead w obróbce gdzie indziej — cała grupa w następnej minucie
+    if (ok) {
+      await supa.queueClose(grupa.map((r) => r.id));
+      out.zamkniete += grupa.length;
+    } else {
+      await supa.queueRetry(grupa, "odswiez nicht vollständig");
+      out.ponowione += grupa.length;
+    }
+  }
+  return out;
+}
+
 export interface EventsResult {
   mode: "events";
   busy?: boolean;
+  kolejka?: KolejkaResult;
   odwiedzone: number;
   bledy: number;
   sync: { dodane: number; usuniete: number; przyciete: number } | null;
   alarmy: string[];
 }
 
-export async function runEvents(deps: HandlerDeps, fns: ListonoszFns, now: () => number = Date.now): Promise<EventsResult> {
+export async function runEvents(
+  deps: HandlerDeps,
+  fns: ListonoszFns,
+  now: () => number = Date.now,
+  modus: MmEvents = "aus",
+): Promise<EventsResult> {
   const out: EventsResult = { mode: "events", odwiedzone: 0, bledy: 0, sync: null, alarmy: [] };
   const supa = supaOf(deps);
   if (!supa) return out;
@@ -192,6 +303,13 @@ export async function runEvents(deps: HandlerDeps, fns: ListonoszFns, now: () =>
       } catch (e) {
         console.error(`[listonosz] sync_state failed: ${(e as Error).message}`);
       }
+    }
+
+    // Najpierw zdarzenia (świeże zmiany u klientów), potem rotacja w pozostałym czasie.
+    try {
+      out.kolejka = await przetworzKolejke(supa, deps, fns, modus, deadline, now);
+    } catch (e) {
+      console.error(`[listonosz] kolejka: ${(e as Error).message}`);
     }
 
     while (now() < deadline - ZAPAS_MS) {
@@ -226,7 +344,8 @@ export async function runEvents(deps: HandlerDeps, fns: ListonoszFns, now: () =>
   } finally {
     await supa.runEnd("events", runToken, ok).catch((e) => console.error(`[listonosz] runEnd: ${(e as Error).message}`));
   }
-  console.log(`[listonosz] events odwiedzone=${out.odwiedzone} bledy=${out.bledy} alarmy=${out.alarmy.join(",") || "-"}`);
+  const k = out.kolejka;
+  console.log(`[listonosz] events modus=${modus}${k && k.wiersze ? ` kolejka=${k.wiersze}/zamkn=${k.zamkniete}/bez_leada=${k.bez_leada}/ponow=${k.ponowione}` : ""} odwiedzone=${out.odwiedzone} bledy=${out.bledy} alarmy=${out.alarmy.join(",") || "-"}`);
   return out;
 }
 

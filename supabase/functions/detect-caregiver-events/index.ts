@@ -31,9 +31,12 @@ import { requireEnv } from "../_shared/env.ts";
 // @ts-ignore npm specifier (jak w daily-analytics-report)
 import nodemailer from "npm:nodemailer@6.9.10";
 import {
+  KOLEJKA_MAX_PROB,
   type LeadStan,
   type ListonoszFns,
   type ListonoszSupabase,
+  mmEventsModus,
+  type QueueRow,
   type RetryOpts,
   runEvents,
   runRetry,
@@ -325,7 +328,9 @@ export async function handleRequest(req: Request, deps: HandlerDeps): Promise<Re
   // und Akzept-Retry (retry, co 5 min) — jeweils eigener pg_cron-Eintrag.
   if (body.mode === "events" || body.mode === "retry") {
     const fns: ListonoszFns = { detect, discoverLead, meldeAnreisenFuer, retryAcceptanceSyncs };
-    const result = body.mode === "events" ? await runEvents(deps, fns) : await runRetry(deps, fns);
+    const result = body.mode === "events"
+      ? await runEvents(deps, fns, Date.now, mmEventsModus(Deno.env.get("MM_EVENTS")))
+      : await runRetry(deps, fns);
     return new Response(JSON.stringify(result), {
       status: 200,
       headers: { "Content-Type": "application/json" },
@@ -2185,6 +2190,43 @@ function makeRealSupabase(url: string, serviceKey: string): DetectSupabase & Lis
     },
 
     // ── Listonosz (docs/mm-events-plan.md §2, §8) ──
+    async queueDue(limit) {
+      const { data, error } = await client
+        .from("detect_queue")
+        .select("id, customer_pk, attempts")
+        .is("processed_at", null)
+        .lte("due_at", new Date().toISOString())
+        .order("due_at")
+        .limit(limit);
+      if (error) throw new Error(`supabase queueDue: ${error.message}`);
+      return (data ?? []) as QueueRow[];
+    },
+    async leadsFuerKunden(pks) {
+      const { data, error } = await client
+        .from("leads")
+        .select("id, token, email, mamamia_customer_id, mamamia_job_offer_id, vermittler, status, token_expires_at")
+        .in("mamamia_customer_id", pks);
+      if (error) throw new Error(`supabase leadsFuerKunden: ${error.message}`);
+      return (data ?? []) as Array<LeadStan & { mamamia_customer_id: number }>;
+    },
+    async queueClose(ids, fehler = null) {
+      if (ids.length === 0) return;
+      const { error } = await client
+        .from("detect_queue")
+        .update({ processed_at: new Date().toISOString(), last_error: fehler })
+        .in("id", ids);
+      if (error) throw new Error(`supabase queueClose: ${error.message}`);
+    },
+    async queueRetry(rows, fehler) {
+      for (const r of rows) {
+        const versuche = r.attempts + 1;
+        const patch = versuche >= KOLEJKA_MAX_PROB
+          ? { attempts: versuche, last_error: fehler, processed_at: new Date().toISOString() }
+          : { attempts: versuche, last_error: fehler, due_at: new Date(Date.now() + 2 ** r.attempts * 60_000).toISOString() };
+        const { error } = await client.from("detect_queue").update(patch).eq("id", r.id);
+        if (error) throw new Error(`supabase queueRetry: ${error.message}`);
+      }
+    },
     async fetchLeadStan(leadId) {
       const { data, error } = await client
         .from("leads")

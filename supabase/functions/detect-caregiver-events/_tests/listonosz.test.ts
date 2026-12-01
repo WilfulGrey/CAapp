@@ -8,7 +8,9 @@ import {
   type ListonoszFns,
   type ListonoszSupabase,
   odswiez,
+  przetworzKolejke,
   pruefeGesundheit,
+  type QueueRow,
   type RetryOpts,
   runEvents,
   runRetry,
@@ -60,6 +62,8 @@ function detectResult(over: Partial<DetectResult> = {}): DetectResult {
 }
 
 interface Zapis {
+  zamkniete: Array<{ ids: number[]; blad: string | null }>;
+  ponowione: Array<{ ids: number[] }>;
   releases: Array<{ lead: string; wynik: Wynik; nextAt: Date | null | undefined }>;
   runs: string[];
   alarme: string[];
@@ -75,8 +79,10 @@ function fakeSupa(opts: {
   alarmFrei?: boolean;
   mailOk?: boolean;
   lockFrei?: boolean;
+  kolejkaDue?: QueueRow[];
+  busyLeads?: string[];
 } = {}): { supa: ListonoszSupabase & Record<string, unknown>; zapis: Zapis } {
-  const zapis: Zapis = { releases: [], runs: [], alarme: [], maile: [] };
+  const zapis: Zapis = { zamkniete: [], ponowione: [], releases: [], runs: [], alarme: [], maile: [] };
   const kolejka = [...(opts.kolejka ?? [])];
   const supa = {
     // minimalny DetectSupabase (router)
@@ -91,7 +97,18 @@ function fakeSupa(opts: {
       const id = kolejka.shift();
       return Promise.resolve(id ? { lead_id: id, lock_token: `t-${id}` } : null);
     },
-    detectLock: (id: string) => Promise.resolve(opts.lockFrei === false ? null : `t-${id}`),
+    detectLock: (id: string) => Promise.resolve(opts.lockFrei === false || opts.busyLeads?.includes(id) ? null : `t-${id}`),
+    queueDue: () => Promise.resolve(opts.kolejkaDue ?? []),
+    leadsFuerKunden: (pks: number[]) =>
+      Promise.resolve(Object.values(opts.leads ?? {}).filter((l) => pks.includes(l.mamamia_customer_id as number))),
+    queueClose: (ids: number[], blad: string | null = null) => {
+      zapis.zamkniete.push({ ids, blad });
+      return Promise.resolve();
+    },
+    queueRetry: (rows: QueueRow[]) => {
+      zapis.ponowione.push({ ids: rows.map((r) => r.id) });
+      return Promise.resolve();
+    },
     detectRelease: (id: string, _t: string, wynik: Wynik, nextAt?: Date | null) => {
       zapis.releases.push({ lead: id, wynik, nextAt });
       return Promise.resolve();
@@ -339,4 +356,80 @@ Deno.test("router: {mode:'events'} zwraca wynik trybu", async () => {
   const res = await handleRequest(req({ mode: "events" }), deps(supa));
   assertEquals(res.status, 200);
   assertEquals((await res.json()).mode, "events");
+});
+
+// ─── Kolejka zdarzeń (plan §3/§5) ──────────────────────────────────────────
+
+const DALEKO = Date.parse("2030-01-01T00:00:00Z");
+const q = (id: number, customer_pk: number | null, attempts = 0): QueueRow => ({ id, customer_pk, attempts });
+
+Deno.test("kolejka: aus nie dotyka kolejki", async () => {
+  const { supa, zapis } = fakeSupa({ kolejkaDue: [q(1, 100)] });
+  const r = await przetworzKolejke(supa, deps(supa), fakeFns(), "aus", DALEKO);
+  assertEquals(r.wiersze, 0);
+  assertEquals(zapis.zamkniete, []);
+});
+
+Deno.test("kolejka: schatten zamyka wszystkie due bez pracy", async () => {
+  const w: string[] = [];
+  const { supa, zapis } = fakeSupa({ leads: { L1: lead() }, kolejkaDue: [q(1, 100), q(2, null)] });
+  const r = await przetworzKolejke(supa, deps(supa), fakeFns({}, w), "schatten", DALEKO);
+  assertEquals(w, []);
+  assertEquals(zapis.zamkniete, [{ ids: [1, 2], blad: null }]);
+  assertEquals(r.zamkniete, 2);
+});
+
+Deno.test("kolejka live: zdarzenie klienta → odswiez jego leada, wiersze zamknięte, lead zwolniony ok", async () => {
+  const w: string[] = [];
+  const { supa, zapis } = fakeSupa({ leads: { L1: lead() }, kolejkaDue: [q(1, 100), q(2, 100)] });
+  const r = await przetworzKolejke(supa, deps(supa), fakeFns({}, w), "live", DALEKO);
+  assertEquals(w, ["detect:L1"]);
+  assertEquals(zapis.zamkniete, [{ ids: [1, 2], blad: null }]);
+  assertEquals(zapis.releases.map((x) => `${x.lead}:${x.wynik}`), ["L1:ok"]);
+  assertEquals(r.leady, 1);
+});
+
+Deno.test("kolejka live: klient bez leada i zdarzenie bez klienta → zamknięte z powodem", async () => {
+  const { supa, zapis } = fakeSupa({ leads: { L1: lead() }, kolejkaDue: [q(1, 999), q(2, null)] });
+  const r = await przetworzKolejke(supa, deps(supa), fakeFns(), "live", DALEKO);
+  assertEquals(zapis.zamkniete, [{ ids: [2], blad: "brak klienta w zdarzeniu" }, { ids: [1], blad: "kein lead" }]);
+  assertEquals(r.bez_leada, 2);
+});
+
+Deno.test("kolejka live: lead zajęty → wiersze zostają na następną minutę", async () => {
+  const w: string[] = [];
+  const { supa, zapis } = fakeSupa({ leads: { L1: lead() }, kolejkaDue: [q(1, 100)], busyLeads: ["L1"] });
+  await przetworzKolejke(supa, deps(supa), fakeFns({}, w), "live", DALEKO);
+  assertEquals(w, []);
+  assertEquals(zapis.zamkniete, []);
+  assertEquals(zapis.ponowione, []);
+});
+
+Deno.test("kolejka live: odswiez niekompletny → ponowienie wierszy", async () => {
+  const { supa, zapis } = fakeSupa({ leads: { L1: lead() }, kolejkaDue: [q(1, 100, 2)] });
+  const fns = fakeFns({ detect: () => Promise.resolve(detectResult({ kompletny: false })) });
+  const r = await przetworzKolejke(supa, deps(supa), fns, "live", DALEKO);
+  assertEquals(zapis.ponowione, [{ ids: [1] }]);
+  assertEquals(r.ponowione, 1);
+});
+
+Deno.test("kolejka live: zamknięty lead + job_offer.published → discovery i od razu detect (folge_einsatz)", async () => {
+  const w: string[] = [];
+  const { supa } = fakeSupa({ leads: { L1: lead({ status: "betreuung_beauftragt" }) }, kolejkaDue: [q(1, 100)] });
+  const fns = fakeFns({
+    discoverLead: (l) => {
+      w.push(`discover:${l.id}`);
+      return Promise.resolve({ folgeEinsatz: true });
+    },
+  }, w);
+  await przetworzKolejke(supa, deps(supa), fns, "live", DALEKO);
+  assertEquals(w, ["discover:L1", "detect:L1"]);
+});
+
+Deno.test("runEvents live: najpierw kolejka, potem rotacja", async () => {
+  const w: string[] = [];
+  const { supa } = fakeSupa({ leads: { L1: lead(), L2: lead({ id: "L2", mamamia_customer_id: 200 }) }, kolejkaDue: [q(1, 100)], kolejka: ["L2"] });
+  const r = await runEvents(deps(supa), fakeFns({}, w), Date.now, "live");
+  assertEquals(w, ["detect:L1", "detect:L2"]);
+  assertEquals(r.kolejka?.zamkniete, 1);
 });
