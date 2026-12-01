@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Lasttest für next/image — misst, ob der Rechner unter Bildanfragen Speicher verliert.
 
-Registry #176 (OOM 17.11. und 30.11.2026). Nur gegen STAGING laufen lassen: auf einem
-Stand ohne die Korrektur stirbt die Instanz nach rund 8 Runden.
+Registry #176 (OOM-Kills auf Prod, seit 20.11.2026 fast täglich). Nur gegen STAGING laufen
+lassen: auf einem Stand ohne die Korrektur stirbt die Instanz in der neunten Runde.
 
     python3 scripts/oom-loadtest.py <basis-url> <runden> <pause_s> <q_von> <q_bis>
 
@@ -17,13 +17,15 @@ Qualität q_von..q_bis abrufen (4 gleichzeitig), dann <pause_s> warten.
 Ablesen: die Zeile je Runde zählt x-nextjs-cache; den Speicher zeigen die [mem]-Zeilen
 im Render-Log der Instanz (alle 15 s, instrumentation-node.ts). Einen Stand vor dem Merge
 auf Staging bringen: CLAUDE.md §Render API (Deploy mit commitId).
-Gemessen 01.12.2026: alt 119 → 504 MB nach 8 Runden, dann Kill; neu 221 → 233 MB,
-nach 4100 erzwungenen Läufen 244 MB.
+Gemessen 01.12.2026: alt 119 → 504 MB, Kill in Runde 9; neu 221 → 233 MB, nach 3895
+erzwungenen Läufen (4100 insgesamt) 244 MB.
 """
 import sys, re, time, html, collections, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 base, rounds, gap, q0, q1 = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
+if 'primundus.de' in base:
+    sys.exit('Nur gegen Staging oder lokal: gegen Prod wäre das ein Lasttest auf Kosten der Kunden.')
 H = {'Accept': 'image/avif,image/webp,*/*', 'User-Agent': 'oom-loadtest'}
 
 

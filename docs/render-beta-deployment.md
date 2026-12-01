@@ -1,5 +1,9 @@
 # Render beta deployment
 
+> **Stand 01.12.2026:** `render.yaml` hängt an keinem Render-Blueprint (CLAUDE.md Registry #176).
+> Die Dienste werden im Render-Dashboard bzw. über die API konfiguriert; dieses Dokument beschreibt
+> die ursprüngliche Einrichtung.
+
 This repo ships two products via a single Render Blueprint
 (`render.yaml`). Both run on Render's free tier.
 
