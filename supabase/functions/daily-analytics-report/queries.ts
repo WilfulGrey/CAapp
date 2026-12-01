@@ -50,7 +50,19 @@ export function isRealLead(lead: { vorname?: string | null; nachname?: string | 
   if (e.includes("example.com")) return false;
   if (e.includes("wyzzi")) return false;
   if (e.includes("mamamia")) return false;
+  // Registry #179: interne Adressen wie im Morgenbericht „SEO & SEA“ (beide Mails zählen gleich)
+  if (e.includes("@primundus.de")) return false;
   return true;
+}
+
+/* Registry #179 (Martin 01.12.2026: „in beiden Mails gleich zählen“): Kanal einer Anfrage, dieselbe Regel wie
+   die Leiter im Morgenbericht (seo-reports/morgenbericht.py, kanal_von). utm_source Facebook/Instagram zuerst,
+   sonst Google-Klick-Kennung, sonst ohne Werbung. */
+export type Kanal = "google" | "facebook" | "ohne";
+export function kanalVon(l: { utm_source?: string | null; gclid?: string | null; gbraid?: string | null; wbraid?: string | null }): Kanal {
+  if (istFacebookQuelle(l.utm_source)) return "facebook";
+  if (l.gclid || l.gbraid || l.wbraid) return "google";
+  return "ohne";
 }
 
 export interface DailyStats {
@@ -65,7 +77,7 @@ export interface DailyStats {
   leadsEigene: number;
   /** Davon eingekauft (`source` = "portal:…"). */
   leadsEingekauft: number;
-  /** Patientenprofile aus eigenen Leads. */
+  /** Patientenprofile aus eigenen Leads (Registry #179: Profile der Anfragen DIESES Tages, egal wann ausgefüllt). */
   profileEigene: number;
   /** Patientenprofile aus eingekauften Leads. */
   profileEingekauft: number;
@@ -73,7 +85,13 @@ export interface DailyStats {
   kostenEingekauft: number;
   /** Portale ohne hinterlegten Preis — Hinweis statt stiller Null. */
   portaleOhnePreis: string[];
-  patientDataSaved: number;    // lead_events.patient_data_saved
+  /** Registry #179: Anfragen dieses Tages mit Patientenprofil (patient_data_saved, egal wann) — gezählt am Tag
+   *  der Anfrage wie die Leiter im Morgenbericht. Bis #179 waren es die am Tag ausgefüllten Profile, auch zu
+   *  älteren Anfragen; dadurch stand für denselben Tag oben eine andere Zahl als in „Leads je Tag“. */
+  patientDataSaved: number;
+  /** Registry #179: eigene Anfragen über Google-Anzeigen (Klick-Kennung) und davon mit Profil. */
+  googleLeads: number;
+  googleProfile: number;
   caregiverInvited: number;    // lead_events.caregiver_invited
   interestShown: number;       // lead_events.caregiver_interest_shown
   applicationReceived: number; // lead_events.application_received
@@ -151,6 +169,19 @@ export function berlinDayRange(daysAgo: number): { start: string; end: string; l
  * (anders als im Live-Dashboard) — kommt eventuell später dazu, fürs erste
  * sehen wir die Roh-Zahlen.
  */
+/** Lead-IDs mit Ereignis patient_data_saved (egal wann), in Stücken — PostgREST schneidet bei 1.000 Zeilen. */
+export async function profilLeadIdsVon(supabase: SupabaseClient, ids: string[]): Promise<Set<string>> {
+  const mitProfil = new Set<string>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const teil = ids.slice(i, i + 200);
+    const { data: ev, error } = await supabase
+      .from("lead_events").select("lead_id").eq("event_type", "patient_data_saved").in("lead_id", teil);
+    if (error) throw new Error(`lead_events (Profile): ${error.message}`);
+    for (const e of ev ?? []) mitProfil.add(String((e as { lead_id: string }).lead_id));
+  }
+  return mitProfil;
+}
+
 export async function fetchDailyStats(
   supabase: SupabaseClient,
   start: string,
@@ -237,7 +268,7 @@ export async function fetchDailyStats(
   // echten Conversion-Zahlen nicht verfälscht.
   const { data: leadsInPeriod, error: lErr } = await supabase
     .from("leads")
-    .select("id, email, vorname, nachname, source, ist_test")
+    .select("id, email, vorname, nachname, source, ist_test, utm_source, gclid, gbraid, wbraid")
     .gte("created_at", start)
     .lt("created_at", end);
   if (lErr) throw new Error(`leads: ${lErr.message}`);
@@ -280,35 +311,20 @@ export async function fetchDailyStats(
     .lt("created_at", end);
   if (leErr) throw new Error(`lead_events: ${leErr.message}`);
 
-  /* Profile nach Herkunft trennen (Martin, 05.09.2026: „natuerlich auch je
-     profil — auf diese beiden bereiche"). Ein Profil-Ereignis kann zu einem
-     Lead von FRUEHER gehoeren, deshalb werden die Quellen zu den Ereignis-Leads
-     nachgeschlagen statt aus den Leads des Tages abgeleitet. */
-  const profilLeadIds = Array.from(new Set(
-    (leadEvents ?? [])
-      .filter((le) => (le as { event_type?: string }).event_type === "patient_data_saved")
-      .map((le) => (le as { lead_id?: string | null }).lead_id)
-      .filter((id): id is string => Boolean(id)),
-  ));
+  /* Profile (Registry #179): Anfragen DIESES Tages mit Profil, egal wann ausgefüllt — dieselbe Regel wie
+     „Leads je Tag“ und die Leiter im Morgenbericht. Getrennt nach eigen/eingekauft (Martin 05.09.2026). */
+  const mitProfil = await profilLeadIdsVon(supabase, echteLeads.map((l) => String((l as { id: string }).id)));
   let profileEigene = 0;
   let profileEingekauft = 0;
-  if (profilLeadIds.length > 0) {
-    const { data: profilLeads } = await supabase
-      .from("leads")
-      .select("id, source")
-      .in("id", profilLeadIds);
-    const quelleJeLead = new Map<string, string>(
-      (profilLeads ?? []).map((l) => [
-        String((l as { id: string }).id),
-        String((l as { source?: string | null }).source ?? ""),
-      ]),
-    );
-    for (const le of leadEvents ?? []) {
-      if ((le as { event_type?: string }).event_type !== "patient_data_saved") continue;
-      const id = (le as { lead_id?: string | null }).lead_id;
-      const quelle = id ? (quelleJeLead.get(String(id)) ?? "") : "";
-      if (quelle.toLowerCase().startsWith("portal:")) profileEingekauft++;
-      else profileEigene++;
+  let googleLeads = 0;
+  let googleProfile = 0;
+  for (const l of echteLeads) {
+    const hat = mitProfil.has(String((l as { id: string }).id));
+    if (istEingekauft(l)) { if (hat) profileEingekauft++; continue; }
+    if (hat) profileEigene++;
+    if (kanalVon(l as Record<string, string | null>) === "google") {
+      googleLeads++;
+      if (hat) googleProfile++;
     }
   }
 
@@ -327,15 +343,14 @@ export async function fetchDailyStats(
     else portaleOhnePreis.add(quelle.slice("portal:".length));
   }
 
-  let patientDataSaved = 0;
+  const patientDataSaved = profileEigene + profileEingekauft;
   let caregiverInvited = 0;
   let interestShown = 0;
   let applicationReceived = 0;
   let bookings = 0;
   for (const le of leadEvents ?? []) {
     const t = (le as any).event_type;
-    if (t === "patient_data_saved") patientDataSaved++;
-    else if (t === "caregiver_invited") caregiverInvited++;
+    if (t === "caregiver_invited") caregiverInvited++;
     else if (t === "caregiver_interest_shown") interestShown++;
     else if (t === "application_received") applicationReceived++;
     else if (t === "application_accepted_internal") bookings++;
@@ -353,6 +368,8 @@ export async function fetchDailyStats(
     kostenEingekauft,
     portaleOhnePreis: [...portaleOhnePreis],
     patientDataSaved,
+    googleLeads,
+    googleProfile,
     caregiverInvited,
     interestShown,
     applicationReceived,
@@ -389,6 +406,9 @@ export interface PeriodSums {
   profileEingekauft: number;
   /** Einkaufskosten der Periode, netto in Euro. */
   kostenEingekauft: number;
+  /** Registry #179: Anfragen und Profile über Google-Anzeigen. */
+  googleLeads: number;
+  googleProfile: number;
 }
 export interface PeriodStats {
   /** Perioden-SUMMEN (nicht Ø) — für Kosten-je-Stück-Rechnungen (Ads). */
@@ -482,6 +502,8 @@ export async function fetchPeriodStats(
       profileEigene: profileEigeneSum,
       profileEingekauft: profileEingekauftSum,
       kostenEingekauft: kostenEingekauftSum,
+      googleLeads: sumOf((s) => s.googleLeads ?? 0),
+      googleProfile: sumOf((s) => s.googleProfile ?? 0),
     },
     tage: perDay.length,
     visitors: aggregate((s) => s.visitors),
@@ -1017,12 +1039,13 @@ export async function fetchLeadCohorts(
 
   const { data: leads, error: lErr } = await supabase
     .from("leads")
-    .select("id, email, vorname, nachname, created_at")
+    .select("id, email, vorname, nachname, ist_test, created_at")
     .gte("created_at", aeltester.start)
     .lt("created_at", juengster.end);
   if (lErr) throw new Error(`leads (Kohorten): ${lErr.message}`);
 
-  const echte = (leads ?? []).filter(isRealLead);
+  // Registry #179: wie „Leads gestern“ ohne ausdrücklich markierte Testleads
+  const echte = (leads ?? []).filter((l: any) => !l.ist_test && isRealLead(l));
   const ids = echte.map((l: any) => l.id);
 
   // Profile ohne Zeitfenster: das Ereignis darf beliebig viel später liegen.
@@ -1073,7 +1096,9 @@ export async function fetchLeadCohorts(
       Martin: „Das ist kein echter Lead, wenn er keinen Preis angefordert hat."
       Sie zählen NIE in „Leads"; „davon Preis angefordert" = verknüpft
       (fb_leads.lead_id, Registry #172) oder ein echter Lead mit derselben
-      E-Mail-Adresse. */
+      E-Mail-Adresse, der NACH dem Kontakt angelegt wurde (Registry #179 — vorher
+      zählte auch eine ältere Anfrage derselben Person; gleiche Regel wie der
+      Morgenbericht). */
 export interface FacebookZahlen { leads: number; mitProfil: number; kontakte: number; kontakteMitPreis: number }
 export interface FacebookStand { gestern: FacebookZahlen; periode: FacebookZahlen; error?: string }
 
@@ -1089,7 +1114,8 @@ export function zaehleFacebook(eingabe: {
   leads: Array<{ id: string; created_at: string; utm_source?: string | null; email?: string | null; vorname?: string | null; nachname?: string | null; ist_test?: boolean | null }>;
   profilLeadIds: Set<string>;
   kontakte: Array<{ created_time: string; name?: string | null; email?: string | null; status?: string | null; lead_id?: string | null }>;
-  leadMails: Set<string>;
+  /** E-Mail (klein) → Anlagezeitpunkte echter Leads mit dieser Adresse. */
+  leadMails: Map<string, string[]>;
   von: string; gesternVon: string; bis: string;
 }): { gestern: FacebookZahlen; periode: FacebookZahlen } {
   const gestern = leereFacebookZahlen();
@@ -1108,7 +1134,9 @@ export function zaehleFacebook(eingabe: {
   }
   for (const k of eingabe.kontakte) {
     if ((k.status ?? "") === "Test" || !isRealLead({ vorname: k.name, email: k.email })) continue;
-    const mitPreis = !!k.lead_id || eingabe.leadMails.has(String(k.email ?? "").trim().toLowerCase());
+    const kontaktZeit = new Date(k.created_time).getTime();
+    const mitPreis = !!k.lead_id || (eingabe.leadMails.get(String(k.email ?? "").trim().toLowerCase()) ?? [])
+      .some((z) => new Date(z).getTime() >= kontaktZeit);
     for (const z of fenster(k.created_time)) {
       z.kontakte++;
       if (mitPreis) z.kontakteMitPreis++;
@@ -1151,14 +1179,17 @@ export async function fetchFacebook(
 
   // Preis angefordert ohne Verknüpfung: echter Lead mit derselben Adresse (z. B. über die Danke-Seite).
   const mails = [...new Set((kontakte ?? []).map((k: any) => String(k.email ?? "").trim()).filter(Boolean))];
-  const leadMails = new Set<string>();
+  const leadMails = new Map<string, string[]>();
   if (mails.length) {
     const varianten = [...new Set(mails.flatMap((m) => [m, m.toLowerCase()]))];
     const { data: treffer, error: tErr } = await supabase
-      .from("leads").select("email, vorname, nachname, ist_test").in("email", varianten);
+      .from("leads").select("email, vorname, nachname, ist_test, created_at").in("email", varianten);
     if (tErr) throw new Error(`leads (Formular-Adressen): ${tErr.message}`);
     for (const t of treffer ?? []) {
-      if (!(t as any).ist_test && isRealLead(t as any)) leadMails.add(String((t as any).email).trim().toLowerCase());
+      if (!(t as any).ist_test && isRealLead(t as any)) {
+        const m = String((t as any).email).trim().toLowerCase();
+        leadMails.set(m, [...(leadMails.get(m) ?? []), String((t as any).created_at)]);
+      }
     }
   }
 

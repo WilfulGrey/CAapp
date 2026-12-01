@@ -20,14 +20,14 @@ const tag = (over: Partial<DailyStats> = {}): DailyStats => ({
   visitors: 50, wizardStarted: 10, wizardCompleted: 5, wizardCompletedIncludingTests: 5,
   leadsEigene: 5, leadsEingekauft: 0, profileEigene: 1, profileEingekauft: 0,
   kostenEingekauft: 0, portaleOhnePreis: [],
-  patientDataSaved: 1, caregiverInvited: 0, interestShown: 0, applicationReceived: 0,
+  patientDataSaved: 1, googleLeads: 0, googleProfile: 0, caregiverInvited: 0, interestShown: 0, applicationReceived: 0,
   bookings: 0, deviceMobile: 40, deviceDesktop: 8, deviceTablet: 2,
   sourceDirect: 10, sourceReferral: 40, funnelStepViewed: {}, wizardOpenedBySource: {},
   leadsBySource: {}, besucherJeSeite: {}, ...over,
 });
 const stat = (avg: number) => ({ avg, top: avg, topDate: "31.08." });
 const periode = (leadsBySource: Record<string, number>): PeriodStats => ({
-  sums: { wizardCompleted: 33, leadsEigene: 30, leadsEingekauft: 3, patientDataSaved: 12, profileEigene: 11, profileEingekauft: 1, kostenEingekauft: 111 },
+  sums: { wizardCompleted: 33, leadsEigene: 30, leadsEingekauft: 3, patientDataSaved: 12, profileEigene: 11, profileEingekauft: 1, kostenEingekauft: 111, googleLeads: 20, googleProfile: 7 },
   tage: 7,
   visitors: stat(60), wizardStarted: stat(10), wizardCompleted: stat(5),
   patientDataSaved: stat(1.7), caregiverInvited: stat(0), interestShown: stat(0),
@@ -184,44 +184,41 @@ Deno.test("ohne eingekaufte Leads bleibt das Fazit schlank", () => {
   assert(!html.includes("eingekauft</"), "kein Zusatz im Fazit, wenn nichts eingekauft wurde");
 });
 
-Deno.test("Kosten je Lead rechnen mit den EIGENEN Leads", () => {
-  /* Werbung erzeugt keine Portal-Leads. Wuerde die Rechnung sie mitzaehlen,
-     saehen die Kosten je Lead guenstiger aus, als sie sind. */
+Deno.test("Google-Kosten je Anfrage nur durch Anfragen aus Google (Registry #179)", () => {
+  /* Vorher teilte die Gruppe die Google-Kosten durch ALLE eigenen Leads (auch Facebook und ohne Werbung):
+     30.11.2026 „10,10 € je Lead“ statt 50,50 € (101 € für 2 Anfragen aus Google). */
   const html = bauen({
-    yesterday: tag({ wizardCompleted: 10, leadsEigene: 4, leadsEingekauft: 6 }),
-    adsSpend: { yesterday: 80, period: 560, periodDays: 7 },
+    yesterday: tag({ wizardCompleted: 10, leadsEigene: 10, leadsEingekauft: 0, googleLeads: 2, googleProfile: 0 }),
+    adsSpend: { yesterday: 101, period: 605, periodDays: 7 },
   }).html;
-  /* Genau in der Gruppe „Eigene Leads" pruefen, nicht im ganzen Dokument:
-     „8,00 €" (80 ÷ 10) steht legitim als Gesamtwert in der Summenzeile. Die
-     Gruppen-Kachel muss trotzdem durch die EIGENEN Leads teilen. */
-  const gruppe = html.slice(html.indexOf("Eigene Leads (Werbung)"));
-  // In der Kachel steht die Beschriftung VOR dem Wert.
+  const gruppe = html.slice(html.indexOf(">Google-Anzeigen<"));
   const kachel = gruppe.match(/>je Lead<[\s\S]{0,400}?([0-9.]*[0-9],[0-9]{2} €)/);
-  assert(kachel, 'Kachel „je Lead“ in der eigenen Gruppe fehlt');
-  assertEquals(kachel![1], "20,00 €"); // 80 ÷ 4 eigene, nicht 80 ÷ 10
+  assert(kachel, 'Kachel „je Lead“ in der Gruppe Google-Anzeigen fehlt');
+  assertEquals(kachel![1], "50,50 €");
+  assert(!html.includes("10,10 €"), "darf nicht durch alle Leads teilen");
+  assert(!html.includes("Eigene Leads (Werbung)"), "alte Gruppe ist ersetzt");
 });
 
 /* Kosten nach Bereich (Martin, 05.09.2026): Werbung erzeugt nur eigene Leads,
    Einkauf nur eingekaufte. Beides getrennt zu rechnen ist der ganze Punkt. */
-Deno.test("Kosten nach Bereich: eigene und eingekaufte getrennt je Lead und je Profil", () => {
+Deno.test("Kosten nach Bereich: Google und eingekaufte getrennt je Lead und je Profil", () => {
   const html = bauen({
     yesterday: tag({
       wizardCompleted: 9, leadsEigene: 4, leadsEingekauft: 5,
       patientDataSaved: 3, profileEigene: 2, profileEingekauft: 1,
+      googleLeads: 4, googleProfile: 2,
       kostenEingekauft: 185, portaleOhnePreis: [],
     }),
     adsSpend: { yesterday: 80, period: 560, periodDays: 7 },
   }).html;
-  assertStringIncludes(html, "Eigene Leads (Werbung)");
+  assertStringIncludes(html, ">Google-Anzeigen<");
   assertStringIncludes(html, "Eingekaufte Leads (Portale)");
-  // Werbung 80 € auf 4 eigene Leads = 20 €, auf 2 Profile = 40 €.
+  // Google 80 € auf 4 Anfragen aus Google = 20 €, auf 2 Profile aus Google = 40 €.
   assertStringIncludes(html, "20,00 €");
   assertStringIncludes(html, "40,00 €");
   // Einkauf 185 € (5 × 37) auf 5 Leads = 37 €, auf 1 Profil = 185 €.
   assertStringIncludes(html, "37,00 €");
   assertStringIncludes(html, "185,00 €");
-  // Gesamt 265 € steht in der Summenzeile.
-  assertStringIncludes(html, "265,00 €");
   // Die Preise stehen als Fussnote dran, damit die Rechnung nachvollziehbar ist.
   assertStringIncludes(html, "pflegehilfe.org 37,00 €");
   assertStringIncludes(html, "pflege-helfer24.de 50,00 €");
@@ -254,25 +251,24 @@ Deno.test("je Profil rechnet je Gruppe, nicht ueber alle Profile", () => {
   /* Der Fehler, den Martin gesehen hat: 76,40 € ÷ 3 Profile = 25,47 €, obwohl
      nur 2 Profile aus eigenen Leads stammen (→ 38,20 €). */
   const html = bauen({
-    yesterday: tag({ wizardCompleted: 9, leadsEigene: 4, leadsEingekauft: 5, patientDataSaved: 3, profileEigene: 2, profileEingekauft: 1, kostenEingekauft: 185 }),
+    yesterday: tag({ wizardCompleted: 9, leadsEigene: 4, leadsEingekauft: 5, patientDataSaved: 3, profileEigene: 2, profileEingekauft: 1, googleLeads: 4, googleProfile: 2, kostenEingekauft: 185 }),
     adsSpend: { yesterday: 76.4, period: 512.3, periodDays: 7 },
   }).html;
   assertStringIncludes(html, "38,20 €");
   assert(!html.includes("25,47 €"), "darf NICHT durch alle Profile teilen");
 });
 
-/* Martin, 06.09.2026: „es fehlt hier noch die kosten je Profil … mach das im
-   3. kasten einfach statt der 1,7". */
-Deno.test("Profile-Kachel zeigt die Kosten je Profil statt des Tagesschnitts", () => {
+/* Registry #179: Die Kachel zeigt den Anteil der Leads von gestern mit Profil — dieselbe Zahl wie „Leads je Tag“
+   und die Leiter im Morgenbericht. „je Profil über alles“ (Google-Kosten ÷ alle Profile) ist weg. */
+Deno.test("Profile-Kachel zeigt den Anteil an den Leads von gestern, keine Kosten über alles", () => {
   const html = bauen({
-    yesterday: tag({ wizardCompleted: 9, leadsEigene: 4, leadsEingekauft: 5, patientDataSaved: 3, profileEigene: 2, profileEingekauft: 1, kostenEingekauft: 185 }),
-    adsSpend: { yesterday: 76.4, period: 512.3, periodDays: 7 },
+    yesterday: tag({ wizardCompleted: 9, leadsEigene: 9, leadsEingekauft: 0, patientDataSaved: 3, profileEigene: 3, googleLeads: 6, googleProfile: 0 }),
+    adsSpend: { yesterday: 100, period: 600, periodDays: 7 },
   }).html;
-  // 261,40 € ÷ 3 Profile = 87,13 €.
-  assertStringIncludes(html, "87,13 € je Profil über alles");
-  const kachel = html.match(/>Profile gestern<[\s\S]{0,400}?<p[^>]*>([^<]+)<\/p>[\s\S]{0,200}?<p[^>]*>([^<]+)<\/p>/);
-  assert(kachel, "Profile-Kachel fehlt");
-  assert(!kachel![2].includes("Ø"), "kein Tagesschnitt mehr in der Fusszeile");
+  assertStringIncludes(html, "33 % der Leads von gestern");
+  assert(!html.includes("über alles"), "keine Kosten über alles mehr");
+  // Google-Kachel: nur Anfragen und Profile aus Google
+  assertStringIncludes(html, "6 Anfragen · 0 Profile · 16,67 € je Anfrage");
 });
 
 /*
