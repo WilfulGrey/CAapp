@@ -4,7 +4,9 @@
 // resolvować node-builtinów (v8, module), a DCE wycina całą gałąź.
 //
 // Linie (grep-owalne):
-//   [mem:boot]     — raz na start: node, heap-limit, NODE_OPTIONS, sharp?
+//   [mem:boot]     — raz na start: node, heap-limit, NODE_OPTIONS, sharp?,
+//                    MALLOC_ARENA_MAX + liczba rdzeni (dowód, że zmienna ze
+//                    skryptu `start` doszła do procesu serwera)
 //   [mem]          — próbka co 15 s: rss/heap/external/arrayBuffers
 //   [mem:spike]    — natychmiast, gdy Δrss ≥ 32MB między próbkami
 //   [mem:critical] — rss > 440MB (przedsionek OOM-a przy limicie 512)
@@ -17,6 +19,7 @@
 //   dryf rss bez requestów         → leak tła (timery/klienty)
 import { getHeapStatistics } from 'node:v8';
 import { createRequire } from 'node:module';
+import { availableParallelism } from 'node:os';
 
 export function registerMemTelemetry() {
   const MB = (b: number) => Math.round(b / 1048576);
@@ -33,6 +36,7 @@ export function registerMemTelemetry() {
   console.log(
     `[mem:boot] node=${process.version} heapLimit=${heapLimitMb}MB ` +
       `NODE_OPTIONS="${process.env.NODE_OPTIONS ?? ''}" sharp=${sharpResolvable} ` +
+      `MALLOC_ARENA_MAX="${process.env.MALLOC_ARENA_MAX ?? ''}" cpus=${availableParallelism()} ` +
       `build=${process.env.NEXT_PUBLIC_BUILD_ID ?? '?'} pid=${process.pid}`,
   );
   if (!sharpResolvable) {
