@@ -64,7 +64,7 @@ sprawdzić (mail w skrzynce aliasu, `lead_events`, MM).
 | S15 | Migracja rollback | batch i anreise wracają, `events`/`retry` znikają, brak równoległych przebiegów | 4 |
 | S16 | Stary kostenrechner + `application_accepted_nachgeholt` | 400 „invalid event”, akcept nietknięty | 2 |
 
-Jeśli staging (Oregon) nie dostanie się do betowego Valkey: scenariusze zdarzeń (S1, S2, S3, S8) z wierszami wstawionymi
+Staging stoi we Frankfurcie (od 2026-12-01, jak prod), więc betowy NLB go wpuszcza. Gdyby jednak nie dostał się do betowego Valkey: scenariusze zdarzeń (S1, S2, S3, S8) z wierszami wstawionymi
 ręcznie do kolejki (tryb `events` nie zależy od strumienia); sam odbiór (cron A) testowany na prodzie w trybie `schatten`.
 
 ## 4. Prod — kroki, kryteria, cofanie

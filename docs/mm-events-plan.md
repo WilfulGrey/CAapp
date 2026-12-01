@@ -246,4 +246,4 @@ sekrety watchdoga w GitHub Actions).
 
 1. Konto tylko do odczytu `ev:domain` (prod, beta) — hasło jest (Michał, 2026-12-01); trafia jako `MM_EVENTS_REDIS_URL`
    do Render dopiero w PR 6. Grupa konsumentów niepotrzebna (własny kursor).
-2. Czy betowy NLB wpuści `kostenrechner-staging` (Oregon)?
+2. ~~Czy betowy NLB wpuści `kostenrechner-staging` (Oregon)?~~ Rozwiązane 2026-12-01: staging przeniesiony do Frankfurtu (`srv-dc7dms6k1f9s73dfjnpg`).

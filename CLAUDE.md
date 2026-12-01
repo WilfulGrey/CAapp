@@ -1371,7 +1371,7 @@ to nie nasze — projekt 3 ma inną tsconfig. Skupić się na `src/` clean.
 | | STAGING | PROD |
 |---|---|---|
 | Render slot CAapp | `caapp-staging` (`srv-d8anbsfavr4c73do33mg`) | `caapp` (`srv-d7phc0rrjlhs73dtismg`) |
-| Render slot Kostenrechner | `kostenrechner-staging` (`srv-d8anc9b7uimc73ajhdm0`) | `kostenrechner` (`srv-d7phc1n7f7vs739kaa5g`) |
+| Render slot Kostenrechner | `kostenrechner-staging` (`srv-dc7dms6k1f9s73dfjnpg`) | `kostenrechner` (`srv-d7phc1n7f7vs739kaa5g`) |
 | URL CAapp | `caapp-staging.onrender.com` | `kundenportal.primundus.de` |
 | URL Kostenrechner | `kostenrechner-staging.onrender.com` | `kostenrechner.primundus.de` |
 | Supabase project ref | `taggpiwpwthgpcmaiqjw` | `ycdwtrklpoqprabtwahi` |
@@ -1539,7 +1539,7 @@ Service IDs:
 | Slot | PROD | STAGING |
 |---|---|---|
 | CAapp | `srv-d7phc0rrjlhs73dtismg` | `srv-d8anbsfavr4c73do33mg` |
-| Kostenrechner | `srv-d7phc1n7f7vs739kaa5g` | `srv-d8anc9b7uimc73ajhdm0` |
+| Kostenrechner | `srv-d7phc1n7f7vs739kaa5g` | `srv-dc7dms6k1f9s73dfjnpg` |
 
 ```bash
 RK="$RENDER_API_KEY"; SID=srv-...
