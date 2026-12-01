@@ -895,6 +895,8 @@ Deno.test("batch: no upsertLeadJobs adapter → job sync skipped, no crash", asy
 const JOB_B = 16371; // a follow-up (non-default) job; default = VALID_LEAD.mamamia_job_offer_id
 const searchJob = (id: number): RawJobOffer => ({ id, status: "search", arrival_at: "2099-01-01 00:00:00", departure_at: null, final_confirmation: null });
 const appOn = (id: number, cg: number) => ({ id, caregiver_id: cg, caregiver: makeCaregiver({ id: cg }) });
+// Standard-Job steht in Mamamias Jobliste des Kunden (sonst gilt er seit 01.12.2026 als gelöscht und wird übersprungen).
+const DEF = VALID_LEAD.mamamia_job_offer_id as number;
 
 Deno.test("multi-job: erste Bewerbung auf LIVE-geplantem Folge-Job → NOTIFY (Bug #25, Fall 9239)", async () => {
   resetCaches();
@@ -905,7 +907,7 @@ Deno.test("multi-job: erste Bewerbung auf LIVE-geplantem Folge-Job → NOTIFY (B
   const res = await handleRequest(makeReq({ lead_id: VALID_LEAD.id }), {
     secrets: SECRETS,
     supabase: makeSupabase(VALID_LEAD), // no past events → JOB_B has no history
-    fetchFn: makeFetch({ jobOffers: [searchJob(JOB_B)], appsByJob: { [JOB_B]: [appOn(1, 60001)] } }, { recorder }),
+    fetchFn: makeFetch({ jobOffers: [searchJob(DEF), searchJob(JOB_B)], appsByJob: { [JOB_B]: [appOn(1, 60001)] } }, { recorder }),
   });
   const body = await res.json();
   assertEquals(body.new_applications, 1);
@@ -942,7 +944,7 @@ Deno.test("multi-job: follow-up job WITH history notifies a new application (not
   const res = await handleRequest(makeReq({ lead_id: VALID_LEAD.id }), {
     secrets: SECRETS,
     supabase: makeSupabase(VALID_LEAD, past),
-    fetchFn: makeFetch({ jobOffers: [searchJob(JOB_B)], appsByJob: { [JOB_B]: [appOn(1, 60001)] } }, { recorder }),
+    fetchFn: makeFetch({ jobOffers: [searchJob(DEF), searchJob(JOB_B)], appsByJob: { [JOB_B]: [appOn(1, 60001)] } }, { recorder }),
   });
   const body = await res.json();
   assertEquals(body.new_applications, 1);
@@ -958,7 +960,7 @@ Deno.test("multi-job: same caregiver on default + follow-up → two events (one 
   const res = await handleRequest(makeReq({ lead_id: VALID_LEAD.id }), {
     secrets: SECRETS,
     supabase: makeSupabase(VALID_LEAD),
-    fetchFn: makeFetch({ jobOffers: [searchJob(JOB_B)], appsByJob: { [def]: [appOn(1, 50001)], [JOB_B]: [appOn(2, 50001)] } }, { recorder }),
+    fetchFn: makeFetch({ jobOffers: [searchJob(DEF), searchJob(JOB_B)], appsByJob: { [def]: [appOn(1, 50001)], [JOB_B]: [appOn(2, 50001)] } }, { recorder }),
   });
   const body = await res.json();
   assertEquals(body.new_applications, 2);
@@ -974,7 +976,7 @@ Deno.test("multi-job: per-job dedup — past app on default suppresses default, 
   const res = await handleRequest(makeReq({ lead_id: VALID_LEAD.id }), {
     secrets: SECRETS,
     supabase: makeSupabase(VALID_LEAD, past),
-    fetchFn: makeFetch({ jobOffers: [searchJob(JOB_B)], appsByJob: { [def]: [appOn(1, 50001)], [JOB_B]: [appOn(2, 50001)] } }, { recorder }),
+    fetchFn: makeFetch({ jobOffers: [searchJob(DEF), searchJob(JOB_B)], appsByJob: { [def]: [appOn(1, 50001)], [JOB_B]: [appOn(2, 50001)] } }, { recorder }),
   });
   const body = await res.json();
   assertEquals(body.new_applications, 1); // default: id 1 bekannt → still; JOB_B feuert
@@ -1008,7 +1010,7 @@ Deno.test("multi-job: interest→application suppression is per-job", async () =
     secrets: SECRETS,
     supabase: makeSupabase(VALID_LEAD, past),
     fetchFn: makeFetch({
-      jobOffers: [searchJob(JOB_B)],
+      jobOffers: [searchJob(DEF), searchJob(JOB_B)],
       interestsByJob: { [JOB_B]: [{ id: 5, caregiver_id: 50001, rejected_at: null, caregiver: makeCaregiver({ id: 50001 }) }] },
     }, { recorder }),
   });
@@ -1205,7 +1207,7 @@ Deno.test("annahme: Follow-up-Job ohne Historie (notify=false) → Event wird GA
   const res = await handleRequest(makeReq({ lead_id: VALID_LEAD.id }), {
     secrets: SECRETS,
     supabase: makeSupabase(VALID_LEAD),
-    fetchFn: makeFetch({ jobOffers: [bookedJob(JOB_B, daysAgoISO(1))] }, { recorder }),
+    fetchFn: makeFetch({ jobOffers: [searchJob(DEF), bookedJob(JOB_B, daysAgoISO(1))] }, { recorder }),
   });
   const body = await res.json();
   assertEquals(body.jobs_scanned, 2); // default + JOB_B wurden gescannt
@@ -1223,7 +1225,7 @@ Deno.test("annahme: Follow-up-Job MIT Historie → feuert (notify=true)", async 
   const res = await handleRequest(makeReq({ lead_id: VALID_LEAD.id }), {
     secrets: SECRETS,
     supabase: makeSupabase(VALID_LEAD, past),
-    fetchFn: makeFetch({ jobOffers: [bookedJob(JOB_B, daysAgoISO(1))] }, { recorder }),
+    fetchFn: makeFetch({ jobOffers: [searchJob(DEF), bookedJob(JOB_B, daysAgoISO(1))] }, { recorder }),
   });
   const body = await res.json();
   assertEquals(body.accepted_detected, 1);
@@ -1248,7 +1250,7 @@ Deno.test("annahme: DIESELBE Pflegekraft erneut auf Folge-Job gebucht → feuert
   const res = await handleRequest(makeReq({ lead_id: VALID_LEAD.id }), {
     secrets: SECRETS,
     supabase: makeSupabase(VALID_LEAD, past),
-    fetchFn: makeFetch({ jobOffers: [bookedJob(JOB_B, daysAgoISO(1))] }, { recorder }),
+    fetchFn: makeFetch({ jobOffers: [searchJob(DEF), bookedJob(JOB_B, daysAgoISO(1))] }, { recorder }),
   });
   const body = await res.json();
   assertEquals(body.accepted_detected, 1); // def wäre geblockt, JOB_B feuert
@@ -1477,7 +1479,7 @@ Deno.test("multi-job: auto-reject is per-job; a seeded-only anchor is never reje
       secrets: SECRETS,
       supabase: makeSupabase(VALID_LEAD, past, statusEvents),
       fetchFn: makeFetch({
-        jobOffers: [searchJob(JOB_B)],
+        jobOffers: [searchJob(DEF), searchJob(JOB_B)],
         appsByJob: { [JOB_B]: [appOn(777, 50001), appOn(888, 80002)] },
         rejectRecorder,
       }, { recorder }),
@@ -1517,7 +1519,7 @@ async function autoRejectLauf(status: AppStatusEventRow[], past: EventRow[], app
     const res = await handleRequest(makeReq({ lead_id: VALID_LEAD.id }), {
       secrets: SECRETS,
       supabase: makeSupabase(VALID_LEAD, past, status),
-      fetchFn: makeFetch({ jobOffers: [searchJob(JOB_B)], appsByJob: { [JOB_B]: apps }, rejectRecorder }),
+      fetchFn: makeFetch({ jobOffers: [searchJob(DEF), searchJob(JOB_B)], appsByJob: { [JOB_B]: apps }, rejectRecorder }),
     });
     const body = await res.json();
     return { auto_rejected: body.auto_rejected as number, rejectRecorder };
@@ -1583,4 +1585,40 @@ Deno.test("auto-reject je Bewerbung (#136): Übergang — Eingang vor JE_BEWERBU
   const r = await autoRejectLauf(status, past, [appOn(778, 50001)]);
   assertEquals(r.auto_rejected, 0);
   assertEquals(r.rejectRecorder, []);
+});
+
+Deno.test("Standard-Job fehlt in Mamamias Jobliste (gelöscht) → kein Scan, kein Fehler; leere Liste → Scan wie bisher", async () => {
+  resetCaches();
+  const calls: number[] = [];
+  const base = makeFetch({ jobOffers: [searchJob(JOB_B)], appsByJob: { [JOB_B]: [] } });
+  const fetchFn: typeof fetch = async (input, init) => {
+    const raw = (init as { body?: string } | undefined)?.body;
+    const b = typeof raw === "string" ? JSON.parse(raw) : {};
+    if (typeof b.query === "string" && b.query.includes("DetectListApplications")) calls.push(b.variables.job_offer_id);
+    if (typeof b.query === "string" && b.query.includes("DetectListApplications") && b.variables.job_offer_id === DEF) {
+      return new Response(JSON.stringify({ errors: [{ message: "Internal server error" }] }), { status: 200 });
+    }
+    return base(input, init);
+  };
+  const res = await handleRequest(makeReq({ lead_id: VALID_LEAD.id }), { secrets: SECRETS, supabase: makeSupabase(VALID_LEAD), fetchFn });
+  const body = await res.json();
+  assertEquals(calls.includes(DEF), false);
+  assertEquals(body.job_scan_errors, 0);
+  assertEquals(body.kompletny, true);
+
+  resetCaches();
+  calls.length = 0;
+  const leer = makeFetch({ jobOffers: [] });
+  const res2 = await handleRequest(makeReq({ lead_id: VALID_LEAD.id }), {
+    secrets: SECRETS,
+    supabase: makeSupabase(VALID_LEAD),
+    fetchFn: async (input, init) => {
+      const raw = (init as { body?: string } | undefined)?.body;
+      const b = typeof raw === "string" ? JSON.parse(raw) : {};
+      if (typeof b.query === "string" && b.query.includes("DetectListApplications")) calls.push(b.variables.job_offer_id);
+      return leer(input, init);
+    },
+  });
+  assertEquals((await res2.json()).jobs_scanned, 1);
+  assertEquals(calls, [DEF]);
 });
