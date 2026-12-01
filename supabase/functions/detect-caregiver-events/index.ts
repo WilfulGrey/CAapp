@@ -1064,6 +1064,15 @@ export async function detect(
         // geplante Follow-up-Jobs mailen IMMER, auch die erste Bewerbung).
         liveStatusByJob.set(r.mamamia_job_offer_id, r.status);
       }
+      // Standard-Job fehlt in der (erfolgreich geladenen) Jobliste des Kunden ⇒ in Mamamia gelöscht.
+      // Mamamia antwortet auf JEDE Abfrage eines gelöschten Jobs mit „Internal server error“ — der Scan
+      // schlüge bei jedem Besuch fehl und der Lead stünde dauerhaft auf „fehler“ (prod 01.12.: Kunde 9821,
+      // Job 33206, Monate lang). Fehlt die Liste (Fehler oben) oder ist sie leer, bleibt es beim Scan wie
+      // bisher — eine leere Liste könnte auch eine Lücke auf Mamamias Seite sein.
+      if (rawOffers.length > 0 && !rawOffers.some((o) => o.id === lead.mamamia_job_offer_id)) {
+        scanJobIds.delete(lead.mamamia_job_offer_id);
+        console.warn(`[detect] lead=${lead.id} job=${lead.mamamia_job_offer_id} nicht mehr in Mamamia (Kunde ${lead.mamamia_customer_id}) — übersprungen`);
+      }
     } catch (e) {
       console.warn(`[detect][leadJobs] lead=${lead.id} job_offers fetch failed: ${e instanceof Error ? e.message : String(e)}`);
       // degrade to scanning the default job only (already in scanJobIds)
