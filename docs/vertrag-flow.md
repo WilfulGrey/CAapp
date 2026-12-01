@@ -141,6 +141,19 @@ stempla PDF-a niczego nie dowodzi, bo ma wiele innych przyczyn):
 alarm z crona leci raz, a po 30 dniach (`ACCEPTANCE_SYNC_MAX_AGE_DAYS`) wiersz w ogóle znika
 cronowi z oczu — raport trzyma go widocznym, dopóki trwa przyczyna.
 
+## Mail C: rezerwacja i dosyłka (Registry #178, od 2026-12)
+
+- Przed wysyłką Mail C bridge rezerwuje go na wierszu akceptu: `mail_c_claim` ustawia `mail_c_status='sending'` tylko,
+  gdy status jest pusty albo `failed`. Brak rezerwacji = ktoś już wysyła albo wysłał → drugiego maila nie ma.
+- Po wysyłce `mail_c_finish`: `sent` albo `failed`; bez wysyłki `skipped_vermittler` / `no_email`. `sent` nie da się
+  nadpisać przez `failed`.
+- **Dosyłka** (`application_accepted_nachgeholt`, tylko z Service-Key): gdy bridge padł po upsercie akceptu (30.11, `pr-12009`).
+  Bridge bierze Vertrag, Unterschrift i osoby z wiersza akceptu (nigdy z requestu), nie robi upsertu ani `sync-acceptance`,
+  zapisuje `application_accepted_internal` z `source:'nachgeholt'` synchronicznie (jeśli go nie ma), dołącza kanoniczny PDF
+  (bucket albo jeden render z `signed_at` wiersza) i wysyła Mail C + mail do zespołu z oznaczeniem „Nachgeholt”.
+  Wywołuje ją `detect-caregiver-events` (krok 3 planu, za sekretem `MAIL_C_NACHHOLEN`).
+- `application_accepted_internal` z `application_id`, ale bez `contract` i `signatur` → 400: nic nie nadpisze podpisanego wiersza.
+
 ## Guardy idempotencji (nigdy podwójny akcept)
 
 - **Adopcja:** przed StoreConfirmation moduł czyta `Customer.job_offers[].final_confirmation`

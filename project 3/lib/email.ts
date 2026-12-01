@@ -956,11 +956,18 @@ export function getTeamNotificationTemplate(
     : mamamiaAccepted === false
     ? `<div style="background:#FDF1F1;border-left:4px solid #B02A2A;padding:12px 15px;margin:10px 0;"><strong>⚠️ Automatische Annahme in mamamia FEHLGESCHLAGEN</strong> — bitte die Bewerbung im SA-Portal manuell annehmen, sonst bleibt die Buchung nur intern erfasst.</div>`
     : '';
-  const autoAcceptText = mamamiaAccepted === true
+  const autoAcceptTextBasis = mamamiaAccepted === true
     ? '✓ Bewerbung wurde automatisch in mamamia angenommen — keine manuelle Annahme nötig.\n\n'
     : mamamiaAccepted === false
     ? '⚠️ Automatische Annahme in mamamia FEHLGESCHLAGEN — bitte die Bewerbung im SA-Portal manuell annehmen!\n\n'
     : '';
+  // Mail C nachgeholt (docs/mm-events-plan.md §7): die Bridge war beim Akzept ausgefallen,
+  // der Kunde bekommt die Buchungsbestätigung erst jetzt.
+  const nachgeholt = status === 'application_accepted_internal'
+    && (additionalData as Record<string, unknown> | undefined)?.nachgeholt === true;
+  const autoAcceptText = (nachgeholt
+    ? '↻ Nachgeholt: Beim Akzept im Portal ist der Server ausgefallen. Die Buchungsbestätigung mit Vertrag geht erst jetzt an den Kunden.\n\n'
+    : '') + autoAcceptTextBasis;
 
   return {
     subject: `${emoji} ${text}`,
@@ -995,6 +1002,7 @@ export function getTeamNotificationTemplate(
             </div>
           ` : ''}
 
+          ${nachgeholt ? `<div style="background:#FFF8E1;border-left:4px solid #B7791F;padding:12px 15px;margin:10px 0;"><strong>↻ Nachgeholt</strong> — beim Akzept im Portal ist der Server ausgefallen. Die Buchungsbestätigung mit Vertrag geht erst jetzt an den Kunden.</div>` : ''}
           ${autoAcceptHtml}
 
           ${contractTablesHtml}

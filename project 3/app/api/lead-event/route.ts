@@ -16,7 +16,7 @@ import { appendJobParam, PORTAL_BASIS } from '@/lib/portal-url';
 import { sendezeitIso } from '@/lib/quiet-hours';
 import { eingaengeDerBewerbung, erinnerungenSchonOffen, erinnerungsplan, reservierungsEnde } from '@/lib/erinnerungsplan';
 import { testphaseUmleitung } from '@/lib/portal-schutz';
-import { createHash } from 'crypto';
+import { createHash, timingSafeEqual } from 'crypto';
 import { kundenEmpfaenger } from '@/lib/empfaenger';
 import { holeBewertungsStand } from '@/lib/bewertungen-stand';
 import { MESSPUNKTE } from '@/lib/messpunkte';
@@ -63,6 +63,9 @@ const ALLOWED_EVENTS = [
   // email with the contract form data and handles contract paperwork
   // manually. Acceptance row persisted in lead_application_acceptances.
   'application_accepted_internal',
+  // Mail C nachholen, wenn die Bridge nach dem Akzept ausgefallen ist (docs/mm-events-plan.md §7).
+  // Nur mit Service-Key; läuft danach als application_accepted_internal weiter.
+  'application_accepted_nachgeholt',
   'application_rejected',        // Kunde hat eine Bewerbung abgelehnt
   // Angebots-Anpassung (2026-07-15): der Berater hat preisrelevante Kundendaten
   // korrigiert und die Lead-Kalkulation wurde neu geschrieben (direkter
@@ -595,6 +598,16 @@ async function resolveLeadJobUuid(
   }
 }
 
+// Server-zu-Server-Aufrufe (detect-caregiver-events) tragen den Service-Key als Bearer.
+// Der Rest der Bridge ist per Lead-Token offen (Portal) — das Nachholen von Mail C nicht.
+function istServiceRole(request: NextRequest): boolean {
+  if (!supabaseServiceKey) return false;
+  const geliefert = (request.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
+  const a = Buffer.from(geliefert);
+  const b = Buffer.from(supabaseServiceKey);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 // Plant Reaktions-Reminder nach dem ursprünglichen caregiver_interest_shown
 // bzw. application_received-Event. Pflegekraft-Metadata wird mitgespeichert,
 // damit die Edge Function beim Versand die richtige Mail bauen kann.
@@ -932,7 +945,12 @@ async function handleGet(request: NextRequest) {
 
 async function handlePost(request: NextRequest) {
   try {
-    const { token, event, metadata, notify } = await request.json();
+    const body = await request.json();
+    const { token, notify } = body;
+    // `let`: die Nachhol-Ablage (application_accepted_nachgeholt) läuft danach als
+    // application_accepted_internal mit den Daten aus der Akzept-Zeile weiter.
+    let event = body.event;
+    let metadata = body.metadata;
 
     if (!token || typeof token !== 'string') {
       return NextResponse.json({ error: 'token required' }, { status: 400, headers: corsHeaders });
@@ -965,6 +983,65 @@ async function handlePost(request: NextRequest) {
 
     if (!lead) {
       return NextResponse.json({ error: 'lead not found' }, { status: 404, headers: corsHeaders });
+    }
+
+    // Mail C nachholen (docs/mm-events-plan.md §7): die Bridge ist nach dem Akzept-Upsert
+    // ausgefallen (Fall pr-12009, 30.11.2026) — Mamamia hat die Buchung, der Kunde nie Mail C.
+    // Nur detect-caregiver-events (Service-Key) darf das auslösen. Eigener Event-Name: ein alter
+    // Kostenrechner antwortet darauf 400 statt die unterschriebene Akzept-Zeile zu überschreiben.
+    // Daten kommen aus der Zeile (Vertrag, Unterschrift), nie aus dem Request; danach läuft der
+    // normale Weg von application_accepted_internal ohne Upsert/Sync.
+    let nachgeholt = false;
+    if (event === 'application_accepted_nachgeholt') {
+      if (!istServiceRole(request)) {
+        return NextResponse.json({ error: 'nicht berechtigt' }, { status: 401, headers: corsHeaders });
+      }
+      const appId = Number((metadata as Record<string, unknown> | undefined)?.application_id);
+      if (!Number.isFinite(appId)) {
+        return NextResponse.json({ error: 'application_id required' }, { status: 400, headers: corsHeaders });
+      }
+      const { data: zeile } = await supabase
+        .from('lead_application_acceptances')
+        .select('application_id, caregiver_id, contract_patient, contract_contact, contract_snapshot, signatur')
+        .eq('lead_id', lead.id)
+        .eq('application_id', appId)
+        .maybeSingle();
+      if (!zeile || typeof zeile.signatur !== 'string' || !zeile.signatur.trim() || !zeile.contract_snapshot) {
+        return NextResponse.json({ error: 'acceptance not found' }, { status: 404, headers: corsHeaders });
+      }
+      metadata = {
+        ...((metadata as Record<string, unknown> | undefined) ?? {}),
+        application_id: appId,
+        caregiver_id: zeile.caregiver_id ?? (metadata as Record<string, unknown> | undefined)?.caregiver_id ?? null,
+        contract_patient: zeile.contract_patient,
+        contract_contact: zeile.contract_contact,
+        contract: zeile.contract_snapshot,
+        signatur: zeile.signatur,
+        nachgeholt: true,
+      };
+      // Das Ereignis ist die Dedupe-Kotwica (Portal-Wiederholung, Annahme-Detektor): fehlt es,
+      // wird es JETZT synchron geschrieben, bevor eine Mail rausgeht.
+      const { data: vorhanden } = await supabase
+        .from('lead_events')
+        .select('id')
+        .eq('lead_id', lead.id)
+        .eq('event_type', 'application_accepted_internal')
+        .eq('metadata->>application_id', String(appId))
+        .limit(1);
+      if (!Array.isArray(vorhanden) || vorhanden.length === 0) {
+        const { error: insErr } = await supabase.from('lead_events').insert({
+          lead_id: lead.id,
+          event_type: 'application_accepted_internal',
+          mamamia_job_offer_id: mamamiaJobOfferId,
+          metadata: { source: 'nachgeholt', ...metadata },
+        });
+        if (insErr) {
+          console.error(`nachgeholt: lead_events insert failed (lead=${lead.id}, app=${appId}):`, insErr.message);
+          return NextResponse.json({ error: 'event insert failed' }, { status: 500, headers: corsHeaders });
+        }
+      }
+      event = 'application_accepted_internal';
+      nachgeholt = true;
     }
 
     // Phone sync: when the portal saves the patient form, it ships the
@@ -1051,11 +1128,18 @@ async function handlePost(request: NextRequest) {
     // — befüllt im Accept-Block (frischer Akzept) oder unten (Resend-Pfad).
     let contractAttachment: ContractAttachment | null = null;
 
-    if (!teamOnlyResend && event === 'application_accepted_internal' && metadata && typeof metadata === 'object') {
+    if (!teamOnlyResend && !nachgeholt && event === 'application_accepted_internal' && metadata && typeof metadata === 'object') {
       const m = metadata as Record<string, unknown>;
       const rawAppId = m.application_id;
       const appId = typeof rawAppId === 'number' ? rawAppId : Number(rawAppId);
       if (Number.isFinite(appId)) {
+        // Ohne Vertrag und Unterschrift nie upserten: sonst überschreibt ein falscher Aufruf
+        // (z. B. ein Nachhol-Versuch gegen alten Code) die unterschriebene Zeile mit Leerwerten.
+        if (!(m.contract && typeof m.contract === 'object' && typeof m.signatur === 'string' && m.signatur.trim())) {
+          return NextResponse.json({ error: 'contract and signatur required' }, { status: 400, headers: corsHeaders });
+        }
+        // Job des Akzepts an der Zeile (Zuordnung der Bestätigung, docs/mm-events-plan.md §7).
+        const leadJobUuid = await resolveLeadJobUuid(supabase, lead.id, mamamiaJobOfferId);
         const rawCaregiverId = m.caregiver_id;
         const caregiverId = typeof rawCaregiverId === 'number'
           ? rawCaregiverId
@@ -1088,6 +1172,7 @@ async function handlePost(request: NextRequest) {
             signed_ip: clientIp,
             contract_snapshot: m.contract ?? null,
             contract_version: CONTRACT_VERSION,
+            ...(leadJobUuid ? { job_id: leadJobUuid } : {}),
           }, { onConflict: 'lead_id,application_id' });
         if (accErr) {
           console.error('lead_application_acceptances upsert failed:', accErr.message);
@@ -1299,7 +1384,8 @@ async function handlePost(request: NextRequest) {
     //   bekommen; re-Klick derselben Annahme bleibt dedupliziert.
     const isDeduped = !NON_DEDUPED_EVENTS.has(event);
     let isFirstOccurrence = true;
-    if (isDeduped) {
+    // Nachholen: das Ereignis wurde oben schon geprüft bzw. geschrieben, die Mail soll raus.
+    if (isDeduped && !nachgeholt) {
       const acceptAppId = event === 'application_accepted_internal'
         && metadata && typeof metadata === 'object'
         && (metadata as Record<string, unknown>).application_id != null
@@ -1321,15 +1407,32 @@ async function handlePost(request: NextRequest) {
       isFirstOccurrence = !existing || existing.length === 0;
     }
 
-    if (!isDeduped || isFirstOccurrence) {
-      await supabase.from('lead_events').insert({
+    if (!nachgeholt && (!isDeduped || isFirstOccurrence)) {
+      const zeile = {
         lead_id: lead.id,
         event_type: event,
         mamamia_job_offer_id: mamamiaJobOfferId,
         metadata: metadata && typeof metadata === 'object'
           ? { source: 'caapp', ...metadata }
           : { source: 'caapp' },
-      });
+      };
+      let { error: insErr } = await supabase.from('lead_events').insert(zeile);
+      // Für Bewerbung und Akzept ist diese Zeile die einzige Dedupe-Kotwica (detect liest sie beim
+      // nächsten Lauf): fehlt sie, gingen Mail B / Mail C erneut raus. Einmal wiederholen; scheitert
+      // es wieder, Mails trotzdem senden (der Kunde soll sie bekommen) und das Team alarmieren.
+      if (insErr && (event === 'application_accepted_internal' || event === 'application_received')) {
+        ({ error: insErr } = await supabase.from('lead_events').insert(zeile));
+        if (insErr) {
+          console.error(`lead_events insert failed twice (lead=${lead.id}, event=${event}):`, insErr.message);
+          sendEmail(TEAM_NOTIFY_RECIPIENT, {
+            subject: `⚠️ Ereignis nicht gespeichert: ${event} (${(lead as any).vorname ?? ''} ${(lead as any).nachname ?? ''})`.trim(),
+            html: `<p>Das Ereignis <b>${event}</b> für Lead <code>${lead.id}</code> konnte nicht in lead_events gespeichert werden (${String(insErr.message)}). Die Kundenmail ging trotzdem raus; beim nächsten Lauf von detect-caregiver-events kann sie doppelt kommen. Bitte prüfen.</p>`,
+            text: `Das Ereignis ${event} für Lead ${lead.id} konnte nicht gespeichert werden (${String(insErr.message)}). Die Kundenmail ging trotzdem raus; beim nächsten Lauf kann sie doppelt kommen. Bitte prüfen.`,
+          }).catch((e) => console.error('insert alarm mail threw:', e instanceof Error ? e.message : String(e)));
+        }
+      } else if (insErr) {
+        console.error(`lead_events insert failed (lead=${lead.id}, event=${event}):`, insErr.message);
+      }
     }
 
     // 🚨 Acceptance-Sync-Alarm (Cron-Pfad): Team-Mail ist die EINZIGE Wirkung
@@ -1444,6 +1547,7 @@ async function handlePost(request: NextRequest) {
                   mamamiaAccepted: typeof (metadata as Record<string, unknown>).mamamia_accepted === 'boolean'
                     ? (metadata as Record<string, unknown>).mamamia_accepted
                     : undefined,
+                  nachgeholt: nachgeholt || undefined,
                 }
               : (event === 'patient_form_location_unresolved' && metadata && typeof metadata === 'object'
                   ? {
@@ -1482,6 +1586,23 @@ async function handlePost(request: NextRequest) {
        fuenf Reaktions-Reminder. Team-Mails laufen weiter — wir wollen jede
        Bewerbung sehen. */
     const istVermittlerLead = Boolean((lead as any)?.vermittler);
+    // Mail C eines Akzepts aus dem Portal (Zeile in lead_application_acceptances): Ergebnis an der
+    // Zeile (mail_c_status), damit detect einen nie verschickten Mail C nachholt (§7). Der
+    // Annahme-Detektor schickt keine application_id — dort gibt es keine Zeile und keinen Status.
+    const mailCAppIdRaw = event === 'application_accepted_internal' && !teamOnlyResend && !silent &&
+      metadata && typeof metadata === 'object'
+      ? Number((metadata as Record<string, unknown>).application_id)
+      : NaN;
+    const mailCAppId = Number.isFinite(mailCAppIdRaw) ? mailCAppIdRaw : null;
+    const mailCErgebnis = (status: 'sent' | 'failed' | 'skipped_vermittler' | 'no_email') =>
+      mailCAppId == null
+        ? Promise.resolve()
+        : supabase
+          .rpc('mail_c_finish', { p_lead_id: lead.id, p_application_id: mailCAppId, p_status: status })
+          .then(({ error }: { error: { message: string } | null }) => {
+            if (error) console.error(`mail_c_finish(${status}) failed (lead=${lead.id}, app=${mailCAppId}):`, error.message);
+          });
+    if (istVermittlerLead && CUSTOMER_MAIL_EVENTS.has(event)) await mailCErgebnis('skipped_vermittler');
     // Automatische Absage nach 72 h ohne Antwort (detect-caregiver-events): Kunde
     // erfährt, dass die Reservierung abgelaufen ist und die Suche weiterläuft.
     if (
@@ -1527,6 +1648,7 @@ async function handlePost(request: NextRequest) {
         console.log(`lead-event ${event}: lead unsubscribed — Customer-Mail skipped (lead ${lead.id})`);
       } else if (!lead.email) {
         console.warn(`lead-event ${event}: lead has no email — mail skipped (lead ${lead.id})`);
+        await mailCErgebnis('no_email');
       } else if (event === 'patient_data_saved') {
         // Mail D — kein Caregiver involviert, einfacher Action-CTA in
         // Richtung "Pflegekräfte ansehen + einladen".
@@ -1612,8 +1734,22 @@ async function handlePost(request: NextRequest) {
         // presigned S3-URLs laufen nach 30 Min ab, daher nicht zuverlässig
         // direkt im HTML referenzierbar.
         const caregiver = extractCaregiverDisplay(metadata);
+        // Reservierung VOR dem Versand: ein zweiter Aufruf (Portal-Wiederholung, Nachholen) schickt
+        // dann keinen zweiten Mail C.
+        const mailCFrei = mailCAppId == null || !caregiver
+          ? true
+          : await supabase
+            .rpc('mail_c_claim', { p_lead_id: lead.id, p_application_id: mailCAppId })
+            .then(({ data, error }: { data: boolean | null; error: { message: string } | null }) => {
+              if (error) console.error(`mail_c_claim failed (lead=${lead.id}, app=${mailCAppId}):`, error.message);
+              // Fehler der Reservierung: lieber senden (so wie vor dieser Änderung) als still schlucken.
+              return error ? true : data === true;
+            });
         if (!caregiver) {
           console.warn(`lead-event ${event}: caregiver display data missing in metadata — mail skipped (lead ${lead.id})`);
+          await mailCErgebnis('failed');
+        } else if (!mailCFrei) {
+          console.log(`lead-event ${event}: Mail C schon reserviert/verschickt — kein zweiter (lead ${lead.id}, app ${mailCAppId})`);
         } else {
           // Multi-Job (Bug #25): Mail über eine Bewerbung auf Job X öffnet das
           // Portal AUF Job X (&job=<lead_jobs.id>) — nicht auf dem Default-Job.
@@ -1639,7 +1775,8 @@ async function handlePost(request: NextRequest) {
                 umlC ? undefined : { cc: kundenEmpfaenger(lead as any).cc },
               );
             })
-            .then((result) => {
+            .then(async (result) => {
+              await mailCErgebnis(result?.success ? 'sent' : 'failed');
               // Reaktions-Reminder schedulen — 1h nach Mail A/B, falls
               // der Kunde bis dahin keine Reaktion (positiv ODER negativ)
               // gezeigt hat. Nur für die zwei zeitkritischen Events, nicht
@@ -1665,9 +1802,10 @@ async function handlePost(request: NextRequest) {
                 );
               }
             })
-            .catch((e) =>
-              console.error('customer mail send threw:', e instanceof Error ? e.message : String(e)),
-            );
+            .catch((e) => {
+              console.error('customer mail send threw:', e instanceof Error ? e.message : String(e));
+              return mailCErgebnis('failed');
+            });
         }
       }
     }
