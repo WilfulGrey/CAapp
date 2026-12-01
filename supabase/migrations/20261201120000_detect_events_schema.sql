@@ -372,6 +372,41 @@ begin
 end;
 $$;
 
+-- ─── Mail C: rezerwacja wysyłki i wynik ─────────────────────────────────────
+
+-- Rezerwacja przed wysyłką Mail C: tylko gdy jeszcze nie wysłany (NULL) albo
+-- poprzednia próba padła ('failed'). false = ktoś już wysyła / wysłał → bez maila.
+create or replace function public.mail_c_claim(p_lead_id uuid, p_application_id bigint)
+returns boolean
+language sql
+volatile
+set search_path = ''
+as $$
+  with u as (
+    update public.lead_application_acceptances
+    set mail_c_status = 'sending', mail_c_at = now(), mail_c_versuche = mail_c_versuche + 1
+    where lead_id = p_lead_id and application_id = p_application_id
+      and (mail_c_status is null or mail_c_status = 'failed')
+    returning 1
+  )
+  select exists (select 1 from u);
+$$;
+
+-- Wynik: 'sent' | 'failed' po wysyłce; 'skipped_vermittler' | 'no_email' bez wysyłki
+-- (ustawiane tylko, gdy jeszcze nic nie zapisano albo z 'sending').
+create or replace function public.mail_c_finish(p_lead_id uuid, p_application_id bigint, p_status text)
+returns void
+language sql
+volatile
+set search_path = ''
+as $$
+  update public.lead_application_acceptances
+  set mail_c_status = p_status, mail_c_at = now()
+  where lead_id = p_lead_id and application_id = p_application_id
+    and (mail_c_status is null or mail_c_status = 'sending'
+         or (mail_c_status = 'failed' and p_status <> 'failed'));
+$$;
+
 -- ─── Uprawnienia: tylko service_role ────────────────────────────────────────
 
 do $$
@@ -388,7 +423,9 @@ begin
     'public.detect_run_end(text, uuid, boolean)',
     'public.detect_alarm_claim(text, integer)',
     'public.detect_alarm_release(text)',
-    'public.detect_queue_ingest(jsonb, text, bigint, integer)'
+    'public.detect_queue_ingest(jsonb, text, bigint, integer)',
+    'public.mail_c_claim(uuid, bigint)',
+    'public.mail_c_finish(uuid, bigint, text)'
   ] loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
     execute format('grant execute on function %s to service_role', f);
