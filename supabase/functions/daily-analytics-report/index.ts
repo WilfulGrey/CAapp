@@ -25,7 +25,7 @@ import {
   fetchBesucherKohorten,
   fetchAdsSpend,
   fetchPeriodStats,
-  fetchTotalLeads, fetchMailHealth, fetchBuchungHealth, fetchUploadHealth } from "./queries.ts";
+  fetchTotalLeads, fetchMailHealth, fetchBuchungHealth, fetchUploadHealth, fetchFacebook } from "./queries.ts";
 import { buildReportEmail } from "./template.ts";
 
 // Vergleichs-Periode für den Daily Report. 7 Tage liefert einen stabilen
@@ -132,7 +132,7 @@ Deno.serve(async (req: Request) => {
     const yesterday = berlinDayRange(daysAgo);
 
     const CHART_DAYS_BACK = 14;
-    const [yesterdayStats, periodStats, prevPeriodStats, totalLeads, booked, mailHealth, agentNotes, adsSpend, leadKohorten, besucherKohorten, buchungHealth, uploadHealth] = await Promise.all([
+    const [yesterdayStats, periodStats, prevPeriodStats, totalLeads, booked, mailHealth, agentNotes, adsSpend, leadKohorten, besucherKohorten, buchungHealth, uploadHealth, facebook] = await Promise.all([
       fetchDailyStats(supabase, yesterday.start, yesterday.end),
       fetchPeriodStats(supabase, PERIOD_DAYS_BACK),
       // Die 7 Tage VOR der Vergleichsperiode — Basis für den Trend-Pfeil.
@@ -171,6 +171,11 @@ Deno.serve(async (req: Request) => {
         letzterUpload: null,
         error: e instanceof Error ? e.message : String(e),
       })),
+      /* Facebook & Instagram (Registry #175). Fehler sichtbar im Abschnitt, Mail geht trotzdem raus. */
+      fetchFacebook(supabase, daysAgo, PERIOD_DAYS_BACK).catch((e) => {
+        const leer = { leads: 0, mitProfil: 0, kontakte: 0, kontakteMitPreis: 0 };
+        return { gestern: leer, periode: leer, error: e instanceof Error ? e.message : String(e) };
+      }),
     ]);
 
     const smtp = await getSmtpConfig(supabase);
@@ -193,6 +198,7 @@ Deno.serve(async (req: Request) => {
       prevPeriod: prevPeriodStats,
       agentNotes,
       adsSpend,
+      facebook,
     });
 
     /* Werbeausgaben des Vortags mitschreiben (Martin, 06.09.2026): der Bericht

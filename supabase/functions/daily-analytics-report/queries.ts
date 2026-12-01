@@ -1062,3 +1062,105 @@ export async function fetchLeadCohorts(
   }
   return tage;
 }
+
+/* ── Facebook & Instagram (Registry #175, Martin 29.11.2026) ───────────────
+   „In der Morgen-Mail auch Facebook mit aufnehmen, damit wir sehen, was da
+   passiert." Zwei Wege, getrennt gezählt:
+   1. Leads über Facebook/Instagram = Preis im Kostenrechner angefordert, mit
+      utm_source facebook/instagram (Klick-Anzeige, Formular-Mail, Danke-Seite,
+      Seite/Beiträge). Sie stecken schon in „Leads" — hier nur sichtbar gemacht.
+   2. Formular-Kontakte = Sofortformular in der Anzeige (Tabelle fb_leads).
+      Martin: „Das ist kein echter Lead, wenn er keinen Preis angefordert hat."
+      Sie zählen NIE in „Leads"; „davon Preis angefordert" = verknüpft
+      (fb_leads.lead_id, Registry #172) oder ein echter Lead mit derselben
+      E-Mail-Adresse. */
+export interface FacebookZahlen { leads: number; mitProfil: number; kontakte: number; kontakteMitPreis: number }
+export interface FacebookStand { gestern: FacebookZahlen; periode: FacebookZahlen; error?: string }
+
+export const FACEBOOK_QUELLEN = ["facebook", "instagram", "fb", "ig"];
+export function istFacebookQuelle(utmSource: string | null | undefined): boolean {
+  return FACEBOOK_QUELLEN.includes(String(utmSource ?? "").trim().toLowerCase());
+}
+
+const leereFacebookZahlen = (): FacebookZahlen => ({ leads: 0, mitProfil: 0, kontakte: 0, kontakteMitPreis: 0 });
+
+/** Reine Zählung (getestet): Leads/Kontakte zwischen `von` und `bis`, „gestern" ab `gesternVon`. */
+export function zaehleFacebook(eingabe: {
+  leads: Array<{ id: string; created_at: string; utm_source?: string | null; email?: string | null; vorname?: string | null; nachname?: string | null; ist_test?: boolean | null }>;
+  profilLeadIds: Set<string>;
+  kontakte: Array<{ created_time: string; name?: string | null; email?: string | null; status?: string | null; lead_id?: string | null }>;
+  leadMails: Set<string>;
+  von: string; gesternVon: string; bis: string;
+}): { gestern: FacebookZahlen; periode: FacebookZahlen } {
+  const gestern = leereFacebookZahlen();
+  const periode = leereFacebookZahlen();
+  const fenster = (zeit: string) => {
+    const t = new Date(zeit).getTime();
+    if (!(t >= new Date(eingabe.von).getTime() && t < new Date(eingabe.bis).getTime())) return [];
+    return t >= new Date(eingabe.gesternVon).getTime() ? [gestern, periode] : [periode];
+  };
+  for (const l of eingabe.leads) {
+    if (l.ist_test || !isRealLead(l) || !istFacebookQuelle(l.utm_source)) continue;
+    for (const z of fenster(l.created_at)) {
+      z.leads++;
+      if (eingabe.profilLeadIds.has(l.id)) z.mitProfil++;
+    }
+  }
+  for (const k of eingabe.kontakte) {
+    if ((k.status ?? "") === "Test" || !isRealLead({ vorname: k.name, email: k.email })) continue;
+    const mitPreis = !!k.lead_id || eingabe.leadMails.has(String(k.email ?? "").trim().toLowerCase());
+    for (const z of fenster(k.created_time)) {
+      z.kontakte++;
+      if (mitPreis) z.kontakteMitPreis++;
+    }
+  }
+  return { gestern, periode };
+}
+
+export async function fetchFacebook(
+  supabase: SupabaseClient,
+  daysAgo: number,
+  periodDays: number,
+): Promise<FacebookStand> {
+  const tag = berlinDayRange(daysAgo);
+  const von = berlinDayRange(daysAgo + periodDays - 1).start;
+
+  const { data: leads, error: lErr } = await supabase
+    .from("leads")
+    .select("id, email, vorname, nachname, ist_test, created_at, utm_source")
+    .gte("created_at", von)
+    .lt("created_at", tag.end)
+    .or(FACEBOOK_QUELLEN.map((q) => `utm_source.ilike.${q}`).join(","));
+  if (lErr) throw new Error(`leads (Facebook): ${lErr.message}`);
+
+  const ids = (leads ?? []).map((l: any) => l.id);
+  const profilLeadIds = new Set<string>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data: ev, error: eErr } = await supabase
+      .from("lead_events").select("lead_id").eq("event_type", "patient_data_saved").in("lead_id", ids.slice(i, i + 200));
+    if (eErr) throw new Error(`lead_events (Facebook): ${eErr.message}`);
+    for (const e of ev ?? []) profilLeadIds.add((e as any).lead_id);
+  }
+
+  const { data: kontakte, error: kErr } = await supabase
+    .from("fb_leads")
+    .select("created_time, name, email, status, lead_id")
+    .gte("created_time", von)
+    .lt("created_time", tag.end);
+  if (kErr) throw new Error(`fb_leads: ${kErr.message}`);
+
+  // Preis angefordert ohne Verknüpfung: echter Lead mit derselben Adresse (z. B. über die Danke-Seite).
+  const mails = [...new Set((kontakte ?? []).map((k: any) => String(k.email ?? "").trim()).filter(Boolean))];
+  const leadMails = new Set<string>();
+  if (mails.length) {
+    const varianten = [...new Set(mails.flatMap((m) => [m, m.toLowerCase()]))];
+    const { data: treffer, error: tErr } = await supabase
+      .from("leads").select("email, vorname, nachname, ist_test").in("email", varianten);
+    if (tErr) throw new Error(`leads (Formular-Adressen): ${tErr.message}`);
+    for (const t of treffer ?? []) {
+      if (!(t as any).ist_test && isRealLead(t as any)) leadMails.add(String((t as any).email).trim().toLowerCase());
+    }
+  }
+
+  return zaehleFacebook({ leads: (leads ?? []) as any, profilLeadIds, kontakte: (kontakte ?? []) as any, leadMails, von, gesternVon: tag.start, bis: tag.end });
+}
