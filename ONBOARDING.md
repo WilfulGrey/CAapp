@@ -317,6 +317,20 @@ feature/xyz → PR → CI green → (front+edge: prod EDGE FN najpierw) → self
 **Merge = frontend live na prodzie od razu** (NIE jest gated). Prod edge fns/migracje
 dokładasz manualnie (dla zmian front+edge — **przed** merge). Skill `/deploy-prod` usunięty.
 
+### Zdarzenia Mamamii (Registry #178)
+
+Kostenrechner czyta strumień Mamamii `ev:domain` (`/api/mm-events`, cron co minutę) i wrzuca zdarzenia do kolejki,
+którą przetwarza `detect-caregiver-events` (tryb `events`). Konfiguracja per środowisko:
+
+| Gdzie | Zmienna | Staging | Prod |
+|---|---|---|---|
+| Render (kostenrechner) | `MM_EVENTS_REDIS_URL` | strumień bety | strumień produ |
+| Render (kostenrechner) | `MM_EVENTS_AGENCY_ID` | `18` | `3` |
+| Supabase secret | `MM_EVENTS` | `aus` / `schatten` / `live` | j.w. |
+
+Valkey Mamamii wpuszcza połączenia tylko z Render Frankfurt — dlatego oba sloty kostenrechnera stoją we Frankfurcie.
+Hasło nigdy w repo ani w czacie: wpis do env przez API Rendera z pliku lokalnego.
+
 ### Render team access
 
 Michał dodaje Cię do Render team (Settings → Members → Invite). Po

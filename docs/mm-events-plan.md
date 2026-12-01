@@ -6,6 +6,14 @@ Zdarzenie `job_offer.published` buduje MM (T-3507, lokalnie `mm-monolith` gałą
 aktor `service_agency`, w `data`: `job_offer` (+`visibility`), `customer`, `service_agency`, `visible_caregiver_agencies`;
 emitowane kolejką 5 s po otwarciu, nie w transakcji.
 
+## Stan 2026-12-01 (PR #859)
+
+Zmiana kolejności względem §11 (decyzja Michała: „podpiąć się pod strumień poprawnie”): PR 3, odbiór strumienia (PR 6)
+i crony (PR 4) idą jednym PR-em, przetestowane na becie przed prodem. Odstępstwa od planu: mini-klient RESP zamiast
+paczki `redis`; luka po `max-deleted-entry-id` zamiast `first-entry`; §5 pkt 5–6 (pomijanie Bewerbungen z wierszy
+nie-due, wiersze `rotacja`) i interwał 120 min odłożone; crony z `timeout_milliseconds := 150000`. Wyniki testów na becie:
+CLAUDE.md Registry #178.
+
 ## 1. Cel i zasada
 
 Dziś `detect-caregiver-events` co 15 min odpytuje GraphQL o wszystkich aktywnych klientów po kolei (281 leadów, ~0,7 s na
