@@ -108,9 +108,10 @@ export function buildReportEmail(opts: {
   const leadKohorten = opts.leadKohorten ?? [];
   const besucherKohorten = opts.besucherKohorten ?? [];
 
-  // Ads-Kosten je Stufe (auf Martins Wunsch 16.08.: Spend, €/Lead,
-  // €/Patientenprofil — bewusst OHNE Kunden-Stufe). Blended: Spend ÷ ALLE
-  // Leads (auch organische) — Kanal-genau wird es erst mit gclid-Historie.
+  // Kosten je Stück (Registry #179, Martin 01.12.2026): Google-Kosten nur durch Anfragen und Profile AUS Google
+  // (Klick-Kennung). Vorher teilte der Bericht die Google-Kosten durch ALLE Anfragen und Profile, auch die von
+  // Facebook und ohne Werbung, und war damit zu günstig. Facebook-Kosten und die Leiter aller Kanäle stehen im
+  // Morgenbericht „SEO & SEA“ (seo-reports/morgenbericht.py) — beide Mails zählen nach denselben Regeln.
   const euro = (n: number) => `${n.toFixed(2).replace(".", ",")} €`;
   const perPiece = (spend: number, count: number) => (count > 0 ? euro(spend / count) : "—");
 
@@ -129,10 +130,10 @@ export function buildReportEmail(opts: {
      die eigenen. `?? 0` fuer Berichte aus der Zeit vor dem Feld. */
   const eigeneY = yesterday.leadsEigene ?? leadsY;
   const eingekauftY = yesterday.leadsEingekauft ?? 0;
-  const profileEigeneY = yesterday.profileEigene ?? yesterday.patientDataSaved;
   const profileEingekauftY = yesterday.profileEingekauft ?? 0;
   const einkaufY = yesterday.kostenEingekauft ?? 0;
-  const gesamtKostenY = (adsSpend?.yesterday ?? 0) + einkaufY;
+  const googleLeadsY = yesterday.googleLeads ?? 0;
+  const googleProfileY = yesterday.googleProfile ?? 0;
   const leadsAvg = period.wizardCompleted.avg;
   const verdict = leadsY >= Math.max(leadsAvg * 1.25, leadsAvg + 1)
     ? { emoji: "✅", wort: "Guter Tag" }
@@ -152,7 +153,7 @@ export function buildReportEmail(opts: {
   const fazitPunkte: string[] = [
     `${leadsY >= leadsAvg ? "✅" : "⚠️"} ${leadsY} neue Leads (7-T-Ø ${leadsAvg.toFixed(1)})`
       + `${(yesterday.leadsEingekauft ?? 0) > 0 ? ` — davon ${yesterday.leadsEigene ?? 0} eigene, ${yesterday.leadsEingekauft} eingekauft` : ""}`,
-    `${yesterday.patientDataSaved > 0 ? "✅" : "⚠️"} ${yesterday.patientDataSaved} Patientenprofil(e) ausgefüllt${leadsY > 0 ? ` — ${profilQuoteY.toFixed(0)} % der neuen Leads (Ø ${period.convProfilLead.toFixed(0)} %)` : ""}`,
+    `${yesterday.patientDataSaved > 0 ? "✅" : "⚠️"} ${yesterday.patientDataSaved} Patientenprofil(e) aus den Leads von gestern${leadsY > 0 ? ` — ${profilQuoteY.toFixed(0)} % (Ø ${period.convProfilLead.toFixed(0)} %)` : ""}`,
     `${yesterday.visitors >= period.visitors.avg ? "✅" : "⚠️"} ${yesterday.visitors} Besucher (Ø ${period.visitors.avg.toFixed(0)})`,
   ];
   const fazitHtml = `
@@ -401,13 +402,6 @@ export function buildReportEmail(opts: {
       : ist <= soll * 0.9 ? ` <span style="color:${FARBE.schlecht};">▼</span>`
         : ` <span style="color:${FARBE.leise};">▬</span>`;
 
-  const kostenProProfilY = adsSpend && yesterday.patientDataSaved > 0
-    ? adsSpend.yesterday / yesterday.patientDataSaved : null;
-  const kostenProProfilP = adsSpend && period.sums.patientDataSaved > 0
-    ? adsSpend.period / period.sums.patientDataSaved : null;
-  /* 20 € je Patientenprofil ist Martins Zielgröße, 35 € die Schmerzgrenze. */
-  const kostenFarbe = kostenProProfilY === null ? FARBE.leise
-    : kostenProProfilY <= 20 ? FARBE.gut : kostenProProfilY <= 35 ? FARBE.warn : FARBE.schlecht;
 
   const kachelnHtml = `
     <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:0 0 16px;">
@@ -417,22 +411,14 @@ export function buildReportEmail(opts: {
             ? `${eigeneY} eigene · ${eingekauftY} eingekauft`
             : `Ø ${zahl(leadsAvg, 1)} in 7 Tagen${pfeilVgl(leadsY, leadsAvg)}`,
           leadsY >= leadsAvg ? FARBE.gut : FARBE.schlecht)}
-        ${/* Gesamtkosten ueber beide Bereiche. „Je Profil" steht bewusst NICHT mehr
-              hier, sondern je Gruppe: die alte Kachel teilte die WERBEkosten durch
-              ALLE Profile (auch die aus eingekauften Leads) und war damit zu guenstig
-              (Martin, 05.09.2026: „warum habe ich dort 25,47 und 38,20 euro je
-              profil"). */
-          kachel(euro(gesamtKostenY), "Kosten gestern",
-            leadsY > 0 ? `${perPiece(gesamtKostenY, leadsY)} je Lead über alles` : "keine Leads",
+        ${/* Registry #179: Google-Kosten nur gegen Anfragen aus Google (vorher „je Lead über alles“, zu günstig). */
+          kachel(adsSpend ? euro(adsSpend.yesterday) : "—", "Google-Anzeigen gestern",
+            `${googleLeadsY} Anfrage${googleLeadsY === 1 ? "" : "n"} · ${googleProfileY} Profil${googleProfileY === 1 ? "" : "e"}`
+              + (adsSpend && googleLeadsY > 0 ? ` · ${perPiece(adsSpend.yesterday, googleLeadsY)} je Anfrage` : ""),
             FARBE.tinte)}
-        ${/* Statt des Tagesschnitts die KOSTEN je Profil (Martin, 06.09.2026: „es
-              fehlt hier noch die kosten je Profil … mach das im 3. kasten einfach
-              statt der 1,7"). Ueber alles gerechnet — die Aufteilung nach Bereich
-              steht in den Gruppen darunter. */
+        ${/* Registry #179: Profile der Leads von gestern (wie „Leads je Tag“), Anteil statt Kosten über alles. */
           kachel(String(yesterday.patientDataSaved), "Profile gestern",
-            yesterday.patientDataSaved > 0
-              ? `${perPiece(gesamtKostenY, yesterday.patientDataSaved)} je Profil über alles`
-              : "kein Profil",
+            leadsY > 0 ? `${profilQuoteY.toFixed(0)} % der Leads von gestern` : "keine Leads",
             yesterday.patientDataSaved >= period.patientDataSaved.avg ? FARBE.gut : FARBE.schlecht)}
       </tr>
     </table>`;
@@ -615,9 +601,7 @@ ${fb.error ? `  Zahlen nicht lesbar: ${fb.error}` : FB_ZEILEN.map(([name, k, ein
   const werbungY = adsSpend?.yesterday ?? 0;
   const werbungP = adsSpend?.period ?? 0;
   const einkaufP = period.sums.kostenEingekauft ?? 0;
-  const eigeneP = period.sums.leadsEigene ?? 0;
   const eingekauftP = period.sums.leadsEingekauft ?? 0;
-  const profEigeneP = period.sums.profileEigene ?? 0;
   const profEingekauftP = period.sums.profileEingekauft ?? 0;
 
   const ueberschrift = (titel: string, unterzeile: string) => `
@@ -643,10 +627,10 @@ ${fb.error ? `  Zahlen nicht lesbar: ${fb.error}` : FB_ZEILEN.map(([name, k, ein
     + (fehlendePreise.length === 0 ? "" : ` <span style="color:${FARBE.schlecht};">Ohne hinterlegten Preis, daher mit 0 € gerechnet: ${fehlendePreise.join(", ")}.</span>`);
 
   const gruppeEigene = werbungY + werbungP <= 0 ? "" : gruppe(
-    "Eigene Leads (Werbung)",
-    "Was die Anzeigen gekostet haben — und was daraus geworden ist. Die Diagramme darunter zeigen denselben Weg im Verlauf.",
-    werbungY, werbungP, "Ads gestern",
-    eigeneY, eigeneP, profileEigeneY, profEigeneP,
+    "Google-Anzeigen",
+    "Kosten je Anfrage und je Profil aus Google. Facebook-Kosten und die Leiter aller Kanäle stehen im Morgenbericht „SEO &amp; SEA“.",
+    werbungY, werbungP, "Google gestern",
+    googleLeadsY, period.sums.googleLeads ?? 0, googleProfileY, period.sums.googleProfile ?? 0,
   );
   const gruppeEingekauft = einkaufY + einkaufP <= 0 ? "" : gruppe(
     "Eingekaufte Leads (Portale)",
@@ -710,9 +694,10 @@ GESTERN
   Besucher                 ${yesterday.visitors}
   Leads                    ${leadsY}  (Ø ${zahl(leadsAvg, 1)})
   Patientenprofile         ${yesterday.patientDataSaved}  (Ø ${zahl(period.patientDataSaved.avg, 1)})
-${adsSpend ? `  Ads-Kosten               ${euro(adsSpend.yesterday)}
-  je eigenem Lead          ${perPiece(adsSpend.yesterday, eigeneY)}
-  je Patientenprofil       ${perPiece(adsSpend.yesterday, yesterday.patientDataSaved)}` : ""}
+${adsSpend ? `  Google-Anzeigen          ${euro(adsSpend.yesterday)}
+  Anfragen aus Google      ${googleLeadsY}  (${perPiece(adsSpend.yesterday, googleLeadsY)} je Anfrage)
+  Profile aus Google       ${googleProfileY}  (${perPiece(adsSpend.yesterday, googleProfileY)} je Profil)
+  (Facebook-Kosten und Leiter: Morgenbericht „SEO & SEA“)` : ""}
 
 BESUCHER JE TAG (über Anzeigen / gesamt)
 ${besucherKohorten.map((k) => `  ${k.label}  ${String(k.ausAds).padStart(3)} / ${String(k.besucher).padStart(3)}`).join("\n")}

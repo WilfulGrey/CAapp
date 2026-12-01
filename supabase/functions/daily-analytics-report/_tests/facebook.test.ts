@@ -4,7 +4,7 @@
  * anfordert") — sie stehen getrennt und nie in „Leads".
  */
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
-import { istFacebookQuelle, zaehleFacebook } from "../queries.ts";
+import { istFacebookQuelle, kanalVon, zaehleFacebook } from "../queries.ts";
 import { buildReportEmail } from "../template.ts";
 import type { DailyStats, PeriodStats } from "../queries.ts";
 
@@ -32,27 +32,40 @@ Deno.test("zaehleFacebook: Leads je Fenster, Profile, Kontakte, Preis angeforder
       { created_time: "2026-11-28T09:04:46Z", name: "Udo Weber", email: "udo@t-online.de" },              // gestern, ohne Preis
       { created_time: "2026-11-27T20:16:30Z", name: "Rita Schmitz", email: "Rita@gmail.com" },           // Periode, Preis per Mail-Treffer
       { created_time: "2026-11-28T15:00:00Z", name: "Hans", email: "h@web.de", lead_id: "x" },            // gestern, verknüpft
+      { created_time: "2026-11-28T10:00:00Z", name: "Olga", email: "olga@web.de" },                      // gestern, Anfrage lag VOR dem Kontakt
       { created_time: "2026-11-28T06:40:00Z", name: "<test lead: dummy>", email: "test@meta.com", status: "Test" },
     ],
-    leadMails: new Set(["rita@gmail.com"]),
+    leadMails: new Map([["rita@gmail.com", ["2026-11-28T07:30:00Z"]], ["olga@web.de", ["2026-11-20T10:00:00Z"]]]),
     von: VON, gesternVon: GESTERN, bis: BIS,
   });
-  assertEquals(r.gestern, { leads: 1, mitProfil: 1, kontakte: 2, kontakteMitPreis: 1 });
-  assertEquals(r.periode, { leads: 2, mitProfil: 1, kontakte: 3, kontakteMitPreis: 2 });
+  // Registry #179: Olgas Anfrage lag vor dem Formular-Kontakt ⇒ zählt nicht als „Preis angefordert“
+  assertEquals(r.gestern, { leads: 1, mitProfil: 1, kontakte: 3, kontakteMitPreis: 1 });
+  assertEquals(r.periode, { leads: 2, mitProfil: 1, kontakte: 4, kontakteMitPreis: 2 });
+});
+
+/* Registry #179: dieselbe Kanalregel wie die Leiter im Morgenbericht (kanal_von). */
+Deno.test("kanalVon: Facebook vor Google, sonst ohne Werbung", () => {
+  assertEquals(kanalVon({ utm_source: "facebook", gclid: "x" }), "facebook");
+  assertEquals(kanalVon({ utm_source: "Instagram" }), "facebook");
+  assertEquals(kanalVon({ gclid: "x" }), "google");
+  assertEquals(kanalVon({ wbraid: "x" }), "google");
+  assertEquals(kanalVon({ gbraid: "x", utm_source: "google" }), "google");
+  assertEquals(kanalVon({ utm_source: "newsletter" }), "ohne");
+  assertEquals(kanalVon({}), "ohne");
 });
 
 const tag = (): DailyStats => ({
   visitors: 50, wizardStarted: 10, wizardCompleted: 5, wizardCompletedIncludingTests: 5,
   leadsEigene: 5, leadsEingekauft: 0, profileEigene: 1, profileEingekauft: 0,
   kostenEingekauft: 0, portaleOhnePreis: [],
-  patientDataSaved: 1, caregiverInvited: 0, interestShown: 0, applicationReceived: 0,
+  patientDataSaved: 1, googleLeads: 0, googleProfile: 0, caregiverInvited: 0, interestShown: 0, applicationReceived: 0,
   bookings: 0, deviceMobile: 40, deviceDesktop: 8, deviceTablet: 2,
   sourceDirect: 10, sourceReferral: 40, funnelStepViewed: {}, wizardOpenedBySource: {},
   leadsBySource: { rechner: 5 }, besucherJeSeite: {},
 });
 const stat = (avg: number) => ({ avg, top: avg, topDate: "28.11." });
 const periode = (): PeriodStats => ({
-  sums: { wizardCompleted: 33, leadsEigene: 30, leadsEingekauft: 3, patientDataSaved: 12, profileEigene: 11, profileEingekauft: 1, kostenEingekauft: 111 },
+  sums: { wizardCompleted: 33, leadsEigene: 30, leadsEingekauft: 3, patientDataSaved: 12, profileEigene: 11, profileEingekauft: 1, kostenEingekauft: 111, googleLeads: 20, googleProfile: 7 },
   tage: 7,
   visitors: stat(60), wizardStarted: stat(10), wizardCompleted: stat(5),
   patientDataSaved: stat(1.7), caregiverInvited: stat(0), interestShown: stat(0),
