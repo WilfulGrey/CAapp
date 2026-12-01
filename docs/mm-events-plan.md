@@ -196,8 +196,8 @@ Sekret Supabase, czytany przy każdym wywołaniu; brak = `aus`. `aus`: tryb `eve
    `MM_EVENTS=aus`, `MAIL_C_NACHHOLEN` nieustawiony. Edge fn na prod (git fetch + diff, jak w CLAUDE.md). Smoke ręczny:
    `{"mode":"events"}` i `{"mode":"retry"}` → 200, `detect_runs.last_ok_at` świeże.
 4. **PR 4 — crony, tego samego dnia:** jedna migracja: dodaj `events` (co minutę) i `retry` (co 5 min), usuń cron batcha
-   `*/15` i cron `anreise`. Migracja ma strażnika: `RAISE EXCEPTION`, jeśli brak `detect_runs('batch').last_ok_at` z ostatnich
-   30 min (dowód, że na prodzie jest nowy kod — inaczej stary kod potraktowałby nowe body jak batch co minutę). Aplikować
+   `*/15` i cron `anreise`. Migracja ma strażnika: `RAISE EXCEPTION`, jeśli brak `detect_runs('batch').last_started_at` z ostatnich
+   30 min (nie `last_ok_at`: stary batch ginie na 150 s przed `runEnd`) (dowód, że na prodzie jest nowy kod — inaczej stary kod potraktowałby nowe body jak batch co minutę). Aplikować
    w minutach :03–:06 (po zakończonym batchu). Przygotowana migracja rollback (jedna: zdejmuje `events`+`retry`, przywraca
    batch+`anreise`, ten sam strażnik). **To kończy incydent:** każdy lead co 15 min, bez 504, retry i alarmy działają.
    Test przed: „lead aktywny z jobem `gebucht` dostaje anreise przy `MM_EVENTS=aus`”. Potem `MAIL_C_NACHHOLEN=an`.

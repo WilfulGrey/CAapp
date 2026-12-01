@@ -28,6 +28,16 @@ import {
   syncAcceptance,
 } from "../_shared/acceptanceSync.ts";
 import { requireEnv } from "../_shared/env.ts";
+// @ts-ignore npm specifier (jak w daily-analytics-report)
+import nodemailer from "npm:nodemailer@6.9.10";
+import {
+  type LeadStan,
+  type ListonoszFns,
+  type ListonoszSupabase,
+  type RetryOpts,
+  runEvents,
+  runRetry,
+} from "./listonosz.ts";
 import {
   type ApplicationNode,
   type CaregiverNode,
@@ -245,6 +255,12 @@ export interface DetectResult {
   // Multi-Job-Kunden) + wie viele davon mit Fehler abbrachen (isoliert).
   jobs_scanned: number;
   job_scan_errors: number;
+  // Listonosz (docs/mm-events-plan.md §5 pkt 7): Bewerbungen/Interesse, die der
+  // Cap (3 Mails/Job/Lauf) auf den nächsten Besuch verschoben hat.
+  cap_deferred: number;
+  // true = alles gelesen und gemeldet; false = ein Teil ist schiefgegangen
+  // (Job-Liste, Job-Scan, Bridge, Annahme-Detektor) → der Lead kommt bald wieder.
+  kompletny: boolean;
 }
 
 export interface BatchResult {
@@ -305,6 +321,22 @@ export async function handleRequest(req: Request, deps: HandlerDeps): Promise<Re
     });
   }
 
+  // Listonosz (docs/mm-events-plan.md §4): Rotation + Kolejka (events, co minutę)
+  // und Akzept-Retry (retry, co 5 min) — jeweils eigener pg_cron-Eintrag.
+  if (body.mode === "events" || body.mode === "retry") {
+    const fns: ListonoszFns = { detect, discoverLead, meldeAnreisenFuer, retryAcceptanceSyncs };
+    const result = body.mode === "events" ? await runEvents(deps, fns) : await runRetry(deps, fns);
+    return new Response(JSON.stringify(result), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+  // Unbekannter Modus: nie als Batch behandeln (früher lief jedes unbekannte Body als Batch —
+  // ein Tippfehler im Cron startete einen zweiten, parallelen Batch; Gotcha #16).
+  if (body.mode != null) {
+    return jsonError(400, `unknown mode`);
+  }
+
   if (body.lead_id != null) {
     if (typeof body.lead_id !== "string") {
       return jsonError(400, "lead_id must be a string");
@@ -325,12 +357,27 @@ async function handleSingle(leadId: string, deps: HandlerDeps): Promise<Response
     return jsonError(400, "lead has no token");
   }
 
-  const result = await detect(lead as LeadRow & { token: string; mamamia_job_offer_id: number }, deps);
+  // Blokada leada (docs/mm-events-plan.md §2): nie równolegle z rotacją/retry.
+  const lock = listonoszSupa(deps);
+  const lockToken = lock ? await lock.detectLock(lead.id) : null;
+  if (lock && !lockToken) return jsonError(409, "lead is being processed");
+  try {
+    const result = await detect(lead as LeadRow & { token: string; mamamia_job_offer_id: number }, deps);
+    return new Response(JSON.stringify(result), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  } finally {
+    if (lock && lockToken) await lock.detectRelease(lead.id, lockToken, "odroczone").catch(() => {});
+  }
+}
 
-  return new Response(JSON.stringify(result), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
-  });
+/** Metody Listonosza na adapterze (opcjonalne — stare fake'i testów ich nie mają). */
+function listonoszSupa(deps: HandlerDeps): ListonoszSupabase | null {
+  const s = deps.supabase as unknown as Partial<ListonoszSupabase>;
+  return typeof s.detectLock === "function" && typeof s.detectRelease === "function"
+    ? (s as ListonoszSupabase)
+    : null;
 }
 
 async function handleBatch(deps: HandlerDeps): Promise<Response> {
@@ -357,10 +404,21 @@ async function handleBatch(deps: HandlerDeps): Promise<Response> {
     discovery_errors: 0,
   };
 
+  // Ślad dla strażnika migracji crona (PR 4): „na prodzie chodzi już nowy kod”.
+  const lock = listonoszSupa(deps);
+  await lock?.runStart("batch", 1).catch(() => null);
+
   for (const lead of leads) {
     // fetchActiveLeads filter already enforces token + mamamia_job_offer_id non-null,
     // so the type cast is safe.
     if (!lead.token || !lead.mamamia_job_offer_id) continue;
+    // Blokada leada: batch chodzi równolegle z rotacją tylko w oknie wdrożenia — bez
+    // blokady oba przebiegi uznałyby tę samą Bewerbung za nową (dubel Mail B).
+    const lockToken = lock ? await lock.detectLock(lead.id).catch(() => null) : null;
+    if (lock && !lockToken) continue;
+    // Wynik wizyty trafia do detect_lead_state (ok_at), inaczej po PR 4 pierwszy przebieg `events`
+    // zgłosiłby fałszywy alarm „zaległe” dla leadów, które batch właśnie odwiedził.
+    let wynik: "ok" | "fehler" = "fehler";
     try {
       const r = await detect(lead as LeadRow & { token: string; mamamia_job_offer_id: number }, deps);
       batch.leads_processed += 1;
@@ -373,9 +431,12 @@ async function handleBatch(deps: HandlerDeps): Promise<Response> {
       batch.total_lead_jobs_synced += r.lead_jobs_synced;
       batch.total_jobs_scanned += r.jobs_scanned;
       batch.total_job_scan_errors += r.job_scan_errors;
+      if (r.kompletny) wynik = "ok";
     } catch (e) {
       console.error(`detect lead ${lead.id} threw:`, (e as Error).message);
       batch.per_lead_errors += 1;
+    } finally {
+      if (lock && lockToken) await lock.detectRelease(lead.id, lockToken, wynik).catch(() => {});
     }
   }
 
@@ -448,27 +509,9 @@ export async function discoverFolgeEinsaetze(
   for (const lead of candidates) {
     try {
       if (!lead.mamamia_customer_id) continue;
-      const jr = await mamamiaRequest<{ Customer: { job_offers?: RawJobOffer[] | null } | null }>({
-        endpoint: deps.secrets.mamamiaEndpoint,
-        token: agencyToken,
-        query: GET_CUSTOMER_JOB_OFFERS,
-        variables: { id: lead.mamamia_customer_id },
-        fetchFn: fetcher,
-      });
+      const r = await discoverLead(lead, deps, agencyToken);
       out.probed += 1;
-      const built = buildLeadJobRows(jr.Customer?.job_offers ?? [], todayISO());
-      // Mirror IMMER aktualisieren (Admin-Card zeigt frische Job-Stände,
-      // auch wenn kein geplanter dabei ist).
-      await supa.upsertLeadJobs(lead.id, built.rows);
-      const planned = built.rows.find((r) => r.status === "geplant");
-      if (planned) {
-        await supa.markLeadFolgeEinsatz(lead.id, planned.mamamia_job_offer_id);
-        out.folgeEinsatz += 1;
-        console.log(
-          `[discovery] lead=${lead.id} (status=${lead.status ?? "?"}) → folge_einsatz (neuer geplanter Job ${planned.mamamia_job_offer_id})`,
-        );
-      }
-      await supa.stampLeadJobsChecked(lead.id);
+      if (r.folgeEinsatz) out.folgeEinsatz += 1;
     } catch (e) {
       out.errors += 1;
       console.error(`[discovery] lead=${lead.id} probe failed:`, (e as Error).message);
@@ -482,6 +525,47 @@ export async function discoverFolgeEinsaetze(
     }
   }
   return out;
+}
+
+// Discovery für EINEN Lead (aus discoverFolgeEinsaetze herausgezogen, damit die
+// Rotation des Listonosz dasselbe pro Besuch tun kann — docs/mm-events-plan.md §5).
+// Spiegel lead_jobs IMMER aktualisieren; geplanter Job ⇒ folge_einsatz; Stempel.
+export async function discoverLead(
+  lead: LeadRow & { status?: string | null },
+  deps: HandlerDeps,
+  agencyTokenIn?: string,
+): Promise<{ folgeEinsatz: boolean }> {
+  const supa = deps.supabase;
+  if (!lead.mamamia_customer_id || !supa.upsertLeadJobs || !supa.markLeadFolgeEinsatz || !supa.stampLeadJobsChecked) {
+    return { folgeEinsatz: false };
+  }
+  const fetcher = deps.fetchFn ?? globalThis.fetch;
+  const agencyToken = agencyTokenIn ?? await getOrRefreshAgencyToken({
+    authEndpoint: deps.secrets.mamamiaAuthEndpoint,
+    email: deps.secrets.mamamiaAgencyEmail,
+    password: deps.secrets.mamamiaAgencyPassword,
+    fetchFn: fetcher,
+  });
+  const jr = await mamamiaRequest<{ Customer: { job_offers?: RawJobOffer[] | null } | null }>({
+    endpoint: deps.secrets.mamamiaEndpoint,
+    token: agencyToken,
+    query: GET_CUSTOMER_JOB_OFFERS,
+    variables: { id: lead.mamamia_customer_id },
+    fetchFn: fetcher,
+  });
+  const built = buildLeadJobRows(jr.Customer?.job_offers ?? [], todayISO());
+  // Mirror IMMER aktualisieren (Admin-Card zeigt frische Job-Stände,
+  // auch wenn kein geplanter dabei ist).
+  await supa.upsertLeadJobs(lead.id, built.rows);
+  const planned = built.rows.find((r) => r.status === "geplant");
+  if (planned) {
+    await supa.markLeadFolgeEinsatz(lead.id, planned.mamamia_job_offer_id);
+    console.log(
+      `[discovery] lead=${lead.id} (status=${lead.status ?? "?"}) → folge_einsatz (neuer geplanter Job ${planned.mamamia_job_offer_id})`,
+    );
+  }
+  await supa.stampLeadJobsChecked(lead.id);
+  return { folgeEinsatz: !!planned };
 }
 
 // ─── Anreise-Mail (Registry #119) ──────────────────────────────────────────
@@ -514,17 +598,36 @@ export interface AnreiseResult {
 }
 
 export async function meldeAnreisen(deps: HandlerDeps, jetzt: Date = new Date()): Promise<AnreiseResult> {
-  const modus = anreiseModus(Deno.env.get("ANREISE_MAILS"));
-  const out: AnreiseResult = { mode: "anreise", modus, kandidaten: 0, gemeldet: 0, bekannt: 0, uebersprungen: 0, fehler: 0 };
   const supa = deps.supabase;
-  if (!supa.fetchAnreiseKandidaten || !supa.fetchAnreiseStand) return out;
+  if (!supa.fetchAnreiseKandidaten || !supa.fetchAnreiseStand) {
+    return { mode: "anreise", modus: anreiseModus(Deno.env.get("ANREISE_MAILS")), kandidaten: 0, gemeldet: 0, bekannt: 0, uebersprungen: 0, fehler: 0 };
+  }
+  let kandidaten: AnreiseKandidat[] = [];
+  try {
+    kandidaten = await supa.fetchAnreiseKandidaten(berlinDatumMinus(jetzt, ANREISE_FENSTER_TAGE), ANREISE_KANDIDATEN_LIMIT);
+  } catch (err) {
+    console.error(`[anreise] scan failed: ${err instanceof Error ? err.message : String(err)}`);
+    return { mode: "anreise", modus: anreiseModus(Deno.env.get("ANREISE_MAILS")), kandidaten: 0, gemeldet: 0, bekannt: 0, uebersprungen: 0, fehler: 1 };
+  }
+  const { frisch: _frisch, ...out } = await meldeAnreisenFuer(deps, kandidaten, jetzt);
+  return out;
+}
+
+// Anreise für eine gegebene Kandidatenliste — vom Cron „anreise“ (alle gebuchten Jobs)
+// und vom Listonosz pro Lead (docs/mm-events-plan.md §5 pkt 3). `frisch` = Einträge,
+// die noch keine 10 Minuten unverändert sind (später wiederkommen).
+export async function meldeAnreisenFuer(
+  deps: HandlerDeps,
+  kandidaten: AnreiseKandidat[],
+  jetzt: Date = new Date(),
+): Promise<AnreiseResult & { frisch: number }> {
+  const modus = anreiseModus(Deno.env.get("ANREISE_MAILS"));
+  const out: AnreiseResult & { frisch: number } = { mode: "anreise", modus, kandidaten: 0, gemeldet: 0, bekannt: 0, uebersprungen: 0, fehler: 0, frisch: 0 };
+  const supa = deps.supabase;
+  if (!supa.fetchAnreiseStand) return out;
   const fetcher = deps.fetchFn ?? globalThis.fetch;
 
   try {
-    const kandidaten = await supa.fetchAnreiseKandidaten(
-      berlinDatumMinus(jetzt, ANREISE_FENSTER_TAGE),
-      ANREISE_KANDIDATEN_LIMIT,
-    );
     out.kandidaten = kandidaten.length;
     if (kandidaten.length > 0) {
       // Letzter gemeldeter Schlüssel je (Job, Confirmation) in DIESEM Modus.
@@ -568,6 +671,7 @@ export async function meldeAnreisen(deps: HandlerDeps, jetzt: Date = new Date())
           }
           if ("grund" in e) {
             out.uebersprungen += 1;
+            if (e.grund === "frisch") out.frisch += 1;
             // Häufige, erwartbare Gründe nicht loggen — nur die, bei denen
             // jemand in mamamia nachsehen sollte.
             if (modus !== "aus" && ["format", "datum_konflikt", "unvollstaendig", "keine_pflegekraft"].includes(e.grund)) {
@@ -740,6 +844,9 @@ async function postAcceptanceAlarm(
 
 export async function retryAcceptanceSyncs(
   deps: HandlerDeps,
+  // Tryb `retry` Listonosza (docs/mm-events-plan.md §4): kolejność, wiek, termin, blokada.
+  // Bez opts = dawne zachowanie batcha (wszystkie wiersze, bez blokady).
+  opts?: RetryOpts,
 ): Promise<{ scanned: number; completed: number; errors: number; alerts: number }> {
   const out = { scanned: 0, completed: 0, errors: 0, alerts: 0 };
   const supa = deps.supabase;
@@ -759,7 +866,33 @@ export async function retryAcceptanceSyncs(
     return out;
   }
 
+  if (opts) {
+    const jetzt = Date.now();
+    const alter = (r: PendingAcceptanceSync) => jetzt - Date.parse(r.accepted_at);
+    pending = pending
+      .filter((r) => {
+        const a = alter(r);
+        if (!Number.isFinite(a) || a < opts.minAgeMs) return false; // łańcuch sync-acceptance jeszcze działa
+        // Wiersze starsze niż godzina i po alarmie: tylko co kwadrans (UpdateCustomer
+        // nadpisuje ręczne poprawki w panelu — nie co 5 minut przez 30 dni).
+        if ((a > opts.hotMaxAgeMs || r.mamamia_sync_alerted_at) && !opts.alleZeilen) return false;
+        return true;
+      })
+      // Najpierw bez potwierdzenia w MM, w nich najnowsze — świeży akcept nie czeka za starymi.
+      .sort((a, b) =>
+        Number(!!a.mamamia_confirmed_at) - Number(!!b.mamamia_confirmed_at) ||
+        Date.parse(b.accepted_at) - Date.parse(a.accepted_at)
+      );
+  }
+
   for (const row of pending) {
+    if (opts && Date.now() > opts.deadline) break;
+    let lockToken: string | null = null;
+    if (opts?.lock) {
+      lockToken = await opts.lock(row.lead_id).catch(() => null);
+      if (!lockToken) continue; // lead właśnie przetwarzany — następny przebieg
+    }
+    try {
     out.scanned += 1;
     // Frischer Zustand NACH dem Retry dieses Laufs — Alarm nur auf das,
     // was danach noch offen ist (Row-Spalten sind der Stand vor dem Retry).
@@ -864,6 +997,9 @@ export async function retryAcceptanceSyncs(
         }
       }
     }
+    } finally {
+      if (lockToken && opts?.unlock) await opts.unlock(row.lead_id, lockToken).catch(() => {});
+    }
   }
 
   return out;
@@ -898,6 +1034,7 @@ export async function detect(
   // Live-Status je Job aus Mamamia (geplant/gebucht/…). Fetch-Fehler ⇒ Map
   // bleibt leer ⇒ notify degradiert exakt aufs heutige Verhalten.
   const liveStatusByJob = new Map<number, string>();
+  let jobOffersDegraded = false;
   if (lead.mamamia_customer_id) {
     try {
       const jr = await mamamiaRequest<{ Customer: { job_offers?: RawJobOffer[] | null } | null }>({
@@ -925,6 +1062,7 @@ export async function detect(
     } catch (e) {
       console.warn(`[detect][leadJobs] lead=${lead.id} job_offers fetch failed: ${e instanceof Error ? e.message : String(e)}`);
       // degrade to scanning the default job only (already in scanJobIds)
+      jobOffersDegraded = true;
     }
   }
 
@@ -980,6 +1118,8 @@ export async function detect(
     jobs_scanned: 0,
     job_scan_errors: 0,
     reminders_cancelled: 0,
+    cap_deferred: 0,
+    annahme_errors: 0,
   };
   const photoByCaregiver = new Map<number, string>();
   // Aktive Engagements (lead-weit, ueber alle gescannten Jobs) fuer den
@@ -1117,6 +1257,7 @@ export async function detect(
       }
     } catch (e) {
       console.error(`[detect][accepted] lead=${lead.id} jo=${jo.id} failed: ${e instanceof Error ? e.message : String(e)}`);
+      counts.annahme_errors += 1;
     }
   }
 
@@ -1138,7 +1279,10 @@ export async function detect(
     }
   }
 
-  return { lead_id: lead.id, ...counts, lead_jobs_synced };
+  const { annahme_errors, ...rest } = counts;
+  const kompletny = !jobOffersDegraded && counts.job_scan_errors === 0 &&
+    counts.bridge_errors === 0 && annahme_errors === 0;
+  return { lead_id: lead.id, ...rest, lead_jobs_synced, kompletny };
 }
 
 // ─── Annahme-Detektor: Konstanten + Zeitstempel-Parser ─────────────────────
@@ -1181,6 +1325,7 @@ async function detectForJob(
       bridge_errors: number;
       auto_rejected: number;
       reminders_cancelled?: number;
+      cap_deferred: number;
     };
     photoByCaregiver: Map<number, string>;
     activeCg: { apps: Set<number>; interests: Set<number> };
@@ -1258,9 +1403,9 @@ async function detectForJob(
       console.warn(
         `[detect][cap] lead=${lead.id} job=${jobOfferId}: Notify-Budget (${NOTIFY_CAP_PER_JOB_RUN}) erschöpft — Bewerbung cg=${app.caregiver_id} wartet auf den nächsten Run`,
       );
+      counts.cap_deferred += 1;
       continue; // kein Event ⇒ nächster Run holt sie mit frischem Budget nach
     }
-    if (notifyThis) notifyBudget -= 1;
     const ok = await fireBridgeEvent(
       "application_received",
       lead.token,
@@ -1280,6 +1425,9 @@ async function detectForJob(
         departure_fee: app.departure_fee,
       },
     );
+    // Budget erst nach erfolgreicher Meldung: eine gescheiterte (Bridge-Fehler,
+    // fehlende Pflegekraft-Daten) verbraucht keinen Platz.
+    if (ok && notifyThis) notifyBudget -= 1;
     if (ok) {
       counts.new_applications += 1;
       const pair = jk(jobOfferId, app.caregiver_id as number);
@@ -1306,9 +1454,9 @@ async function detectForJob(
       console.warn(
         `[detect][cap] lead=${lead.id} job=${jobOfferId}: Notify-Budget erschöpft — Interest cg=${interest.caregiver_id} wartet auf den nächsten Run`,
       );
+      counts.cap_deferred += 1;
       continue;
     }
-    if (notify) notifyBudget -= 1;
     const ok = await fireBridgeEvent(
       "caregiver_interest_shown",
       lead.token,
@@ -1320,6 +1468,7 @@ async function detectForJob(
       counts,
       fetcher,
     );
+    if (ok && notify) notifyBudget -= 1;
     if (ok) {
       counts.new_interests += 1;
       seenInterests.add(jk(jobOfferId, interest.caregiver_id));
@@ -1734,7 +1883,7 @@ function jsonError(status: number, message: string): Response {
 
 // ─── Real Supabase adapter ─────────────────────────────────────────────────
 
-function makeRealSupabase(url: string, serviceKey: string): DetectSupabase {
+function makeRealSupabase(url: string, serviceKey: string): DetectSupabase & ListonoszSupabase {
   const client: SupabaseClient = createClient(url, serviceKey);
   return {
     async fetchLead(id: string) {
@@ -2033,6 +2182,128 @@ function makeRealSupabase(url: string, serviceKey: string): DetectSupabase {
           { onConflict: "lead_id,mamamia_job_offer_id" },
         );
       if (error) throw new Error(`supabase upsertLeadJobs: ${error.message}`);
+    },
+
+    // ── Listonosz (docs/mm-events-plan.md §2, §8) ──
+    async fetchLeadStan(leadId) {
+      const { data, error } = await client
+        .from("leads")
+        .select("id, token, email, mamamia_customer_id, mamamia_job_offer_id, vermittler, status, token_expires_at")
+        .eq("id", leadId)
+        .maybeSingle();
+      if (error) throw new Error(`supabase fetchLeadStan: ${error.message}`);
+      return (data ?? null) as LeadStan | null;
+    },
+    async detectClaim() {
+      const { data, error } = await client.rpc("detect_claim");
+      if (error) throw new Error(`detect_claim: ${error.message}`);
+      const row = Array.isArray(data) ? data[0] : null;
+      return row ? { lead_id: row.lead_id as string, lock_token: row.lock_token as string } : null;
+    },
+    async detectLock(leadId) {
+      const { data, error } = await client.rpc("detect_lock", { p_lead_id: leadId });
+      if (error) throw new Error(`detect_lock: ${error.message}`);
+      return (data as string | null) ?? null;
+    },
+    async detectRelease(leadId, token, wynik, nextAt) {
+      const { error } = await client.rpc("detect_release", {
+        p_lead_id: leadId,
+        p_token: token,
+        p_wynik: wynik,
+        p_next_at: nextAt ? nextAt.toISOString() : null,
+      });
+      if (error) throw new Error(`detect_release: ${error.message}`);
+    },
+    async detectSyncState(aktivMin, discovery) {
+      const { data, error } = await client.rpc("detect_sync_state", { p_aktiv_min: aktivMin, p_discovery: discovery });
+      if (error) throw new Error(`detect_sync_state: ${error.message}`);
+      const row = Array.isArray(data) ? data[0] : data;
+      return { dodane: row?.dodane ?? 0, usuniete: row?.usuniete ?? 0, przyciete: row?.przyciete ?? 0 };
+    },
+    async runStart(mode, seconds) {
+      const { data, error } = await client.rpc("detect_run_start", { p_mode: mode, p_seconds: seconds });
+      if (error) throw new Error(`detect_run_start: ${error.message}`);
+      return (data as string | null) ?? null;
+    },
+    async runEnd(mode, token, ok) {
+      const { error } = await client.rpc("detect_run_end", { p_mode: mode, p_token: token, p_ok: ok });
+      if (error) throw new Error(`detect_run_end: ${error.message}`);
+    },
+    async alarmClaim(klucz, minuten) {
+      const { data, error } = await client.rpc("detect_alarm_claim", { p_klucz: klucz, p_minuten: minuten });
+      if (error) throw new Error(`detect_alarm_claim: ${error.message}`);
+      return data === true;
+    },
+    async alarmRelease(klucz) {
+      const { error } = await client.rpc("detect_alarm_release", { p_klucz: klucz });
+      if (error) throw new Error(`detect_alarm_release: ${error.message}`);
+    },
+    async fetchAnreiseKandidatenFuerLead(leadId, abDatum) {
+      const { data, error } = await client
+        .from("lead_jobs")
+        .select("lead_id, mamamia_job_offer_id, leads!inner(token)")
+        .eq("lead_id", leadId)
+        .eq("status", "gebucht")
+        .gte("anreise", abDatum);
+      if (error) throw new Error(`supabase fetchAnreiseKandidatenFuerLead: ${error.message}`);
+      const out: AnreiseKandidat[] = [];
+      for (const r of (data ?? []) as Array<{ lead_id: string; mamamia_job_offer_id: number; leads: { token?: string | null } | null }>) {
+        if (r.leads?.token) out.push({ lead_id: r.lead_id, token: r.leads.token, mamamia_job_offer_id: r.mamamia_job_offer_id });
+      }
+      return out;
+    },
+    async gesundheit() {
+      const [stan, runs] = await Promise.all([
+        client.from("detect_lead_state").select("lead_id, ok_at, interwal_min, fehler_n"),
+        client.from("detect_runs").select("mode, last_ok_at"),
+      ]);
+      if (stan.error) throw new Error(`gesundheit state: ${stan.error.message}`);
+      if (runs.error) throw new Error(`gesundheit runs: ${runs.error.message}`);
+      const jetzt = Date.now();
+      let ueberfaellig = 0, quarantaene = 0;
+      const beispiele: string[] = [];
+      // ponytail: liczone w Deno na ≤ ~1000 wierszach (limit PostgREST); przy większym zbiorze → RPC z count.
+      for (const r of (stan.data ?? []) as Array<{ lead_id: string; ok_at: string; interwal_min: number; fehler_n: number }>) {
+        if (r.fehler_n >= 12) { quarantaene += 1; continue; }
+        if (jetzt - Date.parse(r.ok_at) > 2 * r.interwal_min * 60_000 + 5 * 60_000) {
+          ueberfaellig += 1;
+          if (beispiele.length < 10) beispiele.push(r.lead_id);
+        }
+      }
+      const lastOk: Record<string, string | null> = {};
+      for (const r of (runs.data ?? []) as Array<{ mode: string; last_ok_at: string | null }>) lastOk[r.mode] = r.last_ok_at;
+      return { ueberfaellig, ueberfaelligBeispiele: beispiele, quarantaene, lastOk };
+    },
+    async alarmMail(betreff, text) {
+      // Adressaten wie der Morgen-Report; ohne Variable nur Log (nie die ganze Funktion stoppen).
+      const to = (Deno.env.get("DAILY_REPORT_RECIPIENTS") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+      if (to.length === 0) {
+        console.error(`[listonosz][alarm] keine Empfänger (DAILY_REPORT_RECIPIENTS) — ${betreff}`);
+        return false;
+      }
+      try {
+        const { data, error } = await client.rpc("get_smtp_config");
+        if (error) throw new Error(error.message);
+        const transport = nodemailer.createTransport({
+          host: data?.host,
+          port: parseInt(data?.port || "587"),
+          secure: false,
+          auth: { user: data?.user, pass: data?.pass },
+          connectionTimeout: 10_000,
+          greetingTimeout: 10_000,
+          socketTimeout: 10_000,
+        });
+        await transport.sendMail({
+          from: `"Primundus Listonosz" <${data?.from}>`,
+          to: to.join(", "),
+          subject: betreff,
+          text,
+        });
+        return true;
+      } catch (e) {
+        console.error(`[listonosz][alarm] Mail fehlgeschlagen (${betreff}): ${(e as Error).message}`);
+        return false;
+      }
     },
   };
 }
