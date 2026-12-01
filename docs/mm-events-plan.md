@@ -6,6 +6,14 @@ Zdarzenie `job_offer.published` buduje MM (T-3507, lokalnie `mm-monolith` gałą
 aktor `service_agency`, w `data`: `job_offer` (+`visibility`), `customer`, `service_agency`, `visible_caregiver_agencies`;
 emitowane kolejką 5 s po otwarciu, nie w transakcji.
 
+## Stan 2026-12-01 (PR #859)
+
+Zmiana kolejności względem §11 (decyzja Michała: „podpiąć się pod strumień poprawnie”): PR 3, odbiór strumienia (PR 6)
+i crony (PR 4) idą jednym PR-em, przetestowane na becie przed prodem. Odstępstwa od planu: mini-klient RESP zamiast
+paczki `redis`; luka po `max-deleted-entry-id` zamiast `first-entry`; §5 pkt 5–6 (pomijanie Bewerbungen z wierszy
+nie-due, wiersze `rotacja`) i interwał 120 min odłożone; crony z `timeout_milliseconds := 150000`. Wyniki testów na becie:
+CLAUDE.md Registry #178.
+
 ## 1. Cel i zasada
 
 Dziś `detect-caregiver-events` co 15 min odpytuje GraphQL o wszystkich aktywnych klientów po kolei (281 leadów, ~0,7 s na
@@ -196,8 +204,8 @@ Sekret Supabase, czytany przy każdym wywołaniu; brak = `aus`. `aus`: tryb `eve
    `MM_EVENTS=aus`, `MAIL_C_NACHHOLEN` nieustawiony. Edge fn na prod (git fetch + diff, jak w CLAUDE.md). Smoke ręczny:
    `{"mode":"events"}` i `{"mode":"retry"}` → 200, `detect_runs.last_ok_at` świeże.
 4. **PR 4 — crony, tego samego dnia:** jedna migracja: dodaj `events` (co minutę) i `retry` (co 5 min), usuń cron batcha
-   `*/15` i cron `anreise`. Migracja ma strażnika: `RAISE EXCEPTION`, jeśli brak `detect_runs('batch').last_ok_at` z ostatnich
-   30 min (dowód, że na prodzie jest nowy kod — inaczej stary kod potraktowałby nowe body jak batch co minutę). Aplikować
+   `*/15` i cron `anreise`. Migracja ma strażnika: `RAISE EXCEPTION`, jeśli brak `detect_runs('batch').last_started_at` z ostatnich
+   30 min (nie `last_ok_at`: stary batch ginie na 150 s przed `runEnd`) (dowód, że na prodzie jest nowy kod — inaczej stary kod potraktowałby nowe body jak batch co minutę). Aplikować
    w minutach :03–:06 (po zakończonym batchu). Przygotowana migracja rollback (jedna: zdejmuje `events`+`retry`, przywraca
    batch+`anreise`, ten sam strażnik). **To kończy incydent:** każdy lead co 15 min, bez 504, retry i alarmy działają.
    Test przed: „lead aktywny z jobem `gebucht` dostaje anreise przy `MM_EVENTS=aus`”. Potem `MAIL_C_NACHHOLEN=an`.
