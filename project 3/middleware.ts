@@ -31,11 +31,11 @@ function istAngemeldet(request: NextRequest): boolean {
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Telemetria optymalizatora obrazów (diagnoza OOM — plan 2026-08-09):
-  // sharp NIE jest w deps ⇒ Next optymalizuje squoosh-WASM-em W PROCESIE
-  // (podejrzany #1). Middleware nie ma process.memoryUsage (edge-runtime) —
+  // Telemetria optymalizatora obrazów (OOM: Registry #29 squoosh, #176 sharp
+  // liczący co 60 s). Middleware nie ma process.memoryUsage (edge-runtime) —
   // logujemy CZĘSTOTLIWOŚĆ i szerokości; korelację z RAM daje sampler [mem]
-  // z instrumentation.ts. Do zdjęcia po diagnozie.
+  // z instrumentation-node.ts. Zostaje, dopóki [mem] na prodzie nie stoi
+  // płasko przez tygodnie — z tych linii powstała diagnoza #176.
   if (pathname === '/_next/image') {
     const sp = request.nextUrl.searchParams;
     console.log(`[img] w=${sp.get('w') ?? '?'} q=${sp.get('q') ?? '?'} url=${sp.get('url') ?? '?'}`);

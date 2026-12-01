@@ -46,6 +46,23 @@ const nextConfig = {
   // Cloudflare Pages — Render runs Next as a real Node server, so the
   // built-in optimizer works and serves responsive WebP/AVIF at the right
   // size per breakpoint). Drops the hero from 348 KB on mobile.
+  //
+  // minimumCacheTTL (Registry #176; OOM-Kills auf Prod, seit 20.11.2026 fast
+  // täglich, zweimal mitten in einer Vertragsannahme): Standard ist 60 s.
+  // Bilder aus public/ liefern max-age=0, also galt jedes optimierte Bild nach
+  // 60 s als STALE, und jeder Besuch danach ließ sharp/libvips neu rechnen.
+  // Dabei wuchs der native Speicher des Prozesses (glibc gibt ihn nicht
+  // zurück) bei gleichbleibendem Heap bis zum Kill bei 512 MB. Mit 30 Tagen
+  // rechnet sharp jede Bildadresse einmal je Prozess; der Cache liegt auf der
+  // Platte der Instanz und ist nach jedem Deploy oder Neustart leer. Was dann
+  // noch gerechnet wird, hält MALLOC_ARENA_MAX=2 im start-Skript klein
+  // (package.json, nicht render.yaml: render.yaml hängt an keinem
+  // Render-Blueprint).
+  // ponytail: Browser behalten das Bild bis 30 Tage — ein Bild unter
+  // demselben Namen ersetzen heißt, es umbenennen (wie hero-v3).
+  // Nie mit HEAD prüfen (curl -I): Next 13.5.11 hängt die Bildadresse danach
+  // bis zum Neustart auf. Immer GET mit Accept: image/webp.
+  images: { minimumCacheTTL: 2592000 },
   generateBuildId: async () => {
     return BUILD_ID;
   },
