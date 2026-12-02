@@ -1,7 +1,8 @@
 // Odbiór strumienia ev:domain (Registry #178): RESP, routing, kursor. Kształty wpisów = próbka z bety 2026-12-01.
 import { describe, expect, it } from 'vitest';
+import net from 'node:net';
 import {
-  customerPk, idPorownaj, infoPole, occurredIso, odbierz, respEncode, respParse, RespError, routeEvent,
+  customerPk, idPorownaj, infoPole, occurredIso, odbierz, polacz, respEncode, respParse, RespError, routeEvent,
   wpisyXread, type Redis, type Wpis, type WierszKolejki,
 } from '../../project 3/lib/mm-events';
 
@@ -193,5 +194,35 @@ describe('odbierz', () => {
     const w = await odbierz({ redis: fakeRedis(strumien), agencyId: AGENCJA, ...db, now: () => (t += 15_000) });
     expect(w.przeczytane).toBe(100);
     expect(db.stan.cursor).toBe('1099-0');
+  });
+});
+
+describe('polacz', () => {
+  // Registry #181: serwer przyjmuje TCP i milczy (handshake TLS nigdy nie kończy się) — obietnica musi się
+  // odrzucić, a nie wisieć (prod: 9 h {busy:true}).
+  it('milczący serwer → timeout odrzuca łączenie', async () => {
+    const gniazda: net.Socket[] = [];
+    const srv = net.createServer((g) => { gniazda.push(g); });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    const port = (srv.address() as net.AddressInfo).port;
+    try {
+      await expect(polacz(`rediss://u:p@127.0.0.1:${port}`, 200)).rejects.toThrow('redis: timeout');
+    } finally {
+      gniazda.forEach((g) => g.destroy());
+      await new Promise((r) => srv.close(r));
+    }
+  });
+
+  it('serwer zamyka połączenie → odrzuca łączenie', async () => {
+    const gniazda: net.Socket[] = [];
+    const srv = net.createServer((g) => { gniazda.push(g); g.end(); });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    const port = (srv.address() as net.AddressInfo).port;
+    try {
+      await expect(polacz(`rediss://u:p@127.0.0.1:${port}`, 3000)).rejects.toThrow();
+    } finally {
+      gniazda.forEach((g) => g.destroy());
+      await new Promise((r) => srv.close(r));
+    }
   });
 });
