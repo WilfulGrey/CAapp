@@ -65,15 +65,19 @@ export interface Redis {
 
 // URL `rediss://user:hasło@host:port` (user i hasło zakodowane w URL). TLS bez weryfikacji certyfikatu — tak
 // wystawia Valkey NLB MM dla Rendera (Umbrella docs/gotchas.md).
-export function polacz(url: string): Promise<Redis> {
+export function polacz(url: string, timeoutMs = TIMEOUT_MS): Promise<Redis> {
   const u = new URL(url);
   return new Promise((resolve, reject) => {
     const s = tls.connect({ host: u.hostname, port: Number(u.port), rejectUnauthorized: false, servername: u.hostname });
     let buf = Buffer.alloc(0);
     let czeka: { ok: (v: unknown) => void; err: (e: Error) => void } | null = null;
-    const zamknij = (e: Error) => { s.destroy(); if (czeka) { czeka.err(e); czeka = null; } };
-    s.setTimeout(TIMEOUT_MS, () => zamknij(new Error('redis: timeout')));
-    s.on('error', (e) => { zamknij(e); reject(e); });
+    // Każde zerwanie (timeout, błąd, zamknięcie) kończy oczekującą komendę ORAZ samo łączenie. Wcześniej timeout
+    // w trakcie handshake'u niszczył gniazdo bez reject — obietnica wisiała, a trasa trzymała `laeuft` przez 9 h
+    // (prod 01./02.12.2026, Registry #181). reject po resolve to no-op.
+    const zamknij = (e: Error) => { s.destroy(); reject(e); if (czeka) { czeka.err(e); czeka = null; } };
+    s.setTimeout(timeoutMs, () => zamknij(new Error('redis: timeout')));
+    s.on('error', zamknij);
+    s.on('close', () => zamknij(new Error('redis: połączenie zamknięte')));
     s.on('data', (d) => {
       buf = Buffer.concat([buf, d]);
       if (!czeka || buf.length < 2 || buf[buf.length - 2] !== 0x0d || buf[buf.length - 1] !== 0x0a) return;

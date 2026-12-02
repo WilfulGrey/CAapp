@@ -16,7 +16,11 @@ import { odbierz, polacz, type WierszKolejki } from '@/lib/mm-events';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-let laeuft = false;
+// ponytail: flaga w procesie (jedna instancja Rendera). Bieg starszy niż LAEUFT_MAX_MS uznajemy za zawieszony
+// i startujemy obok — inaczej jedno zawieszenie blokuje odbiór do restartu (Registry #181). Podwójny bieg jest
+// nieszkodliwy: ingest deduplikuje po (source, event_id).
+const LAEUFT_MAX_MS = 120_000;
+let laeuftSeit = 0;
 
 export async function POST(request: NextRequest) {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -34,8 +38,10 @@ export async function POST(request: NextRequest) {
     console.error('[mm-events] MM_EVENTS_AGENCY_ID fehlt oder ungültig');
     return NextResponse.json({ error: 'MM_EVENTS_AGENCY_ID fehlt' }, { status: 503 });
   }
-  if (laeuft) return NextResponse.json({ busy: true });
-  laeuft = true;
+  if (laeuftSeit && Date.now() - laeuftSeit < LAEUFT_MAX_MS) return NextResponse.json({ busy: true });
+  if (laeuftSeit) console.error(`[mm-events] vorheriger Lauf hängt seit ${Math.round((Date.now() - laeuftSeit) / 1000)} s — starte neu`);
+  const meinStart = Date.now();
+  laeuftSeit = meinStart;
 
   const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, { auth: { persistSession: false } });
   let redis: Awaited<ReturnType<typeof polacz>> | null = null;
@@ -79,6 +85,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: msg }, { status: 500 });
   } finally {
     redis?.close();
-    laeuft = false;
+    if (laeuftSeit === meinStart) laeuftSeit = 0;
   }
 }
