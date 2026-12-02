@@ -92,6 +92,12 @@ export interface DailyStats {
   /** Registry #179: eigene Anfragen über Google-Anzeigen (Klick-Kennung) und davon mit Profil. */
   googleLeads: number;
   googleProfile: number;
+  /** Registry #182: Anfragen über Facebook/Instagram (utm_source) und ohne Werbung, je mit Profil.
+   *  google + facebook + ohne = leadsEigene, Profile ebenso = profileEigene (Test sichert das ab). */
+  facebookLeads: number;
+  facebookProfile: number;
+  ohneLeads: number;
+  ohneProfile: number;
   caregiverInvited: number;    // lead_events.caregiver_invited
   interestShown: number;       // lead_events.caregiver_interest_shown
   applicationReceived: number; // lead_events.application_received
@@ -318,14 +324,18 @@ export async function fetchDailyStats(
   let profileEingekauft = 0;
   let googleLeads = 0;
   let googleProfile = 0;
+  let facebookLeads = 0;
+  let facebookProfile = 0;
+  let ohneLeads = 0;
+  let ohneProfile = 0;
   for (const l of echteLeads) {
     const hat = mitProfil.has(String((l as { id: string }).id));
     if (istEingekauft(l)) { if (hat) profileEingekauft++; continue; }
     if (hat) profileEigene++;
-    if (kanalVon(l as Record<string, string | null>) === "google") {
-      googleLeads++;
-      if (hat) googleProfile++;
-    }
+    const kanal = kanalVon(l as Record<string, string | null>);
+    if (kanal === "google") { googleLeads++; if (hat) googleProfile++; }
+    else if (kanal === "facebook") { facebookLeads++; if (hat) facebookProfile++; }
+    else { ohneLeads++; if (hat) ohneProfile++; }
   }
 
   /* Einkaufskosten des Tages: Preis je eingekauftem Lead, summiert. Portale
@@ -370,6 +380,10 @@ export async function fetchDailyStats(
     patientDataSaved,
     googleLeads,
     googleProfile,
+    facebookLeads,
+    facebookProfile,
+    ohneLeads,
+    ohneProfile,
     caregiverInvited,
     interestShown,
     applicationReceived,
@@ -409,6 +423,11 @@ export interface PeriodSums {
   /** Registry #179: Anfragen und Profile über Google-Anzeigen. */
   googleLeads: number;
   googleProfile: number;
+  /** Registry #182: Facebook/Instagram und ohne Werbung. */
+  facebookLeads: number;
+  facebookProfile: number;
+  ohneLeads: number;
+  ohneProfile: number;
 }
 export interface PeriodStats {
   /** Perioden-SUMMEN (nicht Ø) — für Kosten-je-Stück-Rechnungen (Ads). */
@@ -504,6 +523,10 @@ export async function fetchPeriodStats(
       kostenEingekauft: kostenEingekauftSum,
       googleLeads: sumOf((s) => s.googleLeads ?? 0),
       googleProfile: sumOf((s) => s.googleProfile ?? 0),
+      facebookLeads: sumOf((s) => s.facebookLeads ?? 0),
+      facebookProfile: sumOf((s) => s.facebookProfile ?? 0),
+      ohneLeads: sumOf((s) => s.ohneLeads ?? 0),
+      ohneProfile: sumOf((s) => s.ohneProfile ?? 0),
     },
     tage: perDay.length,
     visitors: aggregate((s) => s.visitors),
@@ -883,6 +906,9 @@ export interface AdsSpend {
   yesterday: number; // € am Report-Tag (Berlin-Kalendertag = Konto-Zeitzone)
   period: number;    // € Summe der letzten `periodDays` Tage bis gestern
   periodDays: number;
+  /** Registry #182: Klicks auf die Anzeigen (erste Stufe des Google-Wegs). */
+  clicksYesterday?: number;
+  clicksPeriod?: number;
 }
 
 export async function fetchAdsSpend(
@@ -902,16 +928,20 @@ export async function fetchAdsSpend(
     const rows = await adsSearch(
       token,
       secrets,
-      `SELECT segments.date, metrics.cost_micros FROM campaign WHERE segments.date BETWEEN '${startIso}' AND '${endIso}'`,
+      `SELECT segments.date, metrics.cost_micros, metrics.clicks FROM campaign WHERE segments.date BETWEEN '${startIso}' AND '${endIso}'`,
     );
     let period = 0;
     let yesterday = 0;
+    let clicksPeriod = 0;
+    let clicksYesterday = 0;
     for (const r of rows) {
       const cost = Number((r as any)?.metrics?.costMicros ?? 0) / 1e6;
+      const klicks = Number((r as any)?.metrics?.clicks ?? 0);
       period += cost;
-      if ((r as any)?.segments?.date === endIso) yesterday += cost;
+      clicksPeriod += klicks;
+      if ((r as any)?.segments?.date === endIso) { yesterday += cost; clicksYesterday += klicks; }
     }
-    return { yesterday, period, periodDays };
+    return { yesterday, period, periodDays, clicksYesterday, clicksPeriod };
   } catch (e) {
     console.error("fetchAdsSpend:", e instanceof Error ? e.message : String(e));
     return null;
@@ -962,6 +992,11 @@ export interface LeadKohorte {
   iso: string;
   leads: number;
   mitProfil: number;
+  /** Registry #182: Anfragen je Kanal (google + facebook + ohne + eingekauft = leads). */
+  google?: number;
+  facebook?: number;
+  ohne?: number;
+  eingekauft?: number;
 }
 
 /* Besucher je Tag, aufgeteilt nach Herkunft (Anzeigen vs. Rest).
@@ -1039,7 +1074,7 @@ export async function fetchLeadCohorts(
 
   const { data: leads, error: lErr } = await supabase
     .from("leads")
-    .select("id, email, vorname, nachname, ist_test, created_at")
+    .select("id, email, vorname, nachname, ist_test, created_at, source, utm_source, gclid, gbraid, wbraid")
     .gte("created_at", aeltester.start)
     .lt("created_at", juengster.end);
   if (lErr) throw new Error(`leads (Kohorten): ${lErr.message}`);
@@ -1068,7 +1103,7 @@ export async function fetchLeadCohorts(
   const nachIso = new Map<string, LeadKohorte>();
   for (let i = daysBack; i >= 1; i--) {
     const r = berlinDayRange(i);
-    const k: LeadKohorte = { label: r.label.slice(0, 6), iso: r.iso, leads: 0, mitProfil: 0 };
+    const k: LeadKohorte = { label: r.label.slice(0, 6), iso: r.iso, leads: 0, mitProfil: 0, google: 0, facebook: 0, ohne: 0, eingekauft: 0 };
     tage.push(k);
     nachIso.set(r.iso, k);
   }
@@ -1082,6 +1117,11 @@ export async function fetchLeadCohorts(
     if (!k) continue;
     k.leads++;
     if (mitProfil.has((l as any).id)) k.mitProfil++;
+    if (String((l as any).source ?? "").toLowerCase().startsWith("portal:")) k.eingekauft = (k.eingekauft ?? 0) + 1;
+    else {
+      const kanal = kanalVon(l as Record<string, string | null>);
+      k[kanal] = (k[kanal] ?? 0) + 1;
+    }
   }
   return tage;
 }
@@ -1099,19 +1139,39 @@ export async function fetchLeadCohorts(
       E-Mail-Adresse, der NACH dem Kontakt angelegt wurde (Registry #179 — vorher
       zählte auch eine ältere Anfrage derselben Person; gleiche Regel wie der
       Morgenbericht). */
-export interface FacebookZahlen { leads: number; mitProfil: number; kontakte: number; kontakteMitPreis: number }
+export interface FacebookZahlen {
+  /** Anfragen über Facebook/Instagram (utm_source) = weg1Anfragen + weg2Anfragen, am Tag der Anfrage. */
+  leads: number;
+  mitProfil: number;
+  /** Formular-Kontakte (fb_leads) am Tag des Formulars — noch keine Anfragen. */
+  kontakte: number;
+  /** Davon (bis heute) den Preis im Kostenrechner angefordert. */
+  kontakteMitPreis: number;
+  /** Registry #182 — Weg 1: erst Formular in der Anzeige, dann Kostenrechner (Mail, Danke-Seite oder gleiche Adresse). */
+  weg1Anfragen: number;
+  weg1Profile: number;
+  /** Weg 2: Klick auf Anzeige oder Beitrag direkt in den Kostenrechner, ohne Formular vorher. */
+  weg2Anfragen: number;
+  weg2Profile: number;
+}
 export interface FacebookStand { gestern: FacebookZahlen; periode: FacebookZahlen; error?: string }
 
 export const FACEBOOK_QUELLEN = ["facebook", "instagram", "fb", "ig"];
 export function istFacebookQuelle(utmSource: string | null | undefined): boolean {
   return FACEBOOK_QUELLEN.includes(String(utmSource ?? "").trim().toLowerCase());
 }
+/** utm_medium der Wege nach dem Formular: Bestätigungsmail (lead_mail) und Danke-Seite (lead_form). */
+export const FORMULAR_MEDIEN = ["lead_mail", "lead_form"];
 
-const leereFacebookZahlen = (): FacebookZahlen => ({ leads: 0, mitProfil: 0, kontakte: 0, kontakteMitPreis: 0 });
+const leereFacebookZahlen = (): FacebookZahlen => ({
+  leads: 0, mitProfil: 0, kontakte: 0, kontakteMitPreis: 0, weg1Anfragen: 0, weg1Profile: 0, weg2Anfragen: 0, weg2Profile: 0,
+});
 
-/** Reine Zählung (getestet): Leads/Kontakte zwischen `von` und `bis`, „gestern" ab `gesternVon`. */
+/** Reine Zählung (getestet): Anfragen und Kontakte zwischen `von` und `bis`, „gestern" ab `gesternVon`.
+ *  `kontakte` = ALLE Formular-Kontakte (auch ältere), gezählt wird nur, was im Fenster liegt; die älteren
+ *  braucht es, um eine Anfrage Weg 1 zuzuordnen, deren Formular vor dem Fenster lag. */
 export function zaehleFacebook(eingabe: {
-  leads: Array<{ id: string; created_at: string; utm_source?: string | null; email?: string | null; vorname?: string | null; nachname?: string | null; ist_test?: boolean | null }>;
+  leads: Array<{ id: string; created_at: string; utm_source?: string | null; utm_medium?: string | null; email?: string | null; vorname?: string | null; nachname?: string | null; ist_test?: boolean | null }>;
   profilLeadIds: Set<string>;
   kontakte: Array<{ created_time: string; name?: string | null; email?: string | null; status?: string | null; lead_id?: string | null }>;
   /** E-Mail (klein) → Anlagezeitpunkte echter Leads mit dieser Adresse. */
@@ -1125,15 +1185,30 @@ export function zaehleFacebook(eingabe: {
     if (!(t >= new Date(eingabe.von).getTime() && t < new Date(eingabe.bis).getTime())) return [];
     return t >= new Date(eingabe.gesternVon).getTime() ? [gestern, periode] : [periode];
   };
+  const echteKontakte = eingabe.kontakte.filter((k) => (k.status ?? "") !== "Test" && isRealLead({ vorname: k.name, email: k.email }));
+  const verknuepft = new Set(echteKontakte.map((k) => k.lead_id).filter(Boolean) as string[]);
+  const ersterKontakt = new Map<string, number>();
+  for (const k of echteKontakte) {
+    const m = String(k.email ?? "").trim().toLowerCase();
+    if (!m) continue;
+    const t = new Date(k.created_time).getTime();
+    if (!ersterKontakt.has(m) || t < ersterKontakt.get(m)!) ersterKontakt.set(m, t);
+  }
   for (const l of eingabe.leads) {
     if (l.ist_test || !isRealLead(l) || !istFacebookQuelle(l.utm_source)) continue;
+    const mail = String(l.email ?? "").trim().toLowerCase();
+    const weg1 = FORMULAR_MEDIEN.includes(String(l.utm_medium ?? "").trim().toLowerCase())
+      || verknuepft.has(l.id)
+      || (ersterKontakt.has(mail) && ersterKontakt.get(mail)! <= new Date(l.created_at).getTime());
+    const hat = eingabe.profilLeadIds.has(l.id);
     for (const z of fenster(l.created_at)) {
       z.leads++;
-      if (eingabe.profilLeadIds.has(l.id)) z.mitProfil++;
+      if (hat) z.mitProfil++;
+      if (weg1) { z.weg1Anfragen++; if (hat) z.weg1Profile++; }
+      else { z.weg2Anfragen++; if (hat) z.weg2Profile++; }
     }
   }
-  for (const k of eingabe.kontakte) {
-    if ((k.status ?? "") === "Test" || !isRealLead({ vorname: k.name, email: k.email })) continue;
+  for (const k of echteKontakte) {
     const kontaktZeit = new Date(k.created_time).getTime();
     const mitPreis = !!k.lead_id || (eingabe.leadMails.get(String(k.email ?? "").trim().toLowerCase()) ?? [])
       .some((z) => new Date(z).getTime() >= kontaktZeit);
@@ -1155,33 +1230,29 @@ export async function fetchFacebook(
 
   const { data: leads, error: lErr } = await supabase
     .from("leads")
-    .select("id, email, vorname, nachname, ist_test, created_at, utm_source")
+    .select("id, email, vorname, nachname, ist_test, created_at, utm_source, utm_medium")
     .gte("created_at", von)
     .lt("created_at", tag.end)
     .or(FACEBOOK_QUELLEN.map((q) => `utm_source.ilike.${q}`).join(","));
   if (lErr) throw new Error(`leads (Facebook): ${lErr.message}`);
 
   const ids = (leads ?? []).map((l: any) => l.id);
-  const profilLeadIds = new Set<string>();
-  for (let i = 0; i < ids.length; i += 200) {
-    const { data: ev, error: eErr } = await supabase
-      .from("lead_events").select("lead_id").eq("event_type", "patient_data_saved").in("lead_id", ids.slice(i, i + 200));
-    if (eErr) throw new Error(`lead_events (Facebook): ${eErr.message}`);
-    for (const e of ev ?? []) profilLeadIds.add((e as any).lead_id);
-  }
+  const profilLeadIds = await profilLeadIdsVon(supabase, ids);
 
+  // Alle Formular-Kontakte bis Fensterende (die Tabelle ist klein): ältere ordnen Anfragen Weg 1 zu.
   const { data: kontakte, error: kErr } = await supabase
     .from("fb_leads")
     .select("created_time, name, email, status, lead_id")
-    .gte("created_time", von)
-    .lt("created_time", tag.end);
+    .lt("created_time", tag.end)
+    .limit(5000);
   if (kErr) throw new Error(`fb_leads: ${kErr.message}`);
 
   // Preis angefordert ohne Verknüpfung: echter Lead mit derselben Adresse (z. B. über die Danke-Seite).
   const mails = [...new Set((kontakte ?? []).map((k: any) => String(k.email ?? "").trim()).filter(Boolean))];
   const leadMails = new Map<string, string[]>();
-  if (mails.length) {
-    const varianten = [...new Set(mails.flatMap((m) => [m, m.toLowerCase()]))];
+  for (let i = 0; i < mails.length; i += 200) {
+    const teil = mails.slice(i, i + 200);
+    const varianten = [...new Set(teil.flatMap((m) => [m, m.toLowerCase()]))];
     const { data: treffer, error: tErr } = await supabase
       .from("leads").select("email, vorname, nachname, ist_test, created_at").in("email", varianten);
     if (tErr) throw new Error(`leads (Formular-Adressen): ${tErr.message}`);
@@ -1194,4 +1265,56 @@ export async function fetchFacebook(
   }
 
   return zaehleFacebook({ leads: (leads ?? []) as any, profilLeadIds, kontakte: (kontakte ?? []) as any, leadMails, von, gesternVon: tag.start, bis: tag.end });
+}
+
+/* ── Meta-Werbekosten (Registry #182, Martin 02.12.2026: „Facebook-Kosten fehlen") ──────────
+   Dieselbe Quelle wie der Morgenbericht „SEO & SEA“: Meta Insights des Werbekontos, Ausgaben je Tag
+   (Konto-Zeitzone Europe/Berlin), Summe über alle Kampagnen. Zugang: Env META_PAGE_TOKEN oder der
+   Systemnutzer-Token aus dem Vault (`get_meta_leads_secrets`, derselbe wie für die Formular-Leads; er
+   hat ads_read). Nicht lesbar ⇒ `error`, die Karte zeigt das sichtbar — keine stille 0. */
+export const META_WERBEKONTO = "act_1357917132982741";
+export interface MetaSpend { yesterday: number; period: number; periodDays: number; error?: string }
+
+export function summiereMetaKosten(zeilen: Array<{ spend?: string | number; date_start?: string }>, gesternIso: string): { yesterday: number; period: number } {
+  let period = 0;
+  let yesterday = 0;
+  for (const z of zeilen) {
+    const n = Number(z.spend ?? 0);
+    if (!Number.isFinite(n)) continue;
+    period += n;
+    if (z.date_start === gesternIso) yesterday += n;
+  }
+  return { yesterday, period };
+}
+
+export async function fetchMetaSpend(
+  supabase: SupabaseClient,
+  periodDays: number,
+  daysAgo = 1,
+): Promise<MetaSpend> {
+  const leer = (error: string): MetaSpend => ({ yesterday: 0, period: 0, periodDays, error });
+  try {
+    let token = Deno.env.get("META_PAGE_TOKEN")?.trim() || "";
+    if (!token) {
+      const { data, error } = await supabase.rpc("get_meta_leads_secrets");
+      if (error) return leer(`Meta-Zugang nicht lesbar (${error.message})`);
+      const v = Array.isArray(data) ? data[0] : data;
+      token = String((v as any)?.pageToken ?? "").trim();
+    }
+    if (!token) return leer("kein Meta-Zugang hinterlegt");
+    const konto = Deno.env.get("META_AD_ACCOUNT_ID")?.trim() || META_WERBEKONTO;
+    const endIso = berlinDayRange(daysAgo).iso;
+    const startIso = berlinDayRange(daysAgo + periodDays - 1).iso;
+    const url = `https://graph.facebook.com/v21.0/${konto}/insights?` + new URLSearchParams({
+      fields: "spend", time_increment: "1", limit: "100",
+      time_range: JSON.stringify({ since: startIso, until: endIso }),
+    });
+    // Token nur im Header, nie in der Adresse (Protokolle).
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return leer(`Meta antwortet ${res.status}: ${String((body as any)?.error?.message ?? "").slice(0, 120)}`);
+    return { ...summiereMetaKosten(((body as any)?.data ?? []) as any[], endIso), periodDays };
+  } catch (e) {
+    return leer(e instanceof Error ? e.message : String(e));
+  }
 }
