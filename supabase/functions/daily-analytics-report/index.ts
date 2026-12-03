@@ -25,7 +25,7 @@ import {
   fetchBesucherKohorten,
   fetchAdsSpend,
   fetchPeriodStats,
-  fetchTotalLeads, fetchMailHealth, fetchBuchungHealth, fetchUploadHealth, fetchFacebook, fetchMetaSpend, fetchProfilKohorten } from "./queries.ts";
+  fetchTotalLeads, fetchMailHealth, fetchBuchungHealth, fetchUploadHealth, fetchFacebook, fetchMetaSpend, fetchProfilKohorten, fetchSocialLeads } from "./queries.ts";
 import { buildReportEmail } from "./template.ts";
 
 // Vergleichs-Periode für den Daily Report. 7 Tage liefert einen stabilen
@@ -132,7 +132,7 @@ Deno.serve(async (req: Request) => {
     const yesterday = berlinDayRange(daysAgo);
 
     const CHART_DAYS_BACK = 14;
-    const [yesterdayStats, periodStats, prevPeriodStats, totalLeads, booked, mailHealth, agentNotes, adsSpend, leadKohorten, besucherKohorten, buchungHealth, uploadHealth, facebook, metaSpend, profilKohorten] = await Promise.all([
+    const [yesterdayStats, periodStats, prevPeriodStats, totalLeads, booked, mailHealth, agentNotes, adsSpend, leadKohorten, besucherKohorten, buchungHealth, uploadHealth, facebook, metaSpend, profilKohorten, socialLeads] = await Promise.all([
       fetchDailyStats(supabase, yesterday.start, yesterday.end),
       fetchPeriodStats(supabase, PERIOD_DAYS_BACK),
       // Die 7 Tage VOR der Vergleichsperiode — Basis für den Trend-Pfeil.
@@ -180,6 +180,8 @@ Deno.serve(async (req: Request) => {
       fetchMetaSpend(supabase, PERIOD_DAYS_BACK, daysAgo),
       /* Patientenprofile je Tag nach Kanal (Registry #183). Fehler sichtbar im Diagramm statt leerer Balken. */
       fetchProfilKohorten(supabase, CHART_DAYS_BACK).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
+      /* Leads über Facebook & Instagram je Tag (Registry #183). Fehler sichtbar im Diagramm. */
+      fetchSocialLeads(supabase, CHART_DAYS_BACK).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     ]);
 
     const smtp = await getSmtpConfig(supabase);
@@ -189,6 +191,7 @@ Deno.serve(async (req: Request) => {
       leadKohorten,
       besucherKohorten,
       profilKohorten,
+      socialLeads,
       yesterday: yesterdayStats,
       period: periodStats,
       yesterdayLabel: yesterday.label,

@@ -8,7 +8,7 @@
  */
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import { buildReportEmail, FARBE, mitWochentag } from "../template.ts";
-import type { BesucherKohorte, DailyStats, LeadKohorte, PeriodStats, ProfilKohorte } from "../queries.ts";
+import type { BesucherKohorte, DailyStats, LeadKohorte, PeriodStats, ProfilKohorte, SocialTag } from "../queries.ts";
 
 const tag = (over: Partial<DailyStats> = {}): DailyStats => ({
   visitors: 312, wizardStarted: 10, wizardCompleted: 6, wizardCompletedIncludingTests: 6,
@@ -217,4 +217,36 @@ Deno.test("Profile-Kachel: Schnitt statt Quote (Profile zählen am Tag des Ausf�
   assert(!k.includes("&nbsp;% &middot; Ø"), "keine Quote Profile ÷ Anfragen mehr");
   assertStringIncludes(html, "Profil = Patientenprofil, gezählt am Tag, an dem es ausgefüllt wurde, auch wenn die Anfrage älter ist.");
   assertStringIncludes(html, "Profile am Tag des Ausfüllens. Ein Kontakt ohne Kostenrechner");
+});
+
+Deno.test("Einzahl bei genau 1: Betreff, Summenzeile, Textfassung", () => {
+  const { subject, html, text } = bauen({ yesterday: tag({ wizardCompleted: 1, leadsEigene: 1, googleLeads: 1, facebookLeads: 0, ohneLeads: 0,
+    patientDataSaved: 1, profileEigene: 1, googleProfile: 0, facebookProfile: 0, ohneProfile: 1 }) });
+  assertStringIncludes(subject, "· 1 Anfrage · 1 Profil ·");
+  assertStringIncludes(html, "1 + 0 + 0 = 1 Anfrage, 0 + 0 + 1 = 1 Profil.");
+  assertStringIncludes(text, "Alle Kanäle: 1 Anfrage (Ø");
+  assertStringIncludes(text, "Summe: 1 + 0 + 0 = 1 Anfrage, 0 + 0 + 1 = 1 Profil");
+});
+
+Deno.test("Leads über Facebook & Instagram je Tag: geteilt nach Plattform, Facebook unten, Summen im Fußtext, Textfassung, Fehler sichtbar", () => {
+  const leer = { profilFacebook: 0, profilInstagram: 0 };
+  const social: SocialTag[] = [
+    { label: "01.12.", iso: "2026-12-01", gesamt: 3, kontakt: 1, rechner: 1, profil: 1, facebook: 1, instagram: 1, unbekannt: 1, ...leer, profilInstagram: 1 },
+    { label: "02.12.", iso: "2026-12-02", gesamt: 2, kontakt: 2, rechner: 0, profil: 0, facebook: 2, instagram: 0, unbekannt: 0, ...leer },
+  ];
+  const { html, text } = bauen({ socialLeads: social, profilKohorten: profilTage });
+  const i = html.indexOf("Leads über Facebook &amp; Instagram je Tag");
+  assert(i > html.indexOf("Patientenprofile je Tag") && i < html.indexOf("Besucher je Tag"), "steht nach den Profilen");
+  const k = html.slice(i, html.indexOf("</table>\n  </td></tr>", i));
+  assertStringIncludes(k, "5 Leads in 2 Tagen: 3 Facebook, 1 Instagram, 1 nicht zuzuordnen.");
+  assertStringIncludes(k, "Bis zum Kostenrechner kamen 2, bis zum Patientenprofil 1 (Facebook 0, Instagram 1).");
+  assertStringIncludes(k, "Meta kennzeichnet diese Links für Facebook und Instagram gleich.");
+  const balken = k.slice(k.indexOf(`valign="bottom"`));
+  assert(balken.indexOf(FARBE.facebook) < balken.indexOf("#4267B2"), "Facebook (blau) unten, Instagram darüber");
+  assertStringIncludes(text, "  01.12.  1 / 1 / 1 = 3; Profil 1");
+  const ohneUnbekannt = bauen({ socialLeads: [social[1]] }).html;
+  assert(!ohneUnbekannt.includes("nicht zuzuordnen"), "Legende und Satz nur, wenn es welche gibt");
+  const fehler = bauen({ socialLeads: { error: "fb_leads: timeout" } });
+  assertStringIncludes(fehler.html, "Nicht lesbar: fb_leads: timeout");
+  assertStringIncludes(fehler.text, "LEADS ÜBER FACEBOOK & INSTAGRAM JE TAG: nicht lesbar: fb_leads: timeout");
 });

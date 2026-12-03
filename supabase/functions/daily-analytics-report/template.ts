@@ -10,7 +10,7 @@
 // Zahlen wenig aussagen wenn Traffic schwankt.
 
 import { PORTAL_PREISE, UPLOAD_ALARM_STUNDEN } from "./queries.ts";
-import type { BesucherKohorte, DailyStats, FacebookStand, LeadKohorte, MetaSpend, PeriodStats, ProfilKohorte } from "./queries.ts";
+import type { BesucherKohorte, DailyStats, FacebookStand, LeadKohorte, MetaSpend, PeriodStats, ProfilKohorte, SocialTag } from "./queries.ts";
 
 // Spiegelt MultiStepForm.getStepId() — 9 Schritte (Betreuungsbeginn /
 // care_start_timing wurde aus dem Funnel entfernt, Kontaktformular ist
@@ -106,6 +106,8 @@ const zahl = (n: number, k = 0) => n.toLocaleString("de-DE", { minimumFractionDi
 const euro = (n: number) => `${zahl(n, 2)}&nbsp;€`;
 const euroText = (n: number) => `${zahl(n, 2)} €`;
 const jeStueck = (kosten: number | null, anzahl: number) => (kosten === null || anzahl <= 0 ? "–" : zahl(kosten / anzahl, 2));
+/** „1 Profil“, „4 Profile“ — Einzahl nur bei genau 1. */
+const wort = (n: number, eins: string, viele: string) => (n === 1 ? eins : viele);
 const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 interface KanalZahlen { anfragen: number; profile: number }
@@ -136,12 +138,16 @@ export function buildReportEmail(opts: {
   facebook?: FacebookStand | null;
   /** Registry #183 — Patientenprofile je Tag nach Kanal; `error` = nicht lesbar (Diagramm sagt es). */
   profilKohorten?: ProfilKohorte[] | { error: string };
+  /** Registry #183 — Leads über Facebook & Instagram je Tag; `error` = nicht lesbar (Diagramm sagt es). */
+  socialLeads?: SocialTag[] | { error: string };
 }): { subject: string; html: string; text: string } {
   const { yesterday, period, yesterdayLabel, periodLabel, totalLeads, bookedCustomers, totalBookings, siteUrl, mailHealth, buchungHealth, uploadHealth, prevPeriod, agentNotes, adsSpend } = opts;
   const leadKohorten = opts.leadKohorten ?? [];
   const besucherKohorten = opts.besucherKohorten ?? [];
   const profilFehler = opts.profilKohorten && "error" in opts.profilKohorten ? opts.profilKohorten.error : null;
   const profilKohorten: ProfilKohorte[] = Array.isArray(opts.profilKohorten) ? opts.profilKohorten : [];
+  const socialFehler = opts.socialLeads && "error" in opts.socialLeads ? opts.socialLeads.error : null;
+  const socialTage: SocialTag[] = Array.isArray(opts.socialLeads) ? opts.socialLeads : [];
   const meta = opts.metaSpend ?? null;
   const fb = opts.facebook ?? null;
 
@@ -331,7 +337,7 @@ export function buildReportEmail(opts: {
   const werteA = [kanalG.anfragen, kanalF.anfragen, kanalO.anfragen, ...(mitEinkauf ? [kanalE.anfragen] : [])];
   const werteP = [kanalG.profile, kanalF.profile, kanalO.profile, ...(mitEinkauf ? [kanalE.profile] : [])];
   const summenText = `Anfrage = Preis im Kostenrechner angefordert, gezählt am Tag der Anfrage. Profil = Patientenprofil, gezählt am Tag, an dem es ausgefüllt wurde, auch wenn die Anfrage älter ist. `
-    + `Die Kanäle ergeben zusammen „Alle Kanäle“: ${summenFormel(werteA, anfragenY)} Anfragen, ${summenFormel(werteP, profileY)} Profile. `
+    + `Die Kanäle ergeben zusammen „Alle Kanäle“: ${summenFormel(werteA, anfragenY)} ${wort(anfragenY, "Anfrage", "Anfragen")}, ${summenFormel(werteP, profileY)} ${wort(profileY, "Profil", "Profile")}. `
     + `€/Anfrage oben = Werbekosten (Google + Meta) geteilt durch die Anfragen aus Werbung.`;
   const summenWarnung = summenOk ? "" : fussnote(`<span style="color:${FARBE.schlecht};font-weight:600;">Achtung: Die Kanäle ergeben ${summeAnfragenKanaele} Anfragen und ${summeProfileKanaele} Profile, oben stehen ${anfragenY} und ${profileY}. Zählung prüfen.</span>`);
 
@@ -452,9 +458,36 @@ export function buildReportEmail(opts: {
           { n: k.eingekauft, farbe: FARBE.eingekauft },
         ], k.gesamt, profilMax, k.gesamt ? String(k.gesamt) : "", k.label.slice(0, 5), i === profilKohorten.length - 1)).join("")
       }</tr></table>`,
-      `${profilSumme((k) => k.gesamt)} Profile in ${profilKohorten.length} Tagen: ${profilSumme((k) => k.google)} über Google, `
+      `${profilSumme((k) => k.gesamt)} ${wort(profilSumme((k) => k.gesamt), "Profil", "Profile")} in ${profilKohorten.length} Tagen: ${profilSumme((k) => k.google)} über Google, `
         + `${profilSumme((k) => k.facebook)} über Facebook/Instagram, ${profilSumme((k) => k.ohne)} ohne Werbung`
         + `${mitProfilEinkauf ? `, ${profilSumme((k) => k.eingekauft)} eingekauft` : ""}. Ein Profil zählt am Tag, an dem es ausgefüllt wurde, auch wenn die Anfrage älter ist.`,
+    );
+  /* Registry #183 (Martin 03.12.2026): „Verlauf von Leads, die über Social Media reinkommen … im Diagramm geteilt nach
+     Instagram und Facebook“. Eine Person zählt am Tag ihres ersten Auftretens (Formular oder Kostenrechner). */
+  const socialFarbe = { facebook: "#4267B2", instagram: FARBE.facebook, unbekannt: "#F0ABD8" };
+  const socialMax = Math.max(1, ...socialTage.map((k) => k.gesamt));
+  const socialSumme = (f: (k: SocialTag) => number) => socialTage.reduce((s, k) => s + f(k), 0);
+  const sGesamt = socialSumme((k) => k.gesamt);
+  const sUnbekannt = socialSumme((k) => k.unbekannt);
+  const chartSocial = socialFehler
+    ? diagrammKarte("Leads über Facebook &amp; Instagram je Tag", "", `<p style="margin:0 4px;font-size:12px;color:${FARBE.schlecht};">Nicht lesbar: ${esc(socialFehler)}</p>`, "")
+    : socialTage.length === 0 ? "" : diagrammKarte(
+      "Leads über Facebook &amp; Instagram je Tag",
+      [legendePunkt(socialFarbe.facebook, "Facebook"), legendePunkt(socialFarbe.instagram, "Instagram"),
+        ...(sUnbekannt > 0 ? [legendePunkt(socialFarbe.unbekannt, "nicht zuzuordnen")] : [])].join("&nbsp;&nbsp;"),
+      `<table width="100%" cellpadding="0" cellspacing="0" role="presentation"><tr>${
+        socialTage.map((k, i) => saeule([
+          { n: k.facebook, farbe: socialFarbe.facebook },
+          { n: k.instagram, farbe: socialFarbe.instagram },
+          { n: k.unbekannt, farbe: socialFarbe.unbekannt },
+        ], k.gesamt, socialMax, k.gesamt ? String(k.gesamt) : "", k.label.slice(0, 5), i === socialTage.length - 1)).join("")
+      }</tr></table>`,
+      `${sGesamt} ${wort(sGesamt, "Lead", "Leads")} in ${socialTage.length} Tagen: ${socialSumme((k) => k.facebook)} Facebook, `
+        + `${socialSumme((k) => k.instagram)} Instagram${sUnbekannt > 0 ? `, ${sUnbekannt} nicht zuzuordnen` : ""}. `
+        + `Bis zum Kostenrechner kamen ${socialSumme((k) => k.rechner + k.profil)}, bis zum Patientenprofil ${socialSumme((k) => k.profil)} `
+        + `(Facebook ${socialSumme((k) => k.profilFacebook)}, Instagram ${socialSumme((k) => k.profilInstagram)}). `
+        + `Lead = Formular in der Anzeige oder Kostenrechner über Facebook/Instagram; jede Person zählt einmal, am Tag, an dem sie zuerst kam.`
+        + (sUnbekannt > 0 ? ` Nicht zuzuordnen = Klick auf eine Anzeige ohne Formular: Meta kennzeichnet diese Links für Facebook und Instagram gleich.` : ""),
     );
   const besMax = Math.max(1, ...besucherKohorten.map((k) => k.besucher));
   const besGes = besucherKohorten.reduce((s, k) => s + k.besucher, 0);
@@ -503,7 +536,7 @@ export function buildReportEmail(opts: {
     </table>
   </td></tr>`;
 
-  const subject = `${mailAlarm || buchungAlarm || uploadAlarm ? "🚨 " : ""}📊 Primundus Daily — ${yesterdayLabel} · ${anfragenY} Anfragen · ${profileY} Profile · ${verdict.wort} ${trend.pfeil}`;
+  const subject = `${mailAlarm || buchungAlarm || uploadAlarm ? "🚨 " : ""}📊 Primundus Daily — ${yesterdayLabel} · ${anfragenY} ${wort(anfragenY, "Anfrage", "Anfragen")} · ${profileY} ${wort(profileY, "Profil", "Profile")} · ${verdict.wort} ${trend.pfeil}`;
 
   const html = `<!DOCTYPE html>
 <html lang="de">
@@ -543,6 +576,7 @@ export function buildReportEmail(opts: {
   ${abschnitt(`Verlauf ${Math.max(leadKohorten.length, besucherKohorten.length) || 14} Tage`)}
   ${chartAnfragen}
   ${chartProfile}
+  ${chartSocial}
   ${chartBesucher}
   ${chartConv}
   ${notizenHtml}
@@ -570,13 +604,13 @@ export function buildReportEmail(opts: {
 ${verdict.emoji} ${verdict.wort} · Trend ${trend.pfeil} ${trend.text.replace(/&nbsp;/g, " ")} · ${besucherY} Besucher (Ø ${zahl(besucherAvg)})
 ${mailAlarm ? `🚨 Mail-System: ${mailHealth!.failed24h} fehlgeschlagen (24 h), ${mailHealth!.overduePending} überfällig\n` : ""}${buchungHealth ? (buchungHealth.error ? `🚨 Buchungs-Check nicht lesbar: ${buchungHealth.error}\n` : buchungHealth.offen > 0 ? `🚨 Buchung nicht in Mamamia sichtbar: ${buchungHealth.offen} offen\n` : `Buchungs-Check: 0 offen.\n`) : ""}${uploadHealth ? `${uploadAlarm ? "🚨 " : ""}${uploadZeile}\n` : ""}
 GESTERN AUF EINEN BLICK
-  Alle Kanäle: ${anfragenY} Anfragen (Ø ${zahl(anfragenAvg, 1)}), ${profileY} Profile
+  Alle Kanäle: ${anfragenY} ${wort(anfragenY, "Anfrage", "Anfragen")} (Ø ${zahl(anfragenAvg, 1)}), ${profileY} ${wort(profileY, "Profil", "Profile")}
     Werbung ${werbungVollstaendig ? `${euroText(werbungY)} (${period.tage} T: ${euroText(werbungP)}) · ${tJe(werbungY, werbeAnfragenY)} je Anfrage aus Werbung (${werbeAnfragenY}) · ${tJe(werbungY, werbeProfileY)} je Profil aus Werbung (${werbeProfileY})` : `unvollständig (${googleY === null ? "Google " : ""}${metaY === null ? "Meta " : ""}nicht lesbar)`}
 ${tZeile("Google-Anzeigen", googleY, googleP, "nicht lesbar", kanalG, periodeG)}
 ${tZeile("Facebook & Instagram", metaY, metaP, `nicht lesbar${meta?.error ? ` (${meta.error.slice(0, 80)})` : ""}`, kanalF, periodeF)}
   Ohne Werbung
     ${mz(kanalO.anfragen, "Anfrage", "Anfragen")} · ${mz(kanalO.profile, "Profil", "Profile")} · ${period.tage} Tage: ${mz(periodeO.anfragen, "Anfrage", "Anfragen")} · ${mz(periodeO.profile, "Profil", "Profile")}
-${mitEinkauf ? `${tZeile("Eingekaufte Leads (Portale)", einkaufY, einkaufP, "", kanalE, periodeE)}\n` : ""}  Summe: ${summenFormel(werteA, anfragenY)} Anfragen, ${summenFormel(werteP, profileY)} Profile${summenOk ? "" : "  ⚠️ geht nicht auf, Zählung prüfen"}
+${mitEinkauf ? `${tZeile("Eingekaufte Leads (Portale)", einkaufY, einkaufP, "", kanalE, periodeE)}\n` : ""}  Summe: ${summenFormel(werteA, anfragenY)} ${wort(anfragenY, "Anfrage", "Anfragen")}, ${summenFormel(werteP, profileY)} ${wort(profileY, "Profil", "Profile")}${summenOk ? "" : "  ⚠️ geht nicht auf, Zählung prüfen"}
 
 ${fb && !fb.error ? `FACEBOOK & INSTAGRAM: VOM KONTAKT ZUM PROFIL (gestern / ${period.tage} Tage)
   Weg 1: Formular in der Anzeige
@@ -597,6 +631,9 @@ ${leadKohorten.map((k) => `  ${k.label}  ${k.google ?? 0} / ${k.facebook ?? 0} /
 ${profilFehler ? `PATIENTENPROFILE JE TAG: nicht lesbar: ${profilFehler}
 ` : profilKohorten.length === 0 ? "" : `PATIENTENPROFILE JE TAG, am Tag des Ausfüllens (Google / Facebook / ohne Werbung${mitProfilEinkauf ? " / eingekauft" : ""} = gesamt)
 ${profilKohorten.map((k) => `  ${k.label}  ${k.google} / ${k.facebook} / ${k.ohne}${mitProfilEinkauf ? ` / ${k.eingekauft}` : ""} = ${k.gesamt}`).join("\n")}
+`}
+${socialFehler ? `LEADS ÜBER FACEBOOK & INSTAGRAM JE TAG: nicht lesbar: ${socialFehler}\n` : socialTage.length === 0 ? "" : `LEADS ÜBER FACEBOOK & INSTAGRAM JE TAG, am Tag des ersten Kontakts (Facebook / Instagram / nicht zuzuordnen = gesamt; davon Profil)
+${socialTage.map((k) => `  ${k.label}  ${k.facebook} / ${k.instagram} / ${k.unbekannt} = ${k.gesamt}; Profil ${k.profil}`).join("\n")}
 `}
 BESUCHER JE TAG (über Google-Anzeigen / gesamt)
 ${besucherKohorten.map((k) => `  ${k.label}  ${String(k.ausAds).padStart(3)} / ${String(k.besucher).padStart(3)}`).join("\n")}
