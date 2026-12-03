@@ -141,7 +141,7 @@ Kette:
 |---|---|
 | `oppref` aus der Landing-URL merken (sessionStorage `_prim_ad_params`, wie gclid) | `project 3/lib/analytics.ts` (`AD_PARAM_KEYS`) |
 | … an den Lead schreiben (best-effort Update, Spalte `leads.oppref`) | `app/api/angebot-anfordern/route.ts` (`HERKUNFT_KEYS`), Migration `20260911123000` |
-| alle 15 Minuten `lead_created` je Lead mit `oppref` melden, Buchführung in `openai_conversion_uploads` | Edge Function `supabase/functions/openai-conversions` (pg_cron `openai-conversions`) |
+| alle 15 Minuten `lead_created` je Lead mit `oppref` melden, Buchführung in `openai_conversion_uploads` | Edge Function `supabase/functions/openai-conversions` (pg_cron `openai-conversions` — seit 03.12.2026 abgeschaltet, solange die Kampagnen pausiert sind (Registry #184); bei Wiederaufnahme den Cron aus Migration `20260911123000` ohne `dryRun` anlegen) |
 
 Das Ereignis trägt **nur** `id` (= lead_id, dedupliziert mit dem Pixel-`event_id`),
 `type: lead_created`, `timestamp_ms`, `oppref`, `source_url`, `action_source: web`
