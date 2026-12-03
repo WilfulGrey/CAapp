@@ -221,6 +221,17 @@ Deno.serve(async (req: Request) => {
       if (error) console.log("ads_kosten_tag konnte nicht geschrieben werden:", error.message);
     }
 
+    /* Meta-Ausgaben je Tag mitschreiben (Registry #185, Martin 03.12.2026): das SA-Portal zeigt sie im
+       Anfragen-Diagramm, Ansicht „Social". Alle Tage des Zeitraums, weil Meta Vortage nachträgt. Nur wenn
+       Meta lesbar war — ein Fehler schreibt keine Nullen. Fehlschläge bleiben still wie oben. */
+    if (metaSpend && !metaSpend.error && metaSpend.tage?.length) {
+      const jetzt = new Date().toISOString();
+      const { error } = await supabase
+        .from("meta_kosten_tag")
+        .upsert(metaSpend.tage.map((t) => ({ tag: t.tag, kosten_netto: t.kosten, aktualisiert_at: jetzt })), { onConflict: "tag" });
+      if (error) console.log("meta_kosten_tag konnte nicht geschrieben werden:", error.message);
+    }
+
     if (dryRun) {
       return new Response(
         JSON.stringify({ ok: true, dryRun: true, date: yesterday.iso, subject, html }),

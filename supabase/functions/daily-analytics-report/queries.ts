@@ -1523,7 +1523,11 @@ export async function fetchSocialLeads(supabase: SupabaseClient, daysBack: numbe
    Systemnutzer-Token aus dem Vault (`get_meta_leads_secrets`, derselbe wie für die Formular-Leads; er
    hat ads_read). Nicht lesbar ⇒ `error`, die Karte zeigt das sichtbar — keine stille 0. */
 export const META_WERBEKONTO = "act_1357917132982741";
-export interface MetaSpend { yesterday: number; period: number; periodDays: number; error?: string }
+export interface MetaSpend {
+  yesterday: number; period: number; periodDays: number; error?: string;
+  /** Ausgaben je Tag des Zeitraums, Tage ohne Ausgaben mit 0 (Registry #185: landet in `meta_kosten_tag`). */
+  tage?: Array<{ tag: string; kosten: number }>;
+}
 
 export function summiereMetaKosten(zeilen: Array<{ spend?: string | number; date_start?: string }>, gesternIso: string): { yesterday: number; period: number } {
   let period = 0;
@@ -1535,6 +1539,18 @@ export function summiereMetaKosten(zeilen: Array<{ spend?: string | number; date
     if (z.date_start === gesternIso) yesterday += n;
   }
   return { yesterday, period };
+}
+
+/** Ausgaben je Tag für genau die angefragten Tage. Meta liefert für Tage ohne Ausgaben keine Zeile —
+    die stehen hier mit 0, damit „0 ausgegeben" und „nicht bekannt" unterscheidbar bleiben. */
+export function metaKostenJeTag(zeilen: Array<{ spend?: string | number; date_start?: string }>, tageIso: string[]): Array<{ tag: string; kosten: number }> {
+  const jeTag = new Map<string, number>(tageIso.map((t) => [t, 0]));
+  for (const z of zeilen) {
+    const n = Number(z.spend ?? 0);
+    if (!Number.isFinite(n) || !z.date_start || !jeTag.has(z.date_start)) continue;
+    jeTag.set(z.date_start, jeTag.get(z.date_start)! + n);
+  }
+  return tageIso.map((tag) => ({ tag, kosten: Math.round(jeTag.get(tag)! * 100) / 100 }));
 }
 
 export async function fetchMetaSpend(
@@ -1563,7 +1579,9 @@ export async function fetchMetaSpend(
     const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return leer(`Meta antwortet ${res.status}: ${String((body as any)?.error?.message ?? "").slice(0, 120)}`);
-    return { ...summiereMetaKosten(((body as any)?.data ?? []) as any[], endIso), periodDays };
+    const zeilen = ((body as any)?.data ?? []) as any[];
+    const tageIso = Array.from({ length: periodDays }, (_, i) => berlinDayRange(daysAgo + periodDays - 1 - i).iso);
+    return { ...summiereMetaKosten(zeilen, endIso), periodDays, tage: metaKostenJeTag(zeilen, tageIso) };
   } catch (e) {
     return leer(e instanceof Error ? e.message : String(e));
   }

@@ -5,7 +5,7 @@
  * + Weg 2 (Klick → Kostenrechner) = Anfragen aus Facebook/Instagram.
  */
 import { assert, assertEquals } from "@std/assert";
-import { erstesSpeichernImFenster, istFacebookQuelle, kanalVon, profileJeKanal, profileJeTag, socialLeadsJeTag, socialPlattform, summiereMetaKosten, zaehleFacebook } from "../queries.ts";
+import { erstesSpeichernImFenster, istFacebookQuelle, kanalVon, profileJeKanal, profileJeTag, socialLeadsJeTag, socialPlattform, summiereMetaKosten, metaKostenJeTag, zaehleFacebook } from "../queries.ts";
 import type { ProfilEingang } from "../queries.ts";
 
 const VON = "2026-11-21T23:00:00.000Z";       // 22.11. 00:00 Berlin
@@ -78,6 +78,19 @@ Deno.test("summiereMetaKosten: Summe der Tage, gestern getrennt, ungültige Wert
   ], "2026-12-01");
   assertEquals(r.yesterday, 36.04);
   assertEquals(Math.round(r.period * 100) / 100, 86.14);
+});
+
+Deno.test("metaKostenJeTag (#185): jeder angefragte Tag genau einmal, Tage ohne Meta-Zeile mit 0, fremde Tage fallen weg", () => {
+  const r = metaKostenJeTag([
+    { spend: "36.04", date_start: "2026-12-01" },
+    { spend: "abc", date_start: "2026-11-30" },
+    { spend: "5.5", date_start: "2026-11-20" },
+  ], ["2026-11-29", "2026-11-30", "2026-12-01"]);
+  assertEquals(r, [
+    { tag: "2026-11-29", kosten: 0 },
+    { tag: "2026-11-30", kosten: 0 },
+    { tag: "2026-12-01", kosten: 36.04 },
+  ]);
 });
 
 /* Registry #183 (Martin 03.12.2026): Ein Lead fragte am 01.12. um 22:22 an und füllte das Profil am 02.12. um
