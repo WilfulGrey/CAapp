@@ -8,7 +8,7 @@
  */
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import { buildReportEmail, FARBE, mitWochentag } from "../template.ts";
-import type { BesucherKohorte, DailyStats, LeadKohorte, PeriodStats } from "../queries.ts";
+import type { BesucherKohorte, DailyStats, LeadKohorte, PeriodStats, ProfilKohorte } from "../queries.ts";
 
 const tag = (over: Partial<DailyStats> = {}): DailyStats => ({
   visitors: 312, wizardStarted: 10, wizardCompleted: 6, wizardCompletedIncludingTests: 6,
@@ -182,3 +182,39 @@ Deno.test("Besucher, die eine Anfrage stellen: Balkenhöhe folgt der Quote", () 
   assertEquals(hoehen, [84, 56]);
 });
 
+
+/* Registry #183 (Martin 03.12.2026): „wie viele Patientenprofile täglich reinkommen … in einem Balken“. */
+const profilTage: ProfilKohorte[] = [
+  { label: "01.12.", iso: "2026-12-01", gesamt: 3, google: 1, facebook: 2, ohne: 0, eingekauft: 0 },
+  { label: "02.12.", iso: "2026-12-02", gesamt: 1, google: 0, facebook: 0, ohne: 1, eingekauft: 0 },
+];
+
+Deno.test("Profile je Tag: Diagramm nach Kanal, Google unten, Summen und Zählregel im Fußtext und in der Textfassung", () => {
+  const { html, text } = bauen({ profilKohorten: profilTage, yesterdayLabel: "02.12.2026" });
+  const i = html.indexOf("Patientenprofile je Tag");
+  assert(i > 0, "Diagramm fehlt");
+  assert(i > html.indexOf("Anfragen je Tag") && i < html.indexOf("Besucher je Tag"), "steht zwischen Anfragen und Besuchern");
+  const k = html.slice(i, html.indexOf("</table>\n  </td></tr>", i));
+  assertStringIncludes(k, "4 Profile in 2 Tagen: 1 über Google, 2 über Facebook/Instagram, 1 ohne Werbung.");
+  assertStringIncludes(k, "Ein Profil zählt am Tag, an dem es ausgefüllt wurde, auch wenn die Anfrage älter ist.");
+  // Balken 01.12.: Google unten, darüber Facebook (oben zuerst gezeichnet)
+  const balken = k.slice(k.indexOf(`valign="bottom"`));
+  assert(balken.indexOf(FARBE.facebook) < balken.indexOf(FARBE.google), "Facebook über Google");
+  assertStringIncludes(text, "PATIENTENPROFILE JE TAG, am Tag des Ausfüllens (Google / Facebook / ohne Werbung = gesamt)");
+  assertStringIncludes(text, "  02.12.  0 / 0 / 1 = 1");
+});
+
+Deno.test("Profile je Tag nicht lesbar ⇒ sichtbar im Diagramm und in der Textfassung", () => {
+  const { html, text } = bauen({ profilKohorten: { error: "lead_events: timeout" } });
+  assertStringIncludes(html, "Nicht lesbar: lead_events: timeout");
+  assertStringIncludes(text, "PATIENTENPROFILE JE TAG: nicht lesbar: lead_events: timeout");
+});
+
+Deno.test("Profile-Kachel: Schnitt statt Quote (Profile zählen am Tag des Ausfüllens), Zählregel im Fußtext", () => {
+  const { html } = bauen();
+  const k = karteVon(html, "Alle Kanäle</td>");
+  assertStringIncludes(k, "Ø 3,7");
+  assert(!k.includes("&nbsp;% &middot; Ø"), "keine Quote Profile ÷ Anfragen mehr");
+  assertStringIncludes(html, "Profil = Patientenprofil, gezählt am Tag, an dem es ausgefüllt wurde, auch wenn die Anfrage älter ist.");
+  assertStringIncludes(html, "Profile am Tag des Ausfüllens. Ein Kontakt ohne Kostenrechner");
+});

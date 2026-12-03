@@ -10,7 +10,7 @@
 // Zahlen wenig aussagen wenn Traffic schwankt.
 
 import { PORTAL_PREISE, UPLOAD_ALARM_STUNDEN } from "./queries.ts";
-import type { BesucherKohorte, DailyStats, FacebookStand, LeadKohorte, MetaSpend, PeriodStats } from "./queries.ts";
+import type { BesucherKohorte, DailyStats, FacebookStand, LeadKohorte, MetaSpend, PeriodStats, ProfilKohorte } from "./queries.ts";
 
 // Spiegelt MultiStepForm.getStepId() — 9 Schritte (Betreuungsbeginn /
 // care_start_timing wurde aus dem Funnel entfernt, Kontaktformular ist
@@ -78,8 +78,8 @@ export function uploadZusammenfassung(u: {
    und Facebook/Instagram gleichwertig mit Kosten, Anfragen, € je Anfrage,
    Profilen, € je Profil; danach der Weg je Kanal; moderne Optik.
    Begriffe: Anfrage = Preis im Kostenrechner angefordert. Kontakt = Facebook-
-   Formular ohne Kostenrechner (kein Lead). Profil = Patientenprofil zu einer
-   Anfrage dieses Tages (Registry #179).
+   Formular ohne Kostenrechner (kein Lead). Profil = Patientenprofil, gezählt am
+   Tag, an dem es ausgefüllt wurde, auch zu älteren Anfragen (Registry #183).
    E-MAIL-REGELN: kein JavaScript, kein SVG, keine Web-Fonts, kein Flex/Grid —
    Outlook rendert mit der Word-Engine, Gmail entfernt <style>-Blöcke. Deshalb
    verschachtelte Tabellen, Inline-Styles, Balken als eingefärbte Zellen.
@@ -134,10 +134,14 @@ export function buildReportEmail(opts: {
   besucherKohorten?: BesucherKohorte[];
   /** Registry #175/#182 — Facebook-Wege (Kontakt → Kostenrechner → Profil). */
   facebook?: FacebookStand | null;
+  /** Registry #183 — Patientenprofile je Tag nach Kanal; `error` = nicht lesbar (Diagramm sagt es). */
+  profilKohorten?: ProfilKohorte[] | { error: string };
 }): { subject: string; html: string; text: string } {
   const { yesterday, period, yesterdayLabel, periodLabel, totalLeads, bookedCustomers, totalBookings, siteUrl, mailHealth, buchungHealth, uploadHealth, prevPeriod, agentNotes, adsSpend } = opts;
   const leadKohorten = opts.leadKohorten ?? [];
   const besucherKohorten = opts.besucherKohorten ?? [];
+  const profilFehler = opts.profilKohorten && "error" in opts.profilKohorten ? opts.profilKohorten.error : null;
+  const profilKohorten: ProfilKohorte[] = Array.isArray(opts.profilKohorten) ? opts.profilKohorten : [];
   const meta = opts.metaSpend ?? null;
   const fb = opts.facebook ?? null;
 
@@ -278,7 +282,10 @@ export function buildReportEmail(opts: {
       </td></tr>`;
   const pfeilAnfragen = anfragenAvg <= 0 ? "" : anfragenY >= anfragenAvg * 1.1 ? ` <span style="color:#34D399;">&#9650;</span>`
     : anfragenY <= anfragenAvg * 0.9 ? ` <span style="color:#F87171;">&#9660;</span>` : "";
-  const profilQuote = anfragenY > 0 ? (profileY / anfragenY) * 100 : 0;
+  // Profile zählen am Tag des Ausfüllens (#183): eine Quote „Profile ÷ Anfragen gestern“ hätte zwei verschiedene Gruppen.
+  const profileAvg = period.patientDataSaved.avg;
+  const pfeilProfile = profileAvg <= 0 ? "" : profileY >= profileAvg * 1.1 ? ` <span style="color:#34D399;">&#9650;</span>`
+    : profileY <= profileAvg * 0.9 ? ` <span style="color:#F87171;">&#9660;</span>` : "";
   const karteAlle = karte({
     titel: "Alle Kanäle", dunkel: true,
     rechts: euro(werbungY),
@@ -287,7 +294,7 @@ export function buildReportEmail(opts: {
     zellen:
       zelle("Anfragen", String(anfragenY), `Ø ${zahl(anfragenAvg, 1)}${pfeilAnfragen}`, { erste: true, dunkel: true }) +
       zelle("€/Anfrage", werbungVollstaendig ? jeStueck(werbungY, werbeAnfragenY) : "–", `aus Werbung: ${werbeAnfragenY}`, { dunkel: true }) +
-      zelle("Profile", String(profileY), anfragenY > 0 ? `${zahl(profilQuote)}&nbsp;% &middot; Ø ${zahl(period.convProfilLead)}&nbsp;%` : "–", { dunkel: true }) +
+      zelle("Profile", String(profileY), `Ø ${zahl(profileAvg, 1)}${pfeilProfile}`, { dunkel: true }) +
       zelle("€/Profil", werbungVollstaendig ? jeStueck(werbungY, werbeProfileY) : "–", `aus Werbung: ${werbeProfileY}`, { dunkel: true }),
     unten: balkenAnteile,
   });
@@ -323,7 +330,7 @@ export function buildReportEmail(opts: {
   const summenFormel = (werte: number[], gesamt: number) => `${werte.join(" + ")} = ${gesamt}`;
   const werteA = [kanalG.anfragen, kanalF.anfragen, kanalO.anfragen, ...(mitEinkauf ? [kanalE.anfragen] : [])];
   const werteP = [kanalG.profile, kanalF.profile, kanalO.profile, ...(mitEinkauf ? [kanalE.profile] : [])];
-  const summenText = `Anfrage = Preis im Kostenrechner angefordert. Profil = Patientenprofil zu einer Anfrage dieses Tages. `
+  const summenText = `Anfrage = Preis im Kostenrechner angefordert, gezählt am Tag der Anfrage. Profil = Patientenprofil, gezählt am Tag, an dem es ausgefüllt wurde, auch wenn die Anfrage älter ist. `
     + `Die Kanäle ergeben zusammen „Alle Kanäle“: ${summenFormel(werteA, anfragenY)} Anfragen, ${summenFormel(werteP, profileY)} Profile. `
     + `€/Anfrage oben = Werbekosten (Google + Meta) geteilt durch die Anfragen aus Werbung.`;
   const summenWarnung = summenOk ? "" : fussnote(`<span style="color:${FARBE.schlecht};font-weight:600;">Achtung: Die Kanäle ergeben ${summeAnfragenKanaele} Anfragen und ${summeProfileKanaele} Profile, oben stehen ${anfragenY} und ${profileY}. Zählung prüfen.</span>`);
@@ -373,7 +380,7 @@ export function buildReportEmail(opts: {
       })(),
     !fb || fb.error ? "" : `Weg 1 + Weg 2 = Anfragen aus Facebook/Instagram oben (gestern ${fb.gestern.weg1Anfragen} + ${fb.gestern.weg2Anfragen} = ${fb.gestern.leads}, `
       + `${period.tage} Tage ${fb.periode.weg1Anfragen} + ${fb.periode.weg2Anfragen} = ${fb.periode.leads}). Kontakte zählen am Tag des Formulars, `
-      + `Kostenrechner und Profil am Tag der Anfrage. Ein Kontakt ohne Kostenrechner ist noch keine Anfrage.`);
+      + `Kostenrechner am Tag der Anfrage, Profile am Tag des Ausfüllens. Ein Kontakt ohne Kostenrechner ist noch keine Anfrage.`);
   const klicksY = adsSpend?.clicksYesterday;
   const klicksP = adsSpend?.clicksPeriod;
   const googleMax = Math.max(1, klicksY ?? 0, kanalG.anfragen);
@@ -383,7 +390,7 @@ export function buildReportEmail(opts: {
       wegZeile("Kostenrechner ausgefüllt", klicksY === undefined ? 0 : 14, kanalG.anfragen, periodeG.anfragen, googleMax, FARBE.google) +
       wegZeile("Patientenprofil", klicksY === undefined ? 14 : 28, kanalG.profile, periodeG.profile, googleMax, "#60A5FA"),
     ),
-    `Klicks laut Google Ads. Eine Anfrage zählt zu Google, wenn sie die Klick-Kennung einer Google-Anzeige trägt.`);
+    `Klicks laut Google Ads. Eine Anfrage zählt zu Google, wenn sie die Klick-Kennung einer Google-Anzeige trägt. Profile zählen am Tag des Ausfüllens.`);
 
   // ── Verlauf 14 Tage ────────────────────────────────────────────────────
   const diagrammKarte = (titel: string, legende: string, inhalt: string, fuss: string) => `
@@ -424,8 +431,31 @@ export function buildReportEmail(opts: {
         { n: k.eingekauft ?? 0, farbe: FARBE.eingekauft },
       ], k.leads, anfragenMax, k.leads ? String(k.leads) : "", k.label.slice(0, 5), i === leadKohorten.length - 1)).join("")
     }</tr></table>`,
-    `${leadKohorten.reduce((s, k) => s + k.mitProfil, 0)} von ${leadKohorten.reduce((s, k) => s + k.leads, 0)} Anfragen der ${leadKohorten.length} Tage haben ein Patientenprofil. Die letzten zwei Tage können noch wachsen.`,
+    `${leadKohorten.reduce((s, k) => s + k.mitProfil, 0)} von ${leadKohorten.reduce((s, k) => s + k.leads, 0)} Anfragen der ${leadKohorten.length} Tage haben inzwischen ein Patientenprofil.`,
   );
+  /* Registry #183 (Martin 03.12.2026): „wie viele Patientenprofile täglich reinkommen … nach Social Media und Werbung
+     und ohne Werbung in einem Balken". Gezählt am Tag des Ausfüllens, Kanal von der Anfrage. */
+  const profilMax = Math.max(1, ...profilKohorten.map((k) => k.gesamt));
+  const profilSumme = (f: (k: ProfilKohorte) => number) => profilKohorten.reduce((s, k) => s + f(k), 0);
+  const mitProfilEinkauf = profilKohorten.some((k) => k.eingekauft > 0);
+  const chartProfile = profilFehler
+    ? diagrammKarte("Patientenprofile je Tag", "", `<p style="margin:0 4px;font-size:12px;color:${FARBE.schlecht};">Nicht lesbar: ${esc(profilFehler)}</p>`, "")
+    : profilKohorten.length === 0 ? "" : diagrammKarte(
+      "Patientenprofile je Tag",
+      [legendePunkt(FARBE.google, "Google"), legendePunkt(FARBE.facebook, "Facebook/Instagram"), legendePunkt(FARBE.ohne, "ohne Werbung"),
+        ...(mitProfilEinkauf ? [legendePunkt(FARBE.eingekauft, "eingekauft")] : [])].join("&nbsp;&nbsp;"),
+      `<table width="100%" cellpadding="0" cellspacing="0" role="presentation"><tr>${
+        profilKohorten.map((k, i) => saeule([
+          { n: k.google, farbe: FARBE.google },
+          { n: k.facebook, farbe: FARBE.facebook },
+          { n: k.ohne, farbe: FARBE.ohne },
+          { n: k.eingekauft, farbe: FARBE.eingekauft },
+        ], k.gesamt, profilMax, k.gesamt ? String(k.gesamt) : "", k.label.slice(0, 5), i === profilKohorten.length - 1)).join("")
+      }</tr></table>`,
+      `${profilSumme((k) => k.gesamt)} Profile in ${profilKohorten.length} Tagen: ${profilSumme((k) => k.google)} über Google, `
+        + `${profilSumme((k) => k.facebook)} über Facebook/Instagram, ${profilSumme((k) => k.ohne)} ohne Werbung`
+        + `${mitProfilEinkauf ? `, ${profilSumme((k) => k.eingekauft)} eingekauft` : ""}. Ein Profil zählt am Tag, an dem es ausgefüllt wurde, auch wenn die Anfrage älter ist.`,
+    );
   const besMax = Math.max(1, ...besucherKohorten.map((k) => k.besucher));
   const besGes = besucherKohorten.reduce((s, k) => s + k.besucher, 0);
   const besAds = besucherKohorten.reduce((s, k) => s + k.ausAds, 0);
@@ -512,6 +542,7 @@ export function buildReportEmail(opts: {
   ${googleWeg}
   ${abschnitt(`Verlauf ${Math.max(leadKohorten.length, besucherKohorten.length) || 14} Tage`)}
   ${chartAnfragen}
+  ${chartProfile}
   ${chartBesucher}
   ${chartConv}
   ${notizenHtml}
@@ -563,6 +594,10 @@ ${klicksY === undefined ? "" : `  Klicks auf Anzeigen           ${klicksY} / ${k
 ANFRAGEN JE TAG (Google / Facebook / ohne Werbung${leadKohorten.some((k) => (k.eingekauft ?? 0) > 0) ? " / eingekauft" : ""} = gesamt)
 ${leadKohorten.map((k) => `  ${k.label}  ${k.google ?? 0} / ${k.facebook ?? 0} / ${k.ohne ?? 0}${leadKohorten.some((x) => (x.eingekauft ?? 0) > 0) ? ` / ${k.eingekauft ?? 0}` : ""} = ${k.leads}`).join("\n")}
 
+${profilFehler ? `PATIENTENPROFILE JE TAG: nicht lesbar: ${profilFehler}
+` : profilKohorten.length === 0 ? "" : `PATIENTENPROFILE JE TAG, am Tag des Ausfüllens (Google / Facebook / ohne Werbung${mitProfilEinkauf ? " / eingekauft" : ""} = gesamt)
+${profilKohorten.map((k) => `  ${k.label}  ${k.google} / ${k.facebook} / ${k.ohne}${mitProfilEinkauf ? ` / ${k.eingekauft}` : ""} = ${k.gesamt}`).join("\n")}
+`}
 BESUCHER JE TAG (über Google-Anzeigen / gesamt)
 ${besucherKohorten.map((k) => `  ${k.label}  ${String(k.ausAds).padStart(3)} / ${String(k.besucher).padStart(3)}`).join("\n")}
 
