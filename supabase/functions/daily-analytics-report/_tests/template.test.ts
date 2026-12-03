@@ -240,7 +240,7 @@ Deno.test("Leads über Facebook & Instagram je Tag: geteilt nach Plattform, Face
   const k = html.slice(i, html.indexOf("</table>\n  </td></tr>", i));
   assertStringIncludes(k, "5 Leads in 2 Tagen: 3 Facebook, 1 Instagram, 1 nicht zuzuordnen.");
   assertStringIncludes(k, "Bis zum Kostenrechner kamen 2, bis zum Patientenprofil 1 (Facebook 0, Instagram 1).");
-  assertStringIncludes(k, "Meta kennzeichnet diese Links für Facebook und Instagram gleich.");
+  assertStringIncludes(k, "seit 03.12. setzt Meta „fb“ oder „ig“ ein");
   const balken = k.slice(k.indexOf(`valign="bottom"`));
   assert(balken.indexOf(FARBE.facebook) < balken.indexOf("#4267B2"), "Facebook (blau) unten, Instagram darüber");
   assertStringIncludes(text, "  01.12.  1 / 1 / 1 = 3; Profil 1");

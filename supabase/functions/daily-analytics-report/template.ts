@@ -487,7 +487,7 @@ export function buildReportEmail(opts: {
         + `Bis zum Kostenrechner kamen ${socialSumme((k) => k.rechner + k.profil)}, bis zum Patientenprofil ${socialSumme((k) => k.profil)} `
         + `(Facebook ${socialSumme((k) => k.profilFacebook)}, Instagram ${socialSumme((k) => k.profilInstagram)}). `
         + `Lead = Formular in der Anzeige oder Kostenrechner über Facebook/Instagram; jede Person zählt einmal, am Tag, an dem sie zuerst kam.`
-        + (sUnbekannt > 0 ? ` Nicht zuzuordnen = Klick auf eine Anzeige ohne Formular: Meta kennzeichnet diese Links für Facebook und Instagram gleich.` : ""),
+        + (sUnbekannt > 0 ? ` Nicht zuzuordnen = Kostenrechner ohne Formular, dessen Link die Plattform nicht nennt (Klick-Anzeigen bis 03.12.: Facebook und Instagram hatten dasselbe Kennzeichen; seit 03.12. setzt Meta „fb“ oder „ig“ ein).` : ""),
     );
   const besMax = Math.max(1, ...besucherKohorten.map((k) => k.besucher));
   const besGes = besucherKohorten.reduce((s, k) => s + k.besucher, 0);
