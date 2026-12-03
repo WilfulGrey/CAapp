@@ -77,7 +77,7 @@ export interface DailyStats {
   leadsEigene: number;
   /** Davon eingekauft (`source` = "portal:…"). */
   leadsEingekauft: number;
-  /** Patientenprofile aus eigenen Leads (Registry #179: Profile der Anfragen DIESES Tages, egal wann ausgefüllt). */
+  /** Patientenprofile aus eigenen Leads, gezählt am Tag des Ausfüllens (Registry #183). */
   profileEigene: number;
   /** Patientenprofile aus eingekauften Leads. */
   profileEingekauft: number;
@@ -85,15 +85,17 @@ export interface DailyStats {
   kostenEingekauft: number;
   /** Portale ohne hinterlegten Preis — Hinweis statt stiller Null. */
   portaleOhnePreis: string[];
-  /** Registry #179: Anfragen dieses Tages mit Patientenprofil (patient_data_saved, egal wann) — gezählt am Tag
-   *  der Anfrage wie die Leiter im Morgenbericht. Bis #179 waren es die am Tag ausgefüllten Profile, auch zu
-   *  älteren Anfragen; dadurch stand für denselben Tag oben eine andere Zahl als in „Leads je Tag“. */
+  /** Registry #183 (Martin 03.12.2026): Patientenprofile, die an DIESEM Tag ausgefüllt wurden (erstes
+   *  patient_data_saved je Lead), auch zu älteren Anfragen. #179 zählte sie am Tag der Anfrage; dadurch fiel ein
+   *  Profil, das erst nach dem Versand des Berichts kam (Beispiel 02.12.2026: Anfrage 01.12. abends, Profil 02.12. nachmittags), aus jedem
+   *  Bericht heraus. */
   patientDataSaved: number;
-  /** Registry #179: eigene Anfragen über Google-Anzeigen (Klick-Kennung) und davon mit Profil. */
+  /** Registry #179: eigene Anfragen über Google-Anzeigen (Klick-Kennung); Profile (#183) am Tag des Ausfüllens. */
   googleLeads: number;
   googleProfile: number;
   /** Registry #182: Anfragen über Facebook/Instagram (utm_source) und ohne Werbung, je mit Profil.
-   *  google + facebook + ohne = leadsEigene, Profile ebenso = profileEigene (Test sichert das ab). */
+   *  google + facebook + ohne = leadsEigene, Profile ebenso = profileEigene (Test sichert das ab).
+   *  Profile je Kanal zählen am Tag des Ausfüllens, der Kanal kommt von der Anfrage (Registry #183). */
   facebookLeads: number;
   facebookProfile: number;
   ohneLeads: number;
@@ -186,6 +188,123 @@ export async function profilLeadIdsVon(supabase: SupabaseClient, ids: string[]):
     for (const e of ev ?? []) mitProfil.add(String((e as { lead_id: string }).lead_id));
   }
   return mitProfil;
+}
+
+/* ── Profile am Tag des Ausfüllens (Registry #183, Martin 03.12.2026) ─────────────────
+   Ein am Vortag ausgefülltes Profil fehlte im Bericht; „es fehlt mir die Verteilung, wie viele Patientenprofile
+   täglich reinkommen." Ein Profil zählt am Berliner Tag seines ERSTEN patient_data_saved
+   (späteres Speichern ist Bearbeiten, kein neues Profil), der Kanal kommt von der Anfrage (kanalVon). */
+export interface ProfilEingang {
+  leadId: string;
+  /** Zeitpunkt des ersten Speicherns. */
+  zeit: string;
+  lead: { id: string; created_at: string; source?: string | null; utm_source?: string | null; utm_medium?: string | null;
+    gclid?: string | null; gbraid?: string | null; wbraid?: string | null; email?: string | null;
+    vorname?: string | null; nachname?: string | null; ist_test?: boolean | null };
+}
+
+/** Rein: frühestes Speichern je Lead im Fenster; Leads, die schon vorher gespeichert hatten, fallen heraus. */
+export function erstesSpeichernImFenster(
+  ereignisse: Array<{ lead_id: string; created_at: string }>,
+  schonVorher: Set<string>,
+): Map<string, string> {
+  const erstes = new Map<string, string>();
+  for (const e of ereignisse) {
+    const id = String(e.lead_id);
+    if (schonVorher.has(id)) continue;
+    const bisher = erstes.get(id);
+    if (!bisher || new Date(e.created_at).getTime() < new Date(bisher).getTime()) erstes.set(id, e.created_at);
+  }
+  return erstes;
+}
+
+export type ProfilKanal = Kanal | "eingekauft";
+export function profilKanal(lead: ProfilEingang["lead"]): ProfilKanal {
+  if (String(lead.source ?? "").toLowerCase().startsWith("portal:")) return "eingekauft";
+  return kanalVon(lead);
+}
+
+/** Rein: Profile je Kanal. google + facebook + ohne + eingekauft = Anzahl der Eingänge. */
+export function profileJeKanal(eingaenge: ProfilEingang[]): Record<ProfilKanal, number> {
+  const n: Record<ProfilKanal, number> = { google: 0, facebook: 0, ohne: 0, eingekauft: 0 };
+  for (const e of eingaenge) n[profilKanal(e.lead)]++;
+  return n;
+}
+
+/** Erste Profile zwischen `von` und `bis` mit der Anfrage dazu, Testleads heraus. */
+export async function fetchProfilEingaenge(supabase: SupabaseClient, von: string, bis: string): Promise<ProfilEingang[]> {
+  const SEITE = 1000;
+  const ereignisse: Array<{ lead_id: string; created_at: string }> = [];
+  for (let ab = 0; ; ab += SEITE) {
+    const { data, error } = await supabase
+      .from("lead_events").select("lead_id, created_at").eq("event_type", "patient_data_saved")
+      .gte("created_at", von).lt("created_at", bis).order("created_at").range(ab, ab + SEITE - 1);
+    if (error) throw new Error(`lead_events (Profile im Zeitraum): ${error.message}`);
+    const teil = (data ?? []) as Array<{ lead_id: string; created_at: string }>;
+    ereignisse.push(...teil);
+    if (teil.length < SEITE) break;
+  }
+  const ids = [...new Set(ereignisse.map((e) => String(e.lead_id)))];
+  const schonVorher = new Set<string>();
+  const leads = new Map<string, ProfilEingang["lead"]>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const teil = ids.slice(i, i + 200);
+    const { data: frueher, error: fErr } = await supabase
+      .from("lead_events").select("lead_id").eq("event_type", "patient_data_saved").lt("created_at", von).in("lead_id", teil);
+    if (fErr) throw new Error(`lead_events (Profile vorher): ${fErr.message}`);
+    for (const e of frueher ?? []) schonVorher.add(String((e as { lead_id: string }).lead_id));
+    const { data: zeilen, error: lErr } = await supabase
+      .from("leads")
+      .select("id, created_at, source, utm_source, utm_medium, gclid, gbraid, wbraid, email, vorname, nachname, ist_test")
+      .in("id", teil);
+    if (lErr) throw new Error(`leads (Profile): ${lErr.message}`);
+    for (const l of zeilen ?? []) leads.set(String((l as { id: string }).id), l as ProfilEingang["lead"]);
+  }
+  const eingaenge: ProfilEingang[] = [];
+  for (const [leadId, zeit] of erstesSpeichernImFenster(ereignisse, schonVorher)) {
+    const lead = leads.get(leadId);
+    if (!lead || lead.ist_test || !isRealLead(lead)) continue;
+    eingaenge.push({ leadId, zeit, lead });
+  }
+  return eingaenge;
+}
+
+export interface ProfilKohorte {
+  /** TT.MM. */
+  label: string;
+  /** YYYY-MM-DD (Berlin) */
+  iso: string;
+  gesamt: number;
+  google: number;
+  facebook: number;
+  ohne: number;
+  eingekauft: number;
+}
+
+/** Rein: Eingänge nach Berliner Tag und Kanal, leere Tage bleiben stehen. */
+export function profileJeTag(eingaenge: ProfilEingang[], tage: Array<{ label: string; iso: string }>): ProfilKohorte[] {
+  const ergebnis = tage.map((t) => ({ label: t.label, iso: t.iso, gesamt: 0, google: 0, facebook: 0, ohne: 0, eingekauft: 0 }));
+  const nachIso = new Map(ergebnis.map((k) => [k.iso, k]));
+  for (const e of eingaenge) {
+    const iso = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(new Date(e.zeit));
+    const k = nachIso.get(iso);
+    if (!k) continue;
+    k.gesamt++;
+    k[profilKanal(e.lead)]++;
+  }
+  return ergebnis;
+}
+
+export async function fetchProfilKohorten(supabase: SupabaseClient, daysBack: number): Promise<ProfilKohorte[]> {
+  const tage: Array<{ label: string; iso: string }> = [];
+  for (let i = daysBack; i >= 1; i--) {
+    const r = berlinDayRange(i);
+    tage.push({ label: r.label.slice(0, 6), iso: r.iso });
+  }
+  const eingaenge = await fetchProfilEingaenge(supabase, berlinDayRange(daysBack).start, berlinDayRange(1).end);
+  return profileJeTag(eingaenge, tage);
 }
 
 export async function fetchDailyStats(
@@ -317,26 +436,24 @@ export async function fetchDailyStats(
     .lt("created_at", end);
   if (leErr) throw new Error(`lead_events: ${leErr.message}`);
 
-  /* Profile (Registry #179): Anfragen DIESES Tages mit Profil, egal wann ausgefüllt — dieselbe Regel wie
-     „Leads je Tag“ und die Leiter im Morgenbericht. Getrennt nach eigen/eingekauft (Martin 05.09.2026). */
-  const mitProfil = await profilLeadIdsVon(supabase, echteLeads.map((l) => String((l as { id: string }).id)));
-  let profileEigene = 0;
-  let profileEingekauft = 0;
+  /* Anfragen je Kanal am Tag der Anfrage. Profile (Registry #183) am Tag des Ausfüllens, auch zu älteren
+     Anfragen, Kanal von der Anfrage; getrennt nach eigen/eingekauft (Martin 05.09.2026). */
   let googleLeads = 0;
-  let googleProfile = 0;
   let facebookLeads = 0;
-  let facebookProfile = 0;
   let ohneLeads = 0;
-  let ohneProfile = 0;
   for (const l of echteLeads) {
-    const hat = mitProfil.has(String((l as { id: string }).id));
-    if (istEingekauft(l)) { if (hat) profileEingekauft++; continue; }
-    if (hat) profileEigene++;
+    if (istEingekauft(l)) continue;
     const kanal = kanalVon(l as Record<string, string | null>);
-    if (kanal === "google") { googleLeads++; if (hat) googleProfile++; }
-    else if (kanal === "facebook") { facebookLeads++; if (hat) facebookProfile++; }
-    else { ohneLeads++; if (hat) ohneProfile++; }
+    if (kanal === "google") googleLeads++;
+    else if (kanal === "facebook") facebookLeads++;
+    else ohneLeads++;
   }
+  const profileKanal = profileJeKanal(await fetchProfilEingaenge(supabase, start, end));
+  const googleProfile = profileKanal.google;
+  const facebookProfile = profileKanal.facebook;
+  const ohneProfile = profileKanal.ohne;
+  const profileEingekauft = profileKanal.eingekauft;
+  const profileEigene = googleProfile + facebookProfile + ohneProfile;
 
   /* Einkaufskosten des Tages: Preis je eingekauftem Lead, summiert. Portale
      ohne hinterlegten Preis landen in `portaleOhnePreis` — ein fehlender Preis
@@ -1084,18 +1201,7 @@ export async function fetchLeadCohorts(
   const ids = echte.map((l: any) => l.id);
 
   // Profile ohne Zeitfenster: das Ereignis darf beliebig viel später liegen.
-  const mitProfil = new Set<string>();
-  for (let i = 0; i < ids.length; i += 200) {
-    const teil = ids.slice(i, i + 200);
-    if (teil.length === 0) break;
-    const { data: ev, error: eErr } = await supabase
-      .from("lead_events")
-      .select("lead_id")
-      .eq("event_type", "patient_data_saved")
-      .in("lead_id", teil);
-    if (eErr) throw new Error(`lead_events (Kohorten): ${eErr.message}`);
-    for (const e of ev ?? []) mitProfil.add((e as any).lead_id);
-  }
+  const mitProfil = await profilLeadIdsVon(supabase, ids);
 
   // Gerüst über alle Tage, damit leere Tage als Lücke sichtbar bleiben
   // statt aus dem Diagramm zu verschwinden.
@@ -1142,6 +1248,7 @@ export async function fetchLeadCohorts(
 export interface FacebookZahlen {
   /** Anfragen über Facebook/Instagram (utm_source) = weg1Anfragen + weg2Anfragen, am Tag der Anfrage. */
   leads: number;
+  /** Profile zu Facebook-Anfragen am Tag des Ausfüllens (Registry #183) = weg1Profile + weg2Profile. */
   mitProfil: number;
   /** Formular-Kontakte (fb_leads) am Tag des Formulars — noch keine Anfragen. */
   kontakte: number;
@@ -1169,10 +1276,13 @@ const leereFacebookZahlen = (): FacebookZahlen => ({
 
 /** Reine Zählung (getestet): Anfragen und Kontakte zwischen `von` und `bis`, „gestern" ab `gesternVon`.
  *  `kontakte` = ALLE Formular-Kontakte (auch ältere), gezählt wird nur, was im Fenster liegt; die älteren
- *  braucht es, um eine Anfrage Weg 1 zuzuordnen, deren Formular vor dem Fenster lag. */
+ *  braucht es, um eine Anfrage Weg 1 zuzuordnen, deren Formular vor dem Fenster lag.
+ *  Profile (Registry #183) zählen zur Zeit aus `profilZeiten` (erstes Speichern), nicht am Tag der Anfrage;
+ *  `leads` muss deshalb auch ältere Anfragen enthalten, deren Profil im Fenster liegt. */
 export function zaehleFacebook(eingabe: {
   leads: Array<{ id: string; created_at: string; utm_source?: string | null; utm_medium?: string | null; email?: string | null; vorname?: string | null; nachname?: string | null; ist_test?: boolean | null }>;
-  profilLeadIds: Set<string>;
+  /** Lead-ID → Zeitpunkt des ersten Profils. */
+  profilZeiten: Map<string, string>;
   kontakte: Array<{ created_time: string; name?: string | null; email?: string | null; status?: string | null; lead_id?: string | null }>;
   /** E-Mail (klein) → Anlagezeitpunkte echter Leads mit dieser Adresse. */
   leadMails: Map<string, string[]>;
@@ -1200,12 +1310,14 @@ export function zaehleFacebook(eingabe: {
     const weg1 = FORMULAR_MEDIEN.includes(String(l.utm_medium ?? "").trim().toLowerCase())
       || verknuepft.has(l.id)
       || (ersterKontakt.has(mail) && ersterKontakt.get(mail)! <= new Date(l.created_at).getTime());
-    const hat = eingabe.profilLeadIds.has(l.id);
     for (const z of fenster(l.created_at)) {
       z.leads++;
-      if (hat) z.mitProfil++;
-      if (weg1) { z.weg1Anfragen++; if (hat) z.weg1Profile++; }
-      else { z.weg2Anfragen++; if (hat) z.weg2Profile++; }
+      if (weg1) z.weg1Anfragen++; else z.weg2Anfragen++;
+    }
+    const profilZeit = eingabe.profilZeiten.get(l.id);
+    for (const z of profilZeit ? fenster(profilZeit) : []) {
+      z.mitProfil++;
+      if (weg1) z.weg1Profile++; else z.weg2Profile++;
     }
   }
   for (const k of echteKontakte) {
@@ -1236,8 +1348,15 @@ export async function fetchFacebook(
     .or(FACEBOOK_QUELLEN.map((q) => `utm_source.ilike.${q}`).join(","));
   if (lErr) throw new Error(`leads (Facebook): ${lErr.message}`);
 
-  const ids = (leads ?? []).map((l: any) => l.id);
-  const profilLeadIds = await profilLeadIdsVon(supabase, ids);
+  /* Profile im Fenster (Registry #183), auch zu älteren Facebook-Anfragen: deren Anfrage kommt dazu, damit der Weg
+     bestimmt werden kann; als Anfrage zählt sie nur, wenn sie selbst im Fenster liegt. */
+  const profilZeiten = new Map<string, string>();
+  const alleLeads = new Map<string, any>((leads ?? []).map((l: any) => [l.id, l]));
+  for (const e of await fetchProfilEingaenge(supabase, von, tag.end)) {
+    if (!istFacebookQuelle(e.lead.utm_source)) continue;
+    profilZeiten.set(e.leadId, e.zeit);
+    if (!alleLeads.has(e.leadId)) alleLeads.set(e.leadId, e.lead);
+  }
 
   // Alle Formular-Kontakte bis Fensterende (die Tabelle ist klein): ältere ordnen Anfragen Weg 1 zu.
   const { data: kontakte, error: kErr } = await supabase
@@ -1264,7 +1383,7 @@ export async function fetchFacebook(
     }
   }
 
-  return zaehleFacebook({ leads: (leads ?? []) as any, profilLeadIds, kontakte: (kontakte ?? []) as any, leadMails, von, gesternVon: tag.start, bis: tag.end });
+  return zaehleFacebook({ leads: [...alleLeads.values()], profilZeiten, kontakte: (kontakte ?? []) as any, leadMails, von, gesternVon: tag.start, bis: tag.end });
 }
 
 /* ── Meta-Werbekosten (Registry #182, Martin 02.12.2026: „Facebook-Kosten fehlen") ──────────
