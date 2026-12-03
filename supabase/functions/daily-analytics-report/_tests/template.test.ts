@@ -218,3 +218,12 @@ Deno.test("Profile-Kachel: Schnitt statt Quote (Profile zählen am Tag des Ausf�
   assertStringIncludes(html, "Profil = Patientenprofil, gezählt am Tag, an dem es ausgefüllt wurde, auch wenn die Anfrage älter ist.");
   assertStringIncludes(html, "Profile am Tag des Ausfüllens. Ein Kontakt ohne Kostenrechner");
 });
+
+Deno.test("Einzahl bei genau 1: Betreff, Summenzeile, Textfassung", () => {
+  const { subject, html, text } = bauen({ yesterday: tag({ wizardCompleted: 1, leadsEigene: 1, googleLeads: 1, facebookLeads: 0, ohneLeads: 0,
+    patientDataSaved: 1, profileEigene: 1, googleProfile: 0, facebookProfile: 0, ohneProfile: 1 }) });
+  assertStringIncludes(subject, "· 1 Anfrage · 1 Profil ·");
+  assertStringIncludes(html, "1 + 0 + 0 = 1 Anfrage, 0 + 0 + 1 = 1 Profil.");
+  assertStringIncludes(text, "Alle Kanäle: 1 Anfrage (Ø");
+  assertStringIncludes(text, "Summe: 1 + 0 + 0 = 1 Anfrage, 0 + 0 + 1 = 1 Profil");
+});

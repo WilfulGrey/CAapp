@@ -106,6 +106,8 @@ const zahl = (n: number, k = 0) => n.toLocaleString("de-DE", { minimumFractionDi
 const euro = (n: number) => `${zahl(n, 2)}&nbsp;€`;
 const euroText = (n: number) => `${zahl(n, 2)} €`;
 const jeStueck = (kosten: number | null, anzahl: number) => (kosten === null || anzahl <= 0 ? "–" : zahl(kosten / anzahl, 2));
+/** „1 Profil“, „4 Profile“ — Einzahl nur bei genau 1. */
+const wort = (n: number, eins: string, viele: string) => (n === 1 ? eins : viele);
 const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 interface KanalZahlen { anfragen: number; profile: number }
@@ -331,7 +333,7 @@ export function buildReportEmail(opts: {
   const werteA = [kanalG.anfragen, kanalF.anfragen, kanalO.anfragen, ...(mitEinkauf ? [kanalE.anfragen] : [])];
   const werteP = [kanalG.profile, kanalF.profile, kanalO.profile, ...(mitEinkauf ? [kanalE.profile] : [])];
   const summenText = `Anfrage = Preis im Kostenrechner angefordert, gezählt am Tag der Anfrage. Profil = Patientenprofil, gezählt am Tag, an dem es ausgefüllt wurde, auch wenn die Anfrage älter ist. `
-    + `Die Kanäle ergeben zusammen „Alle Kanäle“: ${summenFormel(werteA, anfragenY)} Anfragen, ${summenFormel(werteP, profileY)} Profile. `
+    + `Die Kanäle ergeben zusammen „Alle Kanäle“: ${summenFormel(werteA, anfragenY)} ${wort(anfragenY, "Anfrage", "Anfragen")}, ${summenFormel(werteP, profileY)} ${wort(profileY, "Profil", "Profile")}. `
     + `€/Anfrage oben = Werbekosten (Google + Meta) geteilt durch die Anfragen aus Werbung.`;
   const summenWarnung = summenOk ? "" : fussnote(`<span style="color:${FARBE.schlecht};font-weight:600;">Achtung: Die Kanäle ergeben ${summeAnfragenKanaele} Anfragen und ${summeProfileKanaele} Profile, oben stehen ${anfragenY} und ${profileY}. Zählung prüfen.</span>`);
 
@@ -452,7 +454,7 @@ export function buildReportEmail(opts: {
           { n: k.eingekauft, farbe: FARBE.eingekauft },
         ], k.gesamt, profilMax, k.gesamt ? String(k.gesamt) : "", k.label.slice(0, 5), i === profilKohorten.length - 1)).join("")
       }</tr></table>`,
-      `${profilSumme((k) => k.gesamt)} Profile in ${profilKohorten.length} Tagen: ${profilSumme((k) => k.google)} über Google, `
+      `${profilSumme((k) => k.gesamt)} ${wort(profilSumme((k) => k.gesamt), "Profil", "Profile")} in ${profilKohorten.length} Tagen: ${profilSumme((k) => k.google)} über Google, `
         + `${profilSumme((k) => k.facebook)} über Facebook/Instagram, ${profilSumme((k) => k.ohne)} ohne Werbung`
         + `${mitProfilEinkauf ? `, ${profilSumme((k) => k.eingekauft)} eingekauft` : ""}. Ein Profil zählt am Tag, an dem es ausgefüllt wurde, auch wenn die Anfrage älter ist.`,
     );
@@ -503,7 +505,7 @@ export function buildReportEmail(opts: {
     </table>
   </td></tr>`;
 
-  const subject = `${mailAlarm || buchungAlarm || uploadAlarm ? "🚨 " : ""}📊 Primundus Daily — ${yesterdayLabel} · ${anfragenY} Anfragen · ${profileY} Profile · ${verdict.wort} ${trend.pfeil}`;
+  const subject = `${mailAlarm || buchungAlarm || uploadAlarm ? "🚨 " : ""}📊 Primundus Daily — ${yesterdayLabel} · ${anfragenY} ${wort(anfragenY, "Anfrage", "Anfragen")} · ${profileY} ${wort(profileY, "Profil", "Profile")} · ${verdict.wort} ${trend.pfeil}`;
 
   const html = `<!DOCTYPE html>
 <html lang="de">
@@ -570,13 +572,13 @@ export function buildReportEmail(opts: {
 ${verdict.emoji} ${verdict.wort} · Trend ${trend.pfeil} ${trend.text.replace(/&nbsp;/g, " ")} · ${besucherY} Besucher (Ø ${zahl(besucherAvg)})
 ${mailAlarm ? `🚨 Mail-System: ${mailHealth!.failed24h} fehlgeschlagen (24 h), ${mailHealth!.overduePending} überfällig\n` : ""}${buchungHealth ? (buchungHealth.error ? `🚨 Buchungs-Check nicht lesbar: ${buchungHealth.error}\n` : buchungHealth.offen > 0 ? `🚨 Buchung nicht in Mamamia sichtbar: ${buchungHealth.offen} offen\n` : `Buchungs-Check: 0 offen.\n`) : ""}${uploadHealth ? `${uploadAlarm ? "🚨 " : ""}${uploadZeile}\n` : ""}
 GESTERN AUF EINEN BLICK
-  Alle Kanäle: ${anfragenY} Anfragen (Ø ${zahl(anfragenAvg, 1)}), ${profileY} Profile
+  Alle Kanäle: ${anfragenY} ${wort(anfragenY, "Anfrage", "Anfragen")} (Ø ${zahl(anfragenAvg, 1)}), ${profileY} ${wort(profileY, "Profil", "Profile")}
     Werbung ${werbungVollstaendig ? `${euroText(werbungY)} (${period.tage} T: ${euroText(werbungP)}) · ${tJe(werbungY, werbeAnfragenY)} je Anfrage aus Werbung (${werbeAnfragenY}) · ${tJe(werbungY, werbeProfileY)} je Profil aus Werbung (${werbeProfileY})` : `unvollständig (${googleY === null ? "Google " : ""}${metaY === null ? "Meta " : ""}nicht lesbar)`}
 ${tZeile("Google-Anzeigen", googleY, googleP, "nicht lesbar", kanalG, periodeG)}
 ${tZeile("Facebook & Instagram", metaY, metaP, `nicht lesbar${meta?.error ? ` (${meta.error.slice(0, 80)})` : ""}`, kanalF, periodeF)}
   Ohne Werbung
     ${mz(kanalO.anfragen, "Anfrage", "Anfragen")} · ${mz(kanalO.profile, "Profil", "Profile")} · ${period.tage} Tage: ${mz(periodeO.anfragen, "Anfrage", "Anfragen")} · ${mz(periodeO.profile, "Profil", "Profile")}
-${mitEinkauf ? `${tZeile("Eingekaufte Leads (Portale)", einkaufY, einkaufP, "", kanalE, periodeE)}\n` : ""}  Summe: ${summenFormel(werteA, anfragenY)} Anfragen, ${summenFormel(werteP, profileY)} Profile${summenOk ? "" : "  ⚠️ geht nicht auf, Zählung prüfen"}
+${mitEinkauf ? `${tZeile("Eingekaufte Leads (Portale)", einkaufY, einkaufP, "", kanalE, periodeE)}\n` : ""}  Summe: ${summenFormel(werteA, anfragenY)} ${wort(anfragenY, "Anfrage", "Anfragen")}, ${summenFormel(werteP, profileY)} ${wort(profileY, "Profil", "Profile")}${summenOk ? "" : "  ⚠️ geht nicht auf, Zählung prüfen"}
 
 ${fb && !fb.error ? `FACEBOOK & INSTAGRAM: VOM KONTAKT ZUM PROFIL (gestern / ${period.tage} Tage)
   Weg 1: Formular in der Anzeige
