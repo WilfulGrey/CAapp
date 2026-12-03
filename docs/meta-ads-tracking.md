@@ -15,6 +15,18 @@ an; der Rechner speichert diese Werte an jeder Anfrage (`lib/analytics.ts`
 Cookie-Zustimmung**. Das ist die vollständige Zählung der Meta-Anfragen; der
 Pixel sieht nur die Besucher mit Marketing-Einwilligung.
 
+**Plattform im Link (seit 03.12.2026, Registry #183):** Die drei Anzeigen der Kampagne
+„Primundus Link-Klicks 11-2026" tragen
+`utm_source={{site_source_name}}&utm_medium=paid_social&utm_campaign=meta-klicks-2026-11&utm_content={{ad.name}}`.
+Meta setzt `fb` oder `ig` ein (die Kampagne läuft nur auf Facebook und Instagram; `msg`/`an`
+wären bei anderen Platzierungen möglich und würden heute als „ohne Werbung" zählen). Daily
+und Morgenbericht erkennen `facebook`, `instagram`, `fb`, `ig` (`FACEBOOK_QUELLEN` bzw.
+`META_QUELLEN`). Vorher stand fest `utm_source=facebook`: Klick-Anfragen ohne Formular sind bis
+03.12. keiner Plattform zuzuordnen. Formular-Leads kennen die Plattform immer (`fb_leads.platform`).
+Beim Austausch der Creatives lehnte Meta die veraltete Sammeleinstellung
+`degrees_of_freedom_spec.creative_features_spec.standard_enhancements` ab — weglassen, die
+Einzelschalter stehen ohnehin im Spec.
+
 | | |
 |---|---|
 | Pixel-ID | `2358395084910089` (Datensatz „Primundus Kostenrechner") |

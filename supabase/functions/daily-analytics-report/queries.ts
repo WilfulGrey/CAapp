@@ -1393,8 +1393,8 @@ export async function fetchFacebook(
    wie weit sie bis heute gekommen ist: nur Formular → Kostenrechner (Anfrage) → Patientenprofil.
    Martin 03.12.: „im Diagramm geteilt nach Instagram und Facebook“. Plattform: aus dem Formular (fb_leads.platform fb/ig),
    sonst utm_source instagram/ig bzw. fb, sonst utm_source facebook ohne Anzeige (Seite, Beitrag) = Facebook. Ein Klick auf
-   eine Anzeige ohne Formular (paid_social, Danke-Seite ohne gefundenes Formular) ist nicht zuzuordnen: Meta kennzeichnet
-   diese Links für beide Plattformen mit utm_source=facebook.
+   eine Anzeige ohne Formular (paid_social, Danke-Seite ohne gefundenes Formular) war bis 03.12. nicht zuzuordnen: die
+   Klick-Anzeigen trugen für beide Plattformen utm_source=facebook. Seit 03.12. setzt Meta {{site_source_name}} ein (fb/ig).
    Zusammengeführt wird über fb_leads.lead_id, sonst über die E-Mail-Adresse, sonst über die Telefonnummer (letzte 9 Ziffern):
    am 30.11. gab eine Person im Formular eine andere Adresse an als im Kostenrechner, Name und Nummer waren gleich. */
 export interface SocialTag {
