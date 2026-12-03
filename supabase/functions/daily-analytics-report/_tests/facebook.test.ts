@@ -5,7 +5,7 @@
  * + Weg 2 (Klick → Kostenrechner) = Anfragen aus Facebook/Instagram.
  */
 import { assert, assertEquals } from "@std/assert";
-import { erstesSpeichernImFenster, istFacebookQuelle, kanalVon, profileJeKanal, profileJeTag, summiereMetaKosten, zaehleFacebook } from "../queries.ts";
+import { erstesSpeichernImFenster, istFacebookQuelle, kanalVon, profileJeKanal, profileJeTag, socialLeadsJeTag, summiereMetaKosten, zaehleFacebook } from "../queries.ts";
 import type { ProfilEingang } from "../queries.ts";
 
 const VON = "2026-11-21T23:00:00.000Z";       // 22.11. 00:00 Berlin
@@ -115,4 +115,33 @@ Deno.test("Profile je Kanal und je Tag: Kanal von der Anfrage, Tag des Ausfülle
     { label: "02.12.", iso: "2026-12-02", gesamt: 3, google: 1, facebook: 0, ohne: 1, eingekauft: 1 },
   ]);
   assert(VON_0212 < spaet.zeit && spaet.lead.created_at < VON_0212, "Anfrage vor dem Tag, Profil im Tag");
+});
+
+/* Registry #183 (Martin 03.12.2026): „Verlauf von Leads, die über Social Media reinkommen“. */
+Deno.test("socialLeadsJeTag: jede Person einmal am Tag des ersten Auftretens, Stufe bis heute", () => {
+  const tage = [{ label: "01.12.", iso: "2026-12-01" }, { label: "02.12.", iso: "2026-12-02" }];
+  const r = socialLeadsJeTag({
+    kontakte: [
+      { created_time: "2026-12-01T08:00:00Z", name: "Kontakt A", email: "a@web.de" },               // 01.12., später Kostenrechner + Profil (per Adresse)
+      { created_time: "2026-12-01T09:00:00Z", name: "Kontakt B", email: "b@web.de", lead_id: "lb" }, // 01.12., verknüpft, Kostenrechner am 02.12.
+      { created_time: "2026-12-01T10:00:00Z", name: "Kontakt C", email: "c@web.de" },               // 01.12., nur Formular
+      { created_time: "2026-12-01T11:00:00Z", name: "Kontakt E", email: "e1@web.de", phone: "+49 170 1234567" }, // 01.12., Kostenrechner mit anderer Adresse, gleiche Nummer
+      { created_time: "2026-12-02T10:00:00Z", name: "Kontakt C", email: "C@web.de" },               // dieselbe Person nochmal: zählt nicht neu
+      { created_time: "2026-12-02T07:00:00Z", name: "<test lead: dummy>", email: "test@meta.com", status: "Test" },
+    ],
+    leads: [
+      { id: "la", created_at: "2026-12-01T12:00:00Z", utm_source: "facebook", email: "A@web.de" },
+      { id: "lb", created_at: "2026-12-02T09:00:00Z", utm_source: "facebook", email: "anders@web.de" },
+      { id: "ld", created_at: "2026-12-02T15:00:00Z", utm_source: "instagram", email: "d@web.de" },  // Weg 2: Klick, ohne Formular
+      { id: "le", created_at: "2026-12-01T11:05:00Z", utm_source: "facebook", email: "e2@gmx.de", telefon: "01701234567" }, // = Kontakt E
+      { id: "lg", created_at: "2026-12-02T15:00:00Z", utm_source: "google", email: "g@web.de" },     // kein Social
+      { id: "lt", created_at: "2026-12-02T15:00:00Z", utm_source: "facebook", email: "t@web.de", ist_test: true },
+    ],
+    profilLeadIds: new Set(["la", "lg"]),
+    tage,
+  });
+  assertEquals(r, [
+    { label: "01.12.", iso: "2026-12-01", gesamt: 4, kontakt: 1, rechner: 2, profil: 1 },
+    { label: "02.12.", iso: "2026-12-02", gesamt: 1, kontakt: 0, rechner: 1, profil: 0 },
+  ]);
 });

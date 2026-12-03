@@ -8,7 +8,7 @@
  */
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import { buildReportEmail, FARBE, mitWochentag } from "../template.ts";
-import type { BesucherKohorte, DailyStats, LeadKohorte, PeriodStats, ProfilKohorte } from "../queries.ts";
+import type { BesucherKohorte, DailyStats, LeadKohorte, PeriodStats, ProfilKohorte, SocialTag } from "../queries.ts";
 
 const tag = (over: Partial<DailyStats> = {}): DailyStats => ({
   visitors: 312, wizardStarted: 10, wizardCompleted: 6, wizardCompletedIncludingTests: 6,
@@ -226,4 +226,23 @@ Deno.test("Einzahl bei genau 1: Betreff, Summenzeile, Textfassung", () => {
   assertStringIncludes(html, "1 + 0 + 0 = 1 Anfrage, 0 + 0 + 1 = 1 Profil.");
   assertStringIncludes(text, "Alle Kanäle: 1 Anfrage (Ø");
   assertStringIncludes(text, "Summe: 1 + 0 + 0 = 1 Anfrage, 0 + 0 + 1 = 1 Profil");
+});
+
+Deno.test("Leads über Facebook & Instagram je Tag: Profil unten, Summen und Regel im Fußtext, Textfassung, Fehler sichtbar", () => {
+  const social: SocialTag[] = [
+    { label: "01.12.", iso: "2026-12-01", gesamt: 3, kontakt: 1, rechner: 1, profil: 1 },
+    { label: "02.12.", iso: "2026-12-02", gesamt: 2, kontakt: 2, rechner: 0, profil: 0 },
+  ];
+  const { html, text } = bauen({ socialLeads: social, profilKohorten: profilTage });
+  const i = html.indexOf("Leads über Facebook &amp; Instagram je Tag");
+  assert(i > html.indexOf("Patientenprofile je Tag") && i < html.indexOf("Besucher je Tag"), "steht nach den Profilen");
+  const k = html.slice(i, html.indexOf("</table>\n  </td></tr>", i));
+  assertStringIncludes(k, "5 Leads in 2 Tagen: 3 nur Formular, 1 bis zum Kostenrechner, 1 bis zum Patientenprofil.");
+  assertStringIncludes(k, "Jede Person zählt einmal, am Tag, an dem sie zuerst kam");
+  const balken = k.slice(k.indexOf(`valign="bottom"`));
+  assert(balken.indexOf("#F472B6") < balken.indexOf(FARBE.facebook), "Profil (kräftig) unten");
+  assertStringIncludes(text, "  01.12.  1 / 1 / 1 = 3");
+  const fehler = bauen({ socialLeads: { error: "fb_leads: timeout" } });
+  assertStringIncludes(fehler.html, "Nicht lesbar: fb_leads: timeout");
+  assertStringIncludes(fehler.text, "LEADS ÜBER FACEBOOK & INSTAGRAM JE TAG: nicht lesbar: fb_leads: timeout");
 });

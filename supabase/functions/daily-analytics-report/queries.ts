@@ -1386,6 +1386,106 @@ export async function fetchFacebook(
   return zaehleFacebook({ leads: [...alleLeads.values()], profilZeiten, kontakte: (kontakte ?? []) as any, leadMails, von, gesternVon: tag.start, bis: tag.end });
 }
 
+/* ── Leads über Facebook & Instagram je Tag (Registry #183, Martin 03.12.2026) ─────────────
+   „Dann fehlt aber noch eine Info, so für den Verlauf von Leads, die über Social Media reinkommen.“
+   Lead hier = Person, die über Facebook/Instagram kam: Formular in der Anzeige (fb_leads) ODER Kostenrechner mit
+   utm_source Facebook/Instagram. Eine Person zählt EINMAL, am Berliner Tag ihres ersten Auftretens; die Stufe zeigt,
+   wie weit sie bis heute gekommen ist: nur Formular → Kostenrechner (Anfrage) → Patientenprofil.
+   Zusammengeführt wird über fb_leads.lead_id, sonst über die E-Mail-Adresse, sonst über die Telefonnummer (letzte 9 Ziffern):
+   am 30.11. gab eine Person im Formular eine andere Adresse an als im Kostenrechner, Name und Nummer waren gleich. */
+export interface SocialTag {
+  label: string;
+  iso: string;
+  gesamt: number;
+  /** nur Formular, (noch) kein Kostenrechner */
+  kontakt: number;
+  /** Kostenrechner ausgefüllt, (noch) kein Profil */
+  rechner: number;
+  profil: number;
+}
+
+export function socialLeadsJeTag(eingabe: {
+  kontakte: Array<{ created_time: string; name?: string | null; email?: string | null; phone?: string | null; status?: string | null; lead_id?: string | null }>;
+  leads: Array<{ id: string; created_at: string; utm_source?: string | null; email?: string | null; telefon?: string | null; vorname?: string | null; nachname?: string | null; ist_test?: boolean | null }>;
+  profilLeadIds: Set<string>;
+  tage: Array<{ label: string; iso: string }>;
+}): SocialTag[] {
+  type Person = { erst: number; rechner: boolean; profil: boolean };
+  const personen = new Map<string, Person>();
+  const nachLead = new Map<string, string>();
+  const merke = (schluessel: string, zeit: number) => {
+    const p = personen.get(schluessel);
+    if (!p) personen.set(schluessel, { erst: zeit, rechner: false, profil: false });
+    else if (zeit < p.erst) p.erst = zeit;
+    return personen.get(schluessel)!;
+  };
+  const mailVon = (m: string | null | undefined) => String(m ?? "").trim().toLowerCase();
+  const nummerVon = (t: string | null | undefined) => {
+    const ziffern = String(t ?? "").replace(/\D/g, "");
+    return ziffern.length >= 8 ? ziffern.slice(-9) : "";
+  };
+  const nachNummer = new Map<string, string>();
+  const echteKontakte = eingabe.kontakte.filter((k) => (k.status ?? "") !== "Test" && isRealLead({ vorname: k.name, email: k.email }));
+  for (const k of echteKontakte) {
+    const mail = mailVon(k.email);
+    const schluessel = mail ? `mail:${mail}` : `kontakt:${k.created_time}:${k.name ?? ""}`;
+    merke(schluessel, new Date(k.created_time).getTime());
+    if (k.lead_id) nachLead.set(k.lead_id, schluessel);
+    const nummer = nummerVon(k.phone);
+    if (nummer && !nachNummer.has(nummer)) nachNummer.set(nummer, schluessel);
+  }
+  for (const l of eingabe.leads) {
+    if (l.ist_test || !isRealLead(l) || !istFacebookQuelle(l.utm_source)) continue;
+    const zeit = new Date(l.created_at).getTime();
+    const mail = mailVon(l.email);
+    const nummer = nummerVon(l.telefon);
+    const schluessel = nachLead.get(l.id)
+      ?? (mail && personen.has(`mail:${mail}`) ? `mail:${mail}` : undefined)
+      ?? (nummer ? nachNummer.get(nummer) : undefined)
+      ?? (mail ? `mail:${mail}` : `lead:${l.id}`);
+    const p = merke(schluessel, zeit);
+    p.rechner = true;
+    if (eingabe.profilLeadIds.has(l.id)) p.profil = true;
+  }
+  const ergebnis = eingabe.tage.map((t) => ({ label: t.label, iso: t.iso, gesamt: 0, kontakt: 0, rechner: 0, profil: 0 }));
+  const nachIso = new Map(ergebnis.map((k) => [k.iso, k]));
+  for (const p of personen.values()) {
+    const iso = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(new Date(p.erst));
+    const k = nachIso.get(iso);
+    if (!k) continue;
+    k.gesamt++;
+    if (p.profil) k.profil++; else if (p.rechner) k.rechner++; else k.kontakt++;
+  }
+  return ergebnis;
+}
+
+export async function fetchSocialLeads(supabase: SupabaseClient, daysBack: number): Promise<SocialTag[]> {
+  const tage: Array<{ label: string; iso: string }> = [];
+  for (let i = daysBack; i >= 1; i--) {
+    const r = berlinDayRange(i);
+    tage.push({ label: r.label.slice(0, 6), iso: r.iso });
+  }
+  /* Ohne Untergrenze: Wer vor dem Fenster schon kam (Formular oder Kostenrechner), zählt im Fenster nicht neu. Beide Mengen
+     sind klein (Facebook-Werbung seit 11/2026); stößt eine Abfrage an die 1.000-Zeilen-Grenze von PostgREST, steht
+     das als Fehler im Diagramm statt still gekappter Balken. */
+  const { data: kontakte, error: kErr } = await supabase
+    .from("fb_leads").select("created_time, name, email, phone, status, lead_id").limit(1000);
+  if (kErr) throw new Error(`fb_leads (Verlauf): ${kErr.message}`);
+  const { data: leads, error: lErr } = await supabase
+    .from("leads")
+    .select("id, created_at, utm_source, email, telefon, vorname, nachname, ist_test")
+    .or(FACEBOOK_QUELLEN.map((q) => `utm_source.ilike.${q}`).join(","))
+    .limit(1000);
+  if (lErr) throw new Error(`leads (Verlauf Facebook): ${lErr.message}`);
+  if ((kontakte ?? []).length >= 1000 || (leads ?? []).length >= 1000) {
+    throw new Error("mehr als 1.000 Zeilen, Abfrage muss blättern");
+  }
+  const profilLeadIds = await profilLeadIdsVon(supabase, (leads ?? []).map((l: any) => String(l.id)));
+  return socialLeadsJeTag({ kontakte: (kontakte ?? []) as any, leads: (leads ?? []) as any, profilLeadIds, tage });
+}
+
 /* ── Meta-Werbekosten (Registry #182, Martin 02.12.2026: „Facebook-Kosten fehlen") ──────────
    Dieselbe Quelle wie der Morgenbericht „SEO & SEA“: Meta Insights des Werbekontos, Ausgaben je Tag
    (Konto-Zeitzone Europe/Berlin), Summe über alle Kampagnen. Zugang: Env META_PAGE_TOKEN oder der
