@@ -228,20 +228,24 @@ Deno.test("Einzahl bei genau 1: Betreff, Summenzeile, Textfassung", () => {
   assertStringIncludes(text, "Summe: 1 + 0 + 0 = 1 Anfrage, 0 + 0 + 1 = 1 Profil");
 });
 
-Deno.test("Leads über Facebook & Instagram je Tag: Profil unten, Summen und Regel im Fußtext, Textfassung, Fehler sichtbar", () => {
+Deno.test("Leads über Facebook & Instagram je Tag: geteilt nach Plattform, Facebook unten, Summen im Fußtext, Textfassung, Fehler sichtbar", () => {
+  const leer = { profilFacebook: 0, profilInstagram: 0 };
   const social: SocialTag[] = [
-    { label: "01.12.", iso: "2026-12-01", gesamt: 3, kontakt: 1, rechner: 1, profil: 1 },
-    { label: "02.12.", iso: "2026-12-02", gesamt: 2, kontakt: 2, rechner: 0, profil: 0 },
+    { label: "01.12.", iso: "2026-12-01", gesamt: 3, kontakt: 1, rechner: 1, profil: 1, facebook: 1, instagram: 1, unbekannt: 1, ...leer, profilInstagram: 1 },
+    { label: "02.12.", iso: "2026-12-02", gesamt: 2, kontakt: 2, rechner: 0, profil: 0, facebook: 2, instagram: 0, unbekannt: 0, ...leer },
   ];
   const { html, text } = bauen({ socialLeads: social, profilKohorten: profilTage });
   const i = html.indexOf("Leads über Facebook &amp; Instagram je Tag");
   assert(i > html.indexOf("Patientenprofile je Tag") && i < html.indexOf("Besucher je Tag"), "steht nach den Profilen");
   const k = html.slice(i, html.indexOf("</table>\n  </td></tr>", i));
-  assertStringIncludes(k, "5 Leads in 2 Tagen: 3 nur Formular, 1 bis zum Kostenrechner, 1 bis zum Patientenprofil.");
-  assertStringIncludes(k, "Jede Person zählt einmal, am Tag, an dem sie zuerst kam");
+  assertStringIncludes(k, "5 Leads in 2 Tagen: 3 Facebook, 1 Instagram, 1 nicht zuzuordnen.");
+  assertStringIncludes(k, "Bis zum Kostenrechner kamen 2, bis zum Patientenprofil 1 (Facebook 0, Instagram 1).");
+  assertStringIncludes(k, "Meta kennzeichnet diese Links für Facebook und Instagram gleich.");
   const balken = k.slice(k.indexOf(`valign="bottom"`));
-  assert(balken.indexOf("#F472B6") < balken.indexOf(FARBE.facebook), "Profil (kräftig) unten");
-  assertStringIncludes(text, "  01.12.  1 / 1 / 1 = 3");
+  assert(balken.indexOf(FARBE.facebook) < balken.indexOf("#4267B2"), "Facebook (blau) unten, Instagram darüber");
+  assertStringIncludes(text, "  01.12.  1 / 1 / 1 = 3; Profil 1");
+  const ohneUnbekannt = bauen({ socialLeads: [social[1]] }).html;
+  assert(!ohneUnbekannt.includes("nicht zuzuordnen"), "Legende und Satz nur, wenn es welche gibt");
   const fehler = bauen({ socialLeads: { error: "fb_leads: timeout" } });
   assertStringIncludes(fehler.html, "Nicht lesbar: fb_leads: timeout");
   assertStringIncludes(fehler.text, "LEADS ÜBER FACEBOOK & INSTAGRAM JE TAG: nicht lesbar: fb_leads: timeout");

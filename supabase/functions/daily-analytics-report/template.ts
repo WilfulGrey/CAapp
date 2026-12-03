@@ -462,26 +462,32 @@ export function buildReportEmail(opts: {
         + `${profilSumme((k) => k.facebook)} über Facebook/Instagram, ${profilSumme((k) => k.ohne)} ohne Werbung`
         + `${mitProfilEinkauf ? `, ${profilSumme((k) => k.eingekauft)} eingekauft` : ""}. Ein Profil zählt am Tag, an dem es ausgefüllt wurde, auch wenn die Anfrage älter ist.`,
     );
-  /* Registry #183 (Martin 03.12.2026): „Verlauf von Leads, die über Social Media reinkommen“. Eine Person zählt am Tag
-     ihres ersten Auftretens (Formular oder Kostenrechner); die Farbe zeigt, wie weit sie bis heute gekommen ist. */
-  const socialFarbe = { profil: FARBE.facebook, rechner: "#F472B6", kontakt: "#FBCFE8" };
+  /* Registry #183 (Martin 03.12.2026): „Verlauf von Leads, die über Social Media reinkommen … im Diagramm geteilt nach
+     Instagram und Facebook“. Eine Person zählt am Tag ihres ersten Auftretens (Formular oder Kostenrechner). */
+  const socialFarbe = { facebook: "#4267B2", instagram: FARBE.facebook, unbekannt: "#F0ABD8" };
   const socialMax = Math.max(1, ...socialTage.map((k) => k.gesamt));
   const socialSumme = (f: (k: SocialTag) => number) => socialTage.reduce((s, k) => s + f(k), 0);
+  const sGesamt = socialSumme((k) => k.gesamt);
+  const sUnbekannt = socialSumme((k) => k.unbekannt);
   const chartSocial = socialFehler
     ? diagrammKarte("Leads über Facebook &amp; Instagram je Tag", "", `<p style="margin:0 4px;font-size:12px;color:${FARBE.schlecht};">Nicht lesbar: ${esc(socialFehler)}</p>`, "")
     : socialTage.length === 0 ? "" : diagrammKarte(
       "Leads über Facebook &amp; Instagram je Tag",
-      [legendePunkt(socialFarbe.profil, "Patientenprofil"), legendePunkt(socialFarbe.rechner, "Kostenrechner"), legendePunkt(socialFarbe.kontakt, "nur Formular")].join("&nbsp;&nbsp;"),
+      [legendePunkt(socialFarbe.facebook, "Facebook"), legendePunkt(socialFarbe.instagram, "Instagram"),
+        ...(sUnbekannt > 0 ? [legendePunkt(socialFarbe.unbekannt, "nicht zuzuordnen")] : [])].join("&nbsp;&nbsp;"),
       `<table width="100%" cellpadding="0" cellspacing="0" role="presentation"><tr>${
         socialTage.map((k, i) => saeule([
-          { n: k.profil, farbe: socialFarbe.profil },
-          { n: k.rechner, farbe: socialFarbe.rechner },
-          { n: k.kontakt, farbe: socialFarbe.kontakt },
+          { n: k.facebook, farbe: socialFarbe.facebook },
+          { n: k.instagram, farbe: socialFarbe.instagram },
+          { n: k.unbekannt, farbe: socialFarbe.unbekannt },
         ], k.gesamt, socialMax, k.gesamt ? String(k.gesamt) : "", k.label.slice(0, 5), i === socialTage.length - 1)).join("")
       }</tr></table>`,
-      `${socialSumme((k) => k.gesamt)} ${wort(socialSumme((k) => k.gesamt), "Lead", "Leads")} in ${socialTage.length} Tagen: `
-        + `${socialSumme((k) => k.kontakt)} nur Formular, ${socialSumme((k) => k.rechner)} bis zum Kostenrechner, ${socialSumme((k) => k.profil)} bis zum Patientenprofil. `
-        + `Lead = Formular in der Anzeige oder Kostenrechner über Facebook/Instagram. Jede Person zählt einmal, am Tag, an dem sie zuerst kam; die Farbe zeigt, wie weit sie bis heute gekommen ist.`,
+      `${sGesamt} ${wort(sGesamt, "Lead", "Leads")} in ${socialTage.length} Tagen: ${socialSumme((k) => k.facebook)} Facebook, `
+        + `${socialSumme((k) => k.instagram)} Instagram${sUnbekannt > 0 ? `, ${sUnbekannt} nicht zuzuordnen` : ""}. `
+        + `Bis zum Kostenrechner kamen ${socialSumme((k) => k.rechner + k.profil)}, bis zum Patientenprofil ${socialSumme((k) => k.profil)} `
+        + `(Facebook ${socialSumme((k) => k.profilFacebook)}, Instagram ${socialSumme((k) => k.profilInstagram)}). `
+        + `Lead = Formular in der Anzeige oder Kostenrechner über Facebook/Instagram; jede Person zählt einmal, am Tag, an dem sie zuerst kam.`
+        + (sUnbekannt > 0 ? ` Nicht zuzuordnen = Klick auf eine Anzeige ohne Formular: Meta kennzeichnet diese Links für Facebook und Instagram gleich.` : ""),
     );
   const besMax = Math.max(1, ...besucherKohorten.map((k) => k.besucher));
   const besGes = besucherKohorten.reduce((s, k) => s + k.besucher, 0);
@@ -626,8 +632,8 @@ ${profilFehler ? `PATIENTENPROFILE JE TAG: nicht lesbar: ${profilFehler}
 ` : profilKohorten.length === 0 ? "" : `PATIENTENPROFILE JE TAG, am Tag des Ausfüllens (Google / Facebook / ohne Werbung${mitProfilEinkauf ? " / eingekauft" : ""} = gesamt)
 ${profilKohorten.map((k) => `  ${k.label}  ${k.google} / ${k.facebook} / ${k.ohne}${mitProfilEinkauf ? ` / ${k.eingekauft}` : ""} = ${k.gesamt}`).join("\n")}
 `}
-${socialFehler ? `LEADS ÜBER FACEBOOK & INSTAGRAM JE TAG: nicht lesbar: ${socialFehler}\n` : socialTage.length === 0 ? "" : `LEADS ÜBER FACEBOOK & INSTAGRAM JE TAG, am Tag des ersten Kontakts (Profil / Kostenrechner / nur Formular = gesamt)
-${socialTage.map((k) => `  ${k.label}  ${k.profil} / ${k.rechner} / ${k.kontakt} = ${k.gesamt}`).join("\n")}
+${socialFehler ? `LEADS ÜBER FACEBOOK & INSTAGRAM JE TAG: nicht lesbar: ${socialFehler}\n` : socialTage.length === 0 ? "" : `LEADS ÜBER FACEBOOK & INSTAGRAM JE TAG, am Tag des ersten Kontakts (Facebook / Instagram / nicht zuzuordnen = gesamt; davon Profil)
+${socialTage.map((k) => `  ${k.label}  ${k.facebook} / ${k.instagram} / ${k.unbekannt} = ${k.gesamt}; Profil ${k.profil}`).join("\n")}
 `}
 BESUCHER JE TAG (über Google-Anzeigen / gesamt)
 ${besucherKohorten.map((k) => `  ${k.label}  ${String(k.ausAds).padStart(3)} / ${String(k.besucher).padStart(3)}`).join("\n")}

@@ -5,7 +5,7 @@
  * + Weg 2 (Klick → Kostenrechner) = Anfragen aus Facebook/Instagram.
  */
 import { assert, assertEquals } from "@std/assert";
-import { erstesSpeichernImFenster, istFacebookQuelle, kanalVon, profileJeKanal, profileJeTag, socialLeadsJeTag, summiereMetaKosten, zaehleFacebook } from "../queries.ts";
+import { erstesSpeichernImFenster, istFacebookQuelle, kanalVon, profileJeKanal, profileJeTag, socialLeadsJeTag, socialPlattform, summiereMetaKosten, zaehleFacebook } from "../queries.ts";
 import type { ProfilEingang } from "../queries.ts";
 
 const VON = "2026-11-21T23:00:00.000Z";       // 22.11. 00:00 Berlin
@@ -122,18 +122,18 @@ Deno.test("socialLeadsJeTag: jede Person einmal am Tag des ersten Auftretens, St
   const tage = [{ label: "01.12.", iso: "2026-12-01" }, { label: "02.12.", iso: "2026-12-02" }];
   const r = socialLeadsJeTag({
     kontakte: [
-      { created_time: "2026-12-01T08:00:00Z", name: "Kontakt A", email: "a@web.de" },               // 01.12., später Kostenrechner + Profil (per Adresse)
-      { created_time: "2026-12-01T09:00:00Z", name: "Kontakt B", email: "b@web.de", lead_id: "lb" }, // 01.12., verknüpft, Kostenrechner am 02.12.
-      { created_time: "2026-12-01T10:00:00Z", name: "Kontakt C", email: "c@web.de" },               // 01.12., nur Formular
+      { created_time: "2026-12-01T08:00:00Z", name: "Kontakt A", email: "a@web.de", platform: "ig" },               // 01.12., später Kostenrechner + Profil (per Adresse)
+      { created_time: "2026-12-01T09:00:00Z", name: "Kontakt B", email: "b@web.de", lead_id: "lb", platform: "fb" }, // 01.12., verknüpft, Kostenrechner am 02.12.
+      { created_time: "2026-12-01T10:00:00Z", name: "Kontakt C", email: "c@web.de", platform: "fb" },               // 01.12., nur Formular
       { created_time: "2026-12-01T11:00:00Z", name: "Kontakt E", email: "e1@web.de", phone: "+49 170 1234567" }, // 01.12., Kostenrechner mit anderer Adresse, gleiche Nummer
       { created_time: "2026-12-02T10:00:00Z", name: "Kontakt C", email: "C@web.de" },               // dieselbe Person nochmal: zählt nicht neu
       { created_time: "2026-12-02T07:00:00Z", name: "<test lead: dummy>", email: "test@meta.com", status: "Test" },
     ],
     leads: [
-      { id: "la", created_at: "2026-12-01T12:00:00Z", utm_source: "facebook", email: "A@web.de" },
+      { id: "la", created_at: "2026-12-01T12:00:00Z", utm_source: "facebook", utm_medium: "lead_form", email: "A@web.de" },
       { id: "lb", created_at: "2026-12-02T09:00:00Z", utm_source: "facebook", email: "anders@web.de" },
-      { id: "ld", created_at: "2026-12-02T15:00:00Z", utm_source: "instagram", email: "d@web.de" },  // Weg 2: Klick, ohne Formular
-      { id: "le", created_at: "2026-12-01T11:05:00Z", utm_source: "facebook", email: "e2@gmx.de", telefon: "01701234567" }, // = Kontakt E
+      { id: "ld", created_at: "2026-12-02T15:00:00Z", utm_source: "facebook", utm_medium: "paid_social", email: "d@web.de" },  // Weg 2: Klick, ohne Formular ⇒ nicht zuzuordnen
+      { id: "le", created_at: "2026-12-01T11:05:00Z", utm_source: "facebook", utm_medium: "paid_social", email: "e2@gmx.de", telefon: "01701234567" }, // = Kontakt E
       { id: "lg", created_at: "2026-12-02T15:00:00Z", utm_source: "google", email: "g@web.de" },     // kein Social
       { id: "lt", created_at: "2026-12-02T15:00:00Z", utm_source: "facebook", email: "t@web.de", ist_test: true },
     ],
@@ -141,7 +141,19 @@ Deno.test("socialLeadsJeTag: jede Person einmal am Tag des ersten Auftretens, St
     tage,
   });
   assertEquals(r, [
-    { label: "01.12.", iso: "2026-12-01", gesamt: 4, kontakt: 1, rechner: 2, profil: 1 },
-    { label: "02.12.", iso: "2026-12-02", gesamt: 1, kontakt: 0, rechner: 1, profil: 0 },
+    // A ig (Profil), B fb, C fb, E ohne Plattform im Formular ⇒ aus der Anfrage (facebook + paid_social) nicht zuzuordnen
+    { label: "01.12.", iso: "2026-12-01", gesamt: 4, kontakt: 1, rechner: 2, profil: 1, facebook: 2, instagram: 1, unbekannt: 1, profilFacebook: 0, profilInstagram: 1 },
+    { label: "02.12.", iso: "2026-12-02", gesamt: 1, kontakt: 0, rechner: 1, profil: 0, facebook: 0, instagram: 0, unbekannt: 1, profilFacebook: 0, profilInstagram: 0 },
   ]);
+});
+
+Deno.test("socialPlattform: Formular zuerst, dann utm_source; Anzeigen-Klick mit utm_source=facebook ist nicht zuzuordnen", () => {
+  assertEquals(socialPlattform({ platform: "ig", utm_source: "facebook" }), "instagram");
+  assertEquals(socialPlattform({ platform: "fb" }), "facebook");
+  assertEquals(socialPlattform({ utm_source: "Instagram" }), "instagram");
+  assertEquals(socialPlattform({ utm_source: "ig", utm_medium: "paid_social" }), "instagram");
+  assertEquals(socialPlattform({ utm_source: "fb", utm_medium: "paid_social" }), "facebook");
+  assertEquals(socialPlattform({ utm_source: "facebook", utm_medium: "social" }), "facebook");      // Link auf der Facebook-Seite
+  assertEquals(socialPlattform({ utm_source: "facebook", utm_medium: "paid_social" }), "unbekannt");
+  assertEquals(socialPlattform({ utm_source: "facebook", utm_medium: "lead_form" }), "unbekannt");  // Danke-Seite ohne gefundenes Formular
 });

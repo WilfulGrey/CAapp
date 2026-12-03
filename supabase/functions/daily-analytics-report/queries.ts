@@ -1391,6 +1391,10 @@ export async function fetchFacebook(
    Lead hier = Person, die über Facebook/Instagram kam: Formular in der Anzeige (fb_leads) ODER Kostenrechner mit
    utm_source Facebook/Instagram. Eine Person zählt EINMAL, am Berliner Tag ihres ersten Auftretens; die Stufe zeigt,
    wie weit sie bis heute gekommen ist: nur Formular → Kostenrechner (Anfrage) → Patientenprofil.
+   Martin 03.12.: „im Diagramm geteilt nach Instagram und Facebook“. Plattform: aus dem Formular (fb_leads.platform fb/ig),
+   sonst utm_source instagram/ig bzw. fb, sonst utm_source facebook ohne Anzeige (Seite, Beitrag) = Facebook. Ein Klick auf
+   eine Anzeige ohne Formular (paid_social, Danke-Seite ohne gefundenes Formular) ist nicht zuzuordnen: Meta kennzeichnet
+   diese Links für beide Plattformen mit utm_source=facebook.
    Zusammengeführt wird über fb_leads.lead_id, sonst über die E-Mail-Adresse, sonst über die Telefonnummer (letzte 9 Ziffern):
    am 30.11. gab eine Person im Formular eine andere Adresse an als im Kostenrechner, Name und Nummer waren gleich. */
 export interface SocialTag {
@@ -1402,20 +1406,40 @@ export interface SocialTag {
   /** Kostenrechner ausgefüllt, (noch) kein Profil */
   rechner: number;
   profil: number;
+  /** Plattform: facebook + instagram + unbekannt = gesamt. */
+  facebook: number;
+  instagram: number;
+  unbekannt: number;
+  /** Davon bis zum Patientenprofil, je Plattform. */
+  profilFacebook: number;
+  profilInstagram: number;
+}
+
+export type SocialPlattform = "facebook" | "instagram" | "unbekannt";
+/** Rein: Plattform aus fb_leads.platform bzw. utm_source/utm_medium einer Anfrage. */
+export function socialPlattform(o: { platform?: string | null; utm_source?: string | null; utm_medium?: string | null }): SocialPlattform {
+  const p = String(o.platform ?? "").trim().toLowerCase();
+  if (p === "ig" || p === "instagram") return "instagram";
+  if (p === "fb" || p === "facebook") return "facebook";
+  const q = String(o.utm_source ?? "").trim().toLowerCase();
+  if (q === "instagram" || q === "ig") return "instagram";
+  if (q === "fb") return "facebook";
+  if (q === "facebook" && !["paid_social", ...FORMULAR_MEDIEN].includes(String(o.utm_medium ?? "").trim().toLowerCase())) return "facebook";
+  return "unbekannt";
 }
 
 export function socialLeadsJeTag(eingabe: {
-  kontakte: Array<{ created_time: string; name?: string | null; email?: string | null; phone?: string | null; status?: string | null; lead_id?: string | null }>;
-  leads: Array<{ id: string; created_at: string; utm_source?: string | null; email?: string | null; telefon?: string | null; vorname?: string | null; nachname?: string | null; ist_test?: boolean | null }>;
+  kontakte: Array<{ created_time: string; name?: string | null; email?: string | null; phone?: string | null; platform?: string | null; status?: string | null; lead_id?: string | null }>;
+  leads: Array<{ id: string; created_at: string; utm_source?: string | null; utm_medium?: string | null; email?: string | null; telefon?: string | null; vorname?: string | null; nachname?: string | null; ist_test?: boolean | null }>;
   profilLeadIds: Set<string>;
   tage: Array<{ label: string; iso: string }>;
 }): SocialTag[] {
-  type Person = { erst: number; rechner: boolean; profil: boolean };
+  type Person = { erst: number; rechner: boolean; profil: boolean; plattform: SocialPlattform };
   const personen = new Map<string, Person>();
   const nachLead = new Map<string, string>();
   const merke = (schluessel: string, zeit: number) => {
     const p = personen.get(schluessel);
-    if (!p) personen.set(schluessel, { erst: zeit, rechner: false, profil: false });
+    if (!p) personen.set(schluessel, { erst: zeit, rechner: false, profil: false, plattform: "unbekannt" });
     else if (zeit < p.erst) p.erst = zeit;
     return personen.get(schluessel)!;
   };
@@ -1429,7 +1453,9 @@ export function socialLeadsJeTag(eingabe: {
   for (const k of echteKontakte) {
     const mail = mailVon(k.email);
     const schluessel = mail ? `mail:${mail}` : `kontakt:${k.created_time}:${k.name ?? ""}`;
-    merke(schluessel, new Date(k.created_time).getTime());
+    const person = merke(schluessel, new Date(k.created_time).getTime());
+    // Das Formular kennt die Plattform sicher; es gewinnt gegen jede Angabe aus der Anfrage.
+    if (socialPlattform({ platform: k.platform }) !== "unbekannt") person.plattform = socialPlattform({ platform: k.platform });
     if (k.lead_id) nachLead.set(k.lead_id, schluessel);
     const nummer = nummerVon(k.phone);
     if (nummer && !nachNummer.has(nummer)) nachNummer.set(nummer, schluessel);
@@ -1445,9 +1471,11 @@ export function socialLeadsJeTag(eingabe: {
       ?? (mail ? `mail:${mail}` : `lead:${l.id}`);
     const p = merke(schluessel, zeit);
     p.rechner = true;
+    if (p.plattform === "unbekannt") p.plattform = socialPlattform(l);
     if (eingabe.profilLeadIds.has(l.id)) p.profil = true;
   }
-  const ergebnis = eingabe.tage.map((t) => ({ label: t.label, iso: t.iso, gesamt: 0, kontakt: 0, rechner: 0, profil: 0 }));
+  const ergebnis: SocialTag[] = eingabe.tage.map((t) => ({ label: t.label, iso: t.iso, gesamt: 0, kontakt: 0, rechner: 0, profil: 0,
+    facebook: 0, instagram: 0, unbekannt: 0, profilFacebook: 0, profilInstagram: 0 }));
   const nachIso = new Map(ergebnis.map((k) => [k.iso, k]));
   for (const p of personen.values()) {
     const iso = new Intl.DateTimeFormat("en-CA", {
@@ -1457,6 +1485,9 @@ export function socialLeadsJeTag(eingabe: {
     if (!k) continue;
     k.gesamt++;
     if (p.profil) k.profil++; else if (p.rechner) k.rechner++; else k.kontakt++;
+    k[p.plattform]++;
+    if (p.profil && p.plattform === "facebook") k.profilFacebook++;
+    if (p.profil && p.plattform === "instagram") k.profilInstagram++;
   }
   return ergebnis;
 }
@@ -1471,11 +1502,11 @@ export async function fetchSocialLeads(supabase: SupabaseClient, daysBack: numbe
      sind klein (Facebook-Werbung seit 11/2026); stößt eine Abfrage an die 1.000-Zeilen-Grenze von PostgREST, steht
      das als Fehler im Diagramm statt still gekappter Balken. */
   const { data: kontakte, error: kErr } = await supabase
-    .from("fb_leads").select("created_time, name, email, phone, status, lead_id").limit(1000);
+    .from("fb_leads").select("created_time, name, email, phone, platform, status, lead_id").limit(1000);
   if (kErr) throw new Error(`fb_leads (Verlauf): ${kErr.message}`);
   const { data: leads, error: lErr } = await supabase
     .from("leads")
-    .select("id, created_at, utm_source, email, telefon, vorname, nachname, ist_test")
+    .select("id, created_at, utm_source, utm_medium, email, telefon, vorname, nachname, ist_test")
     .or(FACEBOOK_QUELLEN.map((q) => `utm_source.ilike.${q}`).join(","))
     .limit(1000);
   if (lErr) throw new Error(`leads (Verlauf Facebook): ${lErr.message}`);
