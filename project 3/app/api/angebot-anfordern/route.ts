@@ -13,6 +13,7 @@ import { parseCustomerName } from '@/lib/calculation';
 import { scheduleEmail, flushScheduledEmails } from '@/lib/lead-mails';
 import { quelleBereinigen } from '@/lib/lead-quelle';
 import { FB_TOKEN_MUSTER } from '@/lib/fb-kontakt';
+import { alarmErlaubt, verloreneAnfrageMail } from '@/lib/lead-alarm';
 
 function getSupabaseClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -29,6 +30,25 @@ function getSupabaseClient() {
 }
 
 const supabase = getSupabaseClient();
+
+// Registry #190: Versandstempel des Alarms „Anfrage nicht gespeichert“ (je Prozess, höchstens 10 je Stunde).
+const leadAlarmStempel: number[] = [];
+
+/** Mail ans Team mit den Kontaktdaten, wenn der Lead nicht angelegt werden konnte. Läuft über Render-SMTP, nie über die DB. */
+function meldeVerloreneAnfrage(a: Parameters<typeof verloreneAnfrageMail>[0]): void {
+  const an = (process.env.ALARM_RECIPIENTS ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (an.length === 0) {
+    console.error("[lead-alarm] keine Empfänger (ALARM_RECIPIENTS) — Anfrage nicht gespeichert");
+    return;
+  }
+  if (!alarmErlaubt(leadAlarmStempel, Date.now())) {
+    console.error("[lead-alarm] Drossel: Stundenlimit erreicht, keine Mail");
+    return;
+  }
+  sendEmail(an, verloreneAnfrageMail(a, new Date()), undefined, { skipBcc: true, replyTo: a.email })
+    .then((r) => { if (!r.success) console.error(`[lead-alarm] Mail fehlgeschlagen: ${r.error}`); })
+    .catch((e) => console.error(`[lead-alarm] Mail threw: ${e instanceof Error ? e.message : String(e)}`));
+}
 
 // DSGVO-Einwilligung — exakter Checkbox-Text + Version, die der Kunde im
 // Result-Formular akzeptiert (result/page.tsx). Bei Textänderung Version
@@ -165,22 +185,37 @@ async function handlePost(request: NextRequest) {
     const { vorname: parsedVorname, nachname: parsedNachname, anrede: detectedAnrede } =
       parseCustomerName(rawName);
 
-    const { lead, isNew, isUpgrade, kalkulationChanged } = await findOrCreateLead(
-      email,
-      'angebot_requested',
-      {
-        // Keep parsed vorname (may be empty for "Familie Müller", where the
-        // name lives in nachname). Only fall back to the raw input when the
-        // parse produced no name at all.
-        vorname: parsedVorname || (parsedNachname ? '' : rawName),
-        nachname: parsedNachname || undefined,
-        anrede: detectedAnrede || undefined,
+    let angelegt: Awaited<ReturnType<typeof findOrCreateLead>>;
+    try {
+      angelegt = await findOrCreateLead(
+        email,
+        'angebot_requested',
+        {
+          // Keep parsed vorname (may be empty for "Familie Müller", where the
+          // name lives in nachname). Only fall back to the raw input when the
+          // parse produced no name at all.
+          vorname: parsedVorname || (parsedNachname ? '' : rawName),
+          nachname: parsedNachname || undefined,
+          anrede: detectedAnrede || undefined,
+          telefon,
+          care_start_timing: careStartTiming,
+          kalkulation,
+          quelle: quelleSicher,
+        }
+      );
+    } catch (e) {
+      meldeVerloreneAnfrage({
+        name: rawName,
+        email,
         telefon,
-        care_start_timing: careStartTiming,
-        kalkulation,
+        careStartTiming,
+        bruttopreis: kalkulation?.bruttopreis,
         quelle: quelleSicher,
-      }
-    );
+        fehler: e instanceof Error ? e.message : String(e),
+      });
+      throw e;
+    }
+    const { lead, isNew, isUpgrade, kalkulationChanged } = angelegt;
 
     // Klick-IDs + UTM als SEPARATES best-effort Update (nicht im Insert/Update
     // von findOrCreateLead): Lead-Erstellung darf NIE an fehlenden Spalten
