@@ -465,7 +465,7 @@ Token, mamamia-Kunden und JobOffer. Fünf Stellen mussten das wissen:
 | `bewertung.ts` | sieben Tage nach JEDER Anfrage „wie hilfreich war unsere Beratung?" — die Runde läuft außerhalb der Warteschlange |
 | `detect-caregiver-events` (`autoRejectStaleApplications`) | nach 72 h ohne Portal-Reaktion automatisch abgelehnt; ein Portal gibt es hier nicht |
 | `mamamia-proxy` (`scheduleNeuePflegekraefteMail`) | „Pflegekraft einladen" im Panel (der Token ist dort gespiegelt) hätte eine Kundenmail ausgelöst |
-| `lead-event/route.ts` | Mail A/B/C/D, `offer_updated` und alle fünf Reaktions-Reminder |
+| `lead-event/route.ts` | Mail A/B/C/D, `offer_updated`/`bonus_updated` und alle fünf Reaktions-Reminder |
 | `lead-regenerate-token` | „Neuen Link senden" hätte den Magic-Link an den Partner geschickt (Rotation und mamamia-Spiegel laufen weiter) |
 
 Team-Mails laufen überall weiter. Die Team-Mail des Eingangs nennt

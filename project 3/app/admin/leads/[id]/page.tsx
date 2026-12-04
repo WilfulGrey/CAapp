@@ -1725,6 +1725,7 @@ export default function LeadDetailPage() {
                     email_anreise_failed: { label: 'Anreise-Mail fehlgeschlagen', color: 'bg-red-500' },
                     email_anreise_cancelled: { label: 'Anreise-Mail abgebrochen', color: 'bg-gray-400' },
                     offer_updated: { label: 'Angebot angepasst', color: 'bg-amber-500' },
+                    bonus_updated: { label: 'Anreisebonus angepasst', color: 'bg-amber-500' },
                     acceptance_sync_alarm: { label: '🚨 Mamamia-Sync-Alarm (Team-Mail)', color: 'bg-red-600' },
                     acceptance_contact_alarm: { label: '⚠️ Kontaktdaten nicht in Mamamia (Team-Mail)', color: 'bg-amber-500' },
                     token_regenerated: { label: 'Portal-Link erneuert', color: 'bg-blue-400' },

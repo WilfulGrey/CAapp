@@ -1589,11 +1589,15 @@ ${MAIL_MARTA_TEXT}
 // nicht manipulieren kann). Diese Mail informiert den Kunden: alter → neuer
 // Monatspreis, geänderte Angaben, CTA ins Portal. Wird nur verschickt, wenn
 // der Berater das Häkchen „Aktualisiertes Angebot per Mail senden" gesetzt hat.
+// Dieselbe Mail meldet den Anreisebonus der Familie (bonus_updated), allein oder mit dem Preisblock.
 export interface OfferUpdatedInfo {
-  oldBruttopreis: number;
-  newBruttopreis: number;
+  // Preisblock nur mit beiden Preisen; der Bonus allein ändert den Monatspreis nicht.
+  oldBruttopreis?: number | null;
+  newBruttopreis?: number | null;
   newEigenanteil?: number | null;
   changed?: Array<{ name?: string; alt?: string; neu?: string }>;
+  // Betrag in € vorher/nachher, null = kein Bonus.
+  bonus?: { alt: number | null; neu: number | null } | null;
 }
 
 // Minimaler HTML-Escape für die Änderungs-Labels — die kommen zwar aus dem
@@ -1616,11 +1620,49 @@ export function getOfferUpdatedEmailTemplate(
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://primundus.de';
   const greeting = customerGreeting(lead);
   const fmt = (n: number) => Math.round(n).toLocaleString('de-DE');
+  const euro = (n: number) => `${n.toLocaleString('de-DE', { maximumFractionDigits: 2 })} €`;
   const subject = 'Ihr aktualisiertes Betreuungsangebot';
 
-  const oldP = fmt(info.oldBruttopreis);
-  const newP = fmt(info.newBruttopreis);
+  const preis = info.oldBruttopreis != null && info.newBruttopreis != null
+    ? { alt: fmt(info.oldBruttopreis), neu: fmt(info.newBruttopreis) }
+    : null;
+  const bonus = info.bonus && (info.bonus.alt != null || info.bonus.neu != null) ? info.bonus : null;
   const changed = (info.changed ?? []).filter((c) => c && (c.name || c.alt || c.neu));
+
+  const preisSatz = 'Ihre Betreuungsangaben wurden aktualisiert. Dadurch ändert sich der monatliche Gesamtpreis Ihres Angebots — Ihr Angebot im Kundenportal ist bereits auf dem neuen Stand.';
+  const bonusSatz = !bonus ? ''
+    : bonus.alt == null ? `Für die Anreise Ihrer Pflegekraft wurde ein einmaliger Anreisebonus von ${euro(bonus.neu!)} hinzugefügt.`
+    : bonus.neu == null ? `Der einmalige Anreisebonus von ${euro(bonus.alt)} für die Anreise Ihrer Pflegekraft entfällt.`
+    : `Der einmalige Anreisebonus für die Anreise Ihrer Pflegekraft wurde von ${euro(bonus.alt)} auf ${euro(bonus.neu)} geändert.`;
+  const einleitung = preis
+    ? [preisSatz, bonusSatz].filter(Boolean).join(' ')
+    : `Ihr Betreuungsauftrag wurde aktualisiert. ${bonusSatz} Ihr monatlicher Preis bleibt unverändert.`;
+  const knopf = preis ? 'Aktualisiertes Angebot ansehen →' : 'Zum Kundenportal →';
+
+  // Bisher/Neu nebeneinander — Monatspreis und Anreisebonus teilen sich die Kachel.
+  const vorherNachher = (titelAlt: string, alt: string, titelNeu: string, neu: string) => `
+    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="border:1px solid #e8ddd0;border-radius:12px;overflow:hidden;margin:0 0 14px;">
+      <tr>
+        <td class="cond-top-cell" style="width:50%;padding:18px 22px 16px;border-right:1px solid #ebe2d2;background:#faf8f5;text-align:center;">
+          <p style="margin:0 0 4px;font-size:11px;color:#9a8a73;text-transform:uppercase;letter-spacing:.05em;font-weight:700;">${titelAlt}</p>
+          <p style="margin:0;font-size:19px;color:#999;">${alt}</p>
+        </td>
+        <td class="cond-top-cell" style="width:50%;padding:18px 22px 16px;background:#ffffff;text-align:center;">
+          <p style="margin:0 0 4px;font-size:11px;color:#2D6A4F;text-transform:uppercase;letter-spacing:.05em;font-weight:700;">${titelNeu}</p>
+          <p style="margin:0;font-size:23px;font-weight:800;color:#2D1F0F;">${neu}</p>
+        </td>
+      </tr>
+    </table>`;
+  const preisHtml = preis
+    ? vorherNachher(
+        'Bisher', `<span style="text-decoration:line-through;">${preis.alt} €</span><span style="font-size:13px;">/Monat</span>`,
+        'Neu', `${preis.neu} €<span style="font-size:14px;font-weight:600;color:#555;">/Monat</span>`)
+    : '';
+  const bonusHtml = bonus
+    ? vorherNachher(
+        'Anreisebonus bisher', bonus.alt == null ? 'kein Bonus' : `<span style="text-decoration:line-through;">${euro(bonus.alt)}</span>`,
+        'Anreisebonus neu', bonus.neu == null ? 'entfällt' : `${euro(bonus.neu)}<span style="font-size:14px;font-weight:600;color:#555;"> einmalig</span>`)
+    : '';
 
   const changedHtml = changed.length
     ? `<p style="font-size:15px;line-height:1.75;color:#444;margin:0 0 10px;">Folgende Angaben wurden angepasst:</p>
@@ -1645,22 +1687,12 @@ export function getOfferUpdatedEmailTemplate(
 
   const content = `
     <p style="font-size:15px;line-height:1.75;color:#444;margin-bottom:14px;">${greeting},</p>
-    <p style="font-size:15px;line-height:1.75;color:#444;margin-bottom:18px;">Ihre Betreuungsangaben wurden aktualisiert. Dadurch ändert sich der monatliche Gesamtpreis Ihres Angebots — Ihr Angebot im Kundenportal ist bereits auf dem neuen Stand.</p>
+    <p style="font-size:15px;line-height:1.75;color:#444;margin-bottom:18px;">${einleitung}</p>
     ${changedHtml}
-    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="border:1px solid #e8ddd0;border-radius:12px;overflow:hidden;margin:0 0 14px;">
-      <tr>
-        <td class="cond-top-cell" style="width:50%;padding:18px 22px 16px;border-right:1px solid #ebe2d2;background:#faf8f5;text-align:center;">
-          <p style="margin:0 0 4px;font-size:11px;color:#9a8a73;text-transform:uppercase;letter-spacing:.05em;font-weight:700;">Bisher</p>
-          <p style="margin:0;font-size:19px;color:#999;"><span style="text-decoration:line-through;">${oldP} €</span><span style="font-size:13px;">/Monat</span></p>
-        </td>
-        <td class="cond-top-cell" style="width:50%;padding:18px 22px 16px;background:#ffffff;text-align:center;">
-          <p style="margin:0 0 4px;font-size:11px;color:#2D6A4F;text-transform:uppercase;letter-spacing:.05em;font-weight:700;">Neu</p>
-          <p style="margin:0;font-size:23px;font-weight:800;color:#2D1F0F;">${newP} €<span style="font-size:14px;font-weight:600;color:#555;">/Monat</span></p>
-        </td>
-      </tr>
-    </table>
+    ${preisHtml}
+    ${bonusHtml}
     ${eigenanteilHtml}
-    ${bulletproofButton(portalUrl, 'Aktualisiertes Angebot ansehen →')}
+    ${bulletproofButton(portalUrl, knopf)}
     <p style="font-size:14px;line-height:1.65;color:#555;margin:18px 0 0;">Bei Fragen zur Anpassung erreichen Sie uns telefonisch unter <a href="tel:+4989200000830" style="color:#0066CC;text-decoration:none;">+49 89 200 000 830</a> oder per E-Mail an <a href="mailto:info@primundus.de" style="color:#0066CC;text-decoration:none;">info@primundus.de</a>.</p>
     ${caregiverMartaSig(baseUrl, bewertung)}`;
 
@@ -1671,12 +1703,10 @@ export function getOfferUpdatedEmailTemplate(
     : '';
   const text = `${greeting},
 
-Ihre Betreuungsangaben wurden aktualisiert. Dadurch ändert sich der monatliche Gesamtpreis Ihres Angebots — Ihr Angebot im Kundenportal ist bereits auf dem neuen Stand.
+${einleitung}
 
-${changedText}Bisher: ${oldP} €/Monat
-Neu: ${newP} €/Monat
-${info.newEigenanteil != null && Number.isFinite(info.newEigenanteil) ? `Ihr voraussichtlicher Eigenanteil nach Zuschüssen: ${fmt(info.newEigenanteil)} €/Monat\n` : ''}
-Aktualisiertes Angebot ansehen: ${portalUrl}
+${changedText}${preis ? `Bisher: ${preis.alt} €/Monat\nNeu: ${preis.neu} €/Monat\n` : ''}${bonus ? `Anreisebonus bisher: ${bonus.alt == null ? 'kein Bonus' : euro(bonus.alt)}\nAnreisebonus neu: ${bonus.neu == null ? 'entfällt' : `${euro(bonus.neu)} einmalig`}\n` : ''}${info.newEigenanteil != null && Number.isFinite(info.newEigenanteil) ? `Ihr voraussichtlicher Eigenanteil nach Zuschüssen: ${fmt(info.newEigenanteil)} €/Monat\n` : ''}
+${knopf.replace(' →', '')}: ${portalUrl}
 
 Bei Fragen zur Anpassung erreichen Sie uns telefonisch unter +49 89 200 000 830 oder per E-Mail an info@primundus.de.
 
