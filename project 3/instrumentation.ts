@@ -5,7 +5,8 @@
 // próbuje resolvować node-builtinów (v8/module), które wywalały webpack.
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
-    const { registerMemTelemetry } = await import('./instrumentation-node');
+    const { registerMemTelemetry, registerWachhund } = await import('./instrumentation-node');
     registerMemTelemetry();
+    registerWachhund();
   }
 }

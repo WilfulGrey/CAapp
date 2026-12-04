@@ -83,7 +83,7 @@ Pliki `.env` dostaniesz **osobnym kanałem** od Michała (Signal / encrypted ema
 
 Facebook-Formular-Leads (ENTWURF, `project 3/lib/meta-leads.ts`) dokładają w `project 3/.env` opcjonalnie `META_PAGE_ID`, `META_PAGE_TOKEN` (sekret) i `META_LEADS_TO` — bez nich route `/api/cron/meta-leads` nic nie robi, lokalnie zostaw puste.
 
-Alarm „Anfrage nicht gespeichert“ (Registry #190, `project 3/lib/lead-alarm.ts`): zmienna `ALARM_RECIPIENTS` (adresy po przecinku) na serwisie kostenrechnera w Renderze — ustawiona tylko na prodzie. Lokalnie i na stagingu zostaw pustą: alarm idzie wtedy tylko do logu.
+Alarm „Anfrage nicht gespeichert“ (Registry #190, `project 3/lib/lead-alarm.ts`): zmienna `ALARM_RECIPIENTS` (z niej korzysta też strażnik bazy, Registry #192, `project 3/lib/wachhund.ts`) (adresy po przecinku) na serwisie kostenrechnera w Renderze — ustawiona tylko na prodzie. Lokalnie i na stagingu zostaw pustą: alarm idzie wtedy tylko do logu.
 
 Template'y są w repo (`.env.example` w obu lokalizacjach) — pokazują które klucze są potrzebne, ale wartości są puste; podstawisz je z paczki Michała.
 
