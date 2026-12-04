@@ -174,9 +174,9 @@ padnie po upsercie (30.11) albo między insertem a wysyłką — Mail C nie wych
   albo nowa `luka_at`; `last_run_at` crona A > 10 min (przy
   `MM_EVENTS ≠ aus`); wiersze > 15 min po `due_at`; w `live`: wiersz `rotacja` bez wiersza MM po 15 min; `mail_c_status`
   `failed` po 3 próbach albo `sending` > 15 min. Wyciszenie wyłącznie przy `MM_EVENTS=aus`.
-- **Watchdogi:** cron A (Render) sprawdza `detect_runs.last_ok_at` trybów (> 3× rytm) i alarmuje przez SMTP kostenrechnera;
-  tryb `events` sprawdza `last_run_at` crona A. **Niezależny od pg_cron/pg_net i Vaulta:** harmonogram GitHub Actions co
-  15 min czyta `detect_runs` przez PostgREST (service key w sekretach repo) i alarmuje mailem — od PR 3.
+- **Watchdogi:** od 04.12.2026 (Registry #192) proces kostenrechnera na Renderze co 5 min czyta `detect_runs` przez PostgREST
+  (service key z env Rendera, `instrumentation-node.ts` → `lib/wachhund.ts`) i alarmuje przez SMTP kostenrechnera — niezależnie
+  od pg_cron, pg_net i Vaulta. Harmonogram GitHub Actions (`detect-watchdog.yml`) w forku nie startuje, plik zostaje do testów ręcznych.
 - Poranny raport: zawsze linia z powyższymi liczbami (wzorzec Registry #82/#129).
 - Interwał 120 min tylko gdy `MM_EVENTS=live`, `lag_ms` w normie, brak luki w ostatniej godzinie i cron A świeży;
   inaczej 15 min.

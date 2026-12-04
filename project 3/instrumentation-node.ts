@@ -78,3 +78,47 @@ export function registerMemTelemetry() {
     );
   });
 }
+
+// Wachhund (Registry #192): alle 5 min detect_runs über PostgREST lesen; Datenbank stumm oder Listonosz
+// steht → Mail ans Team über die SMTP-Variablen von Render (nicht über die Datenbank). Nur mit
+// ALARM_RECIPIENTS (gesetzt nur auf Prod) — Staging und lokal bleibt er aus.
+export function registerWachhund() {
+  const an = (process.env.ALARM_RECIPIENTS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (an.length === 0 || !url || !key) {
+    console.log('[wachhund] aus (ALARM_RECIPIENTS oder Supabase-Zugang fehlt)');
+    return;
+  }
+  console.log(`[wachhund] an, alle 5 min, ${an.length} Empfänger`);
+  let stand = { schlecht: 0, gemeldet: false };
+
+  const pruefe = async () => {
+    const { befundAus, weiter, wachhundMail } = await import('./lib/wachhund');
+    let befund: string | null;
+    try {
+      const res = await fetch(`${url}/rest/v1/detect_runs?select=mode,last_ok_at`, {
+        headers: { apikey: key, Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(30_000),
+        cache: 'no-store',
+      });
+      befund = res.ok
+        ? befundAus(await res.json(), Date.now())
+        : `Supabase antwortet nicht: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`;
+    } catch (e) {
+      befund = `Supabase antwortet nicht: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    const naechster = weiter(stand, befund);
+    stand = naechster.stand;
+    if (befund) console.error(`[wachhund] ${befund} (in Folge: ${stand.schlecht})`);
+    if (!naechster.mail) return;
+    const { sendEmail } = await import('./lib/email');
+    const r = await sendEmail(an, wachhundMail(naechster.mail, befund, new Date()), undefined, { skipBcc: true });
+    console.log(`[wachhund] Mail ${naechster.mail}: ${r.success ? 'verschickt' : `fehlgeschlagen: ${r.error}`}`);
+  };
+
+  const interval = setInterval(() => {
+    pruefe().catch((e) => console.error(`[wachhund] threw: ${e instanceof Error ? e.message : String(e)}`));
+  }, 5 * 60_000);
+  interval.unref();
+}
