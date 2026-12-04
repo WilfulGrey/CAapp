@@ -1,8 +1,11 @@
 # Niezależny strażnik listonosza (docs/mm-events-plan.md §8, Registry #178).
-# Czyta detect_runs na PROD przez Management API — bez pg_cron, pg_net i Vaulta, więc zauważy też, gdy padną one.
-# Tryb stoi dłużej niż 3× rytm + 2 min (te same progi co pruefeGesundheit w listonosz.ts) → job pada →
-# GitHub sam wysyła maila o nieudanym przebiegu osobie, która ostatnio zmieniła linię `cron` w tym pliku.
+# Czyta detect_runs na PROD przez Management API — bez pg_cron, pg_net i Vaulta, więc zauważy też, gdy padną one
+# (albo cała baza, jak 03.12.2026). Tryb stoi dłużej niż 3× rytm + 2 min (te same progi co pruefeGesundheit
+# w listonosz.ts) albo Supabase nie odpowiada → mail do zespołu przez SES (Registry #190), tylko przy zmianie
+# stanu: „gestört” przy pierwszym nieudanym przebiegu, „läuft wieder” przy pierwszym udanym. Do tego job pada,
+# więc GitHub wysyła swój mail osobie, która ostatnio zmieniła linię `cron` w tym pliku.
 # Harmonogram GitHub odpala tylko z gałęzi domyślnej (main), dlatego ten plik leży też tam — zmiany wprowadzaj w obu kopiach.
+# Sekrety repo: SUPABASE_ACCESS_TOKEN, ALARM_SMTP_HOST/USER/PASS/FROM (te same co Vault smtp_*), ALARM_RECIPIENTS.
 # ponytail: tryb, który jeszcze nigdy nie skończył się ok (last_ok_at null), jest pomijany — pierwsze
 # uruchomienie sprawdza smoke po deployu, nie ten strażnik.
 name: detect-watchdog
@@ -11,8 +14,13 @@ on:
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
+    inputs:
+      testmail_an:
+        description: "Nur Test: Mail an diese Adresse schicken (Zustand egal)"
+        required: false
 
-permissions: {}
+permissions:
+  actions: read
 
 jobs:
   watchdog:
@@ -20,21 +28,90 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: detect_runs auf PROD prüfen
+        id: pruefung
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           sql="select mode, last_ok_at, round(extract(epoch from now() - last_ok_at) / 60) as minuten
                from public.detect_runs
                where (mode = 'events' and last_ok_at < now() - interval '5 minutes')
                   or (mode = 'retry'  and last_ok_at < now() - interval '17 minutes')"
-          resp=$(curl -sS --fail-with-body --max-time 60 -X POST \
+          if resp=$(curl -sS --fail-with-body --max-time 60 -X POST \
             "https://api.supabase.com/v1/projects/ycdwtrklpoqprabtwahi/database/query" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
             -H "Content-Type: application/json" \
-            -d "$(jq -n --arg q "$sql" '{query: $q}')")
-          echo "$resp"
-          if [ "$(echo "$resp" | jq 'length')" != "0" ]; then
-            echo "::error::Listonosz steht: $resp"
-            exit 1
+            -d "$(jq -n --arg q "$sql" '{query: $q}')" 2>&1); then
+            echo "$resp"
+            if [ "$(echo "$resp" | jq 'length')" = "0" ]; then
+              echo "stan=ok" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            grund="Listonosz steht: $(echo "$resp" | jq -r 'map("Modus \(.mode) seit \(.minuten) min ohne erfolgreichen Lauf") | join(", ")')"
+          else
+            grund="Supabase antwortet nicht: $(echo "$resp" | tr '\n' ' ' | head -c 300)"
           fi
+          echo "::error::$grund"
+          { echo "stan=awaria"; echo "grund=$grund"; } >> "$GITHUB_OUTPUT"
+
+      - name: Vorheriger Lauf
+        id: vorher
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          c=$(gh run list -R "$GITHUB_REPOSITORY" --workflow detect-watchdog.yml --status completed --limit 1 \
+                --json conclusion --jq '.[0].conclusion // ""' || true)
+          echo "vorher=$c" >> "$GITHUB_OUTPUT"
+
+      - name: Mail bei Statuswechsel
+        if: >-
+          inputs.testmail_an != '' ||
+          (steps.pruefung.outputs.stan == 'awaria' && steps.vorher.outputs.vorher != 'failure') ||
+          (steps.pruefung.outputs.stan == 'ok' && steps.vorher.outputs.vorher == 'failure')
+        env:
+          STAN: ${{ steps.pruefung.outputs.stan }}
+          GRUND: ${{ steps.pruefung.outputs.grund }}
+          TESTMAIL_AN: ${{ inputs.testmail_an }}
+          ALARM_RECIPIENTS: ${{ secrets.ALARM_RECIPIENTS }}
+          ALARM_SMTP_HOST: ${{ secrets.ALARM_SMTP_HOST }}
+          ALARM_SMTP_USER: ${{ secrets.ALARM_SMTP_USER }}
+          ALARM_SMTP_PASS: ${{ secrets.ALARM_SMTP_PASS }}
+          ALARM_SMTP_FROM: ${{ secrets.ALARM_SMTP_FROM }}
+        run: |
+          set -euo pipefail
+          zeit=$(TZ=Europe/Berlin date '+%d.%m.%Y, %H:%M')
+          if [ "$STAN" = "awaria" ]; then
+            betreff="🚨 Primundus: Datenbank oder Listonosz gestört"
+            text="Der unabhängige Wächter meldet um $zeit Uhr: $GRUND.
+
+          Mögliche Folgen: Anfragen aus dem Kostenrechner werden nicht gespeichert, das Kundenportal lädt nicht,
+          Bewerbungs-Mails bleiben liegen. Bitte das Supabase-Dashboard (Projekt ycdwtrklpoqprabtwahi) und die
+          Logs von detect-caregiver-events prüfen. Eine Entwarnung kommt automatisch, sobald es wieder läuft."
+          else
+            betreff="✅ Primundus: Datenbank und Listonosz laufen wieder"
+            text="Der unabhängige Wächter sieht den Betrieb seit $zeit Uhr wieder normal."
+          fi
+          an="$ALARM_RECIPIENTS"
+          if [ -n "$TESTMAIL_AN" ]; then an="$TESTMAIL_AN"; betreff="[TEST] $betreff"; fi
+          rcpt=()
+          IFS=',' read -ra liste <<< "$an"
+          for a in "${liste[@]}"; do a=$(echo "$a" | xargs); [ -n "$a" ] && rcpt+=(--mail-rcpt "$a"); done
+          {
+            echo "From: Primundus Watchdog <$ALARM_SMTP_FROM>"
+            echo "To: $an"
+            echo "Subject: =?UTF-8?B?$(printf '%s' "$betreff" | base64 -w0)?="
+            echo "Date: $(date -R)"
+            echo "MIME-Version: 1.0"
+            echo "Content-Type: text/plain; charset=UTF-8"
+            echo "Content-Transfer-Encoding: 8bit"
+            echo
+            echo "$text"
+          } > mail.txt
+          # --crlf: SMTP verlangt CRLF, die Zeilen oben haben nur LF.
+          curl -sS --max-time 30 --crlf --ssl-reqd --url "smtp://$ALARM_SMTP_HOST:587" \
+            --user "$ALARM_SMTP_USER:$ALARM_SMTP_PASS" --mail-from "$ALARM_SMTP_FROM" "${rcpt[@]}" -T mail.txt
+          echo "Mail verschickt an $an: $betreff"
+
+      - name: Lauf als fehlgeschlagen markieren
+        if: steps.pruefung.outputs.stan == 'awaria'
+        run: exit 1

@@ -616,6 +616,15 @@ zamknięta (RLS); do 10/2026 portal czytał `select=*` z tabeli, a ten sam publi
 pozwalał czytać wszystkie leady. Nowa kolumna potrzebna portalowi przychodzi sama; nowa
 **wewnętrzna** kolumna musi trafić na listę wykluczeń w funkcji (migracja).
 
+Trzy wyniki, trzy ekrany (Registry #189): wiersz ⇒ portal; `null` (token nieznany,
+np. stary link po rotacji) ⇒ `ExpiredLinkScreen` „Ihr Link ist abgelaufen” + „Neuen Link
+senden”, event `portal_ladefehler {quelle_laden:'lead'}`; **błąd RPC lub sieci** (np. 503
+`PGRST002` przy awarii bazy 02./03.12.2026) ⇒ `fetchLeadByToken` zwraca `stoerung: true`,
+portal pokazuje „Kurze technische Störung” z „Erneut versuchen” i telefonem, event
+`portal_ladefehler {quelle_laden:'stoerung'}` (w czasie awarii zwykle nie dochodzi). Do
+#189 błąd bazy kończył się ekranem „Ihr Link ist abgelaufen”, a „Neuen Link senden”
+dawał 500.
+
 ### B.2 Onboard do mamamii
 
 `src/hooks/useMamamiaSession.ts:51` → `src/lib/mamamia/client.ts:44`:
