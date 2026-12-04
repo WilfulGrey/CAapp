@@ -73,6 +73,8 @@ const ALLOWED_EVENTS = [
   // Token liegt beim Kunden). Event = Audit-Trail + optionale Kundenmail
   // (notify:false → nur Aufzeichnung, keine Mail).
   'offer_updated',
+  // Anreisebonus der Familie aus dem SA-Portal { amount_old, amount_new, paid_by } — Kundenmail wie offer_updated.
+  'bonus_updated',
   // Rückmeldung des Kunden zum Angebot (12.08.2026): EIN Tap im Portal —
   // „Passt so nicht" / „Noch nicht so weit" / „Wir wollen loslegen", dazu ein
   // optionales Detail (Grund bzw. Zeitpunkt) aus der Rückfrage. Reines
@@ -161,7 +163,8 @@ const NON_DEDUPED_EVENTS = new Set([
   'application_received',
   'application_rejected',
   'offer_updated',               // Preis kann mehrfach angepasst werden
-  'acceptance_sync_alarm',       // jeder Alarm-Versuch wird aufgezeichnet
+  'bonus_updated',               // Bonus auch
+  'acceptance_sync_alarm',      // jeder Alarm-Versuch wird aufgezeichnet
   'angebots_feedback',           // Tap + Detail = zwei Einträge; darf sich später ändern
   'bewertungs_feedback',         // Tap + Detail = zwei Einträge (Bewertungs-Seite)
   // Jede abgelehnte PLZ zählt: korrigiert der Kunde „50348" zu „50384" (auch
@@ -188,6 +191,7 @@ const CUSTOMER_MAIL_EVENTS = new Set([
   'application_received',        // Mail B
   'application_accepted_internal', // Mail C
   'offer_updated',               // Aktualisiertes Angebot (alt → neu Preis)
+  'bonus_updated',               // dieselbe Mail mit dem Anreisebonus
 ]);
 
 // Transaktionale Mails, die den Abmelde-Status ignorieren: der Kunde hat die
@@ -196,6 +200,7 @@ const CUSTOMER_MAIL_EVENTS = new Set([
 const TRANSACTIONAL_MAIL_EVENTS = new Set([
   'application_accepted_internal',
   'offer_updated',
+  'bonus_updated',
 ]);
 
 // ─── Acceptance-Sync-Alarm (2026-07-21) ────────────────────────────────────
@@ -1691,16 +1696,29 @@ async function handlePost(request: NextRequest) {
             if (error) console.error('suche_stand_2tage schedule failed:', error.message);
           });
         }
-      } else if (event === 'offer_updated') {
+      } else if (event === 'offer_updated' || event === 'bonus_updated') {
         // Aktualisiertes Angebot — alter/neuer Preis + geänderte Angaben aus
         // der Metadata (vom SA-Portal gesetzt; die Kalkulation selbst wurde
-        // dort bereits per Service-Key auf den Lead geschrieben). Ohne
-        // plausible Preise keine Mail — Event bleibt trotzdem aufgezeichnet.
+        // dort bereits per Service-Key auf den Lead geschrieben) und/oder der
+        // Anreisebonus der Familie (T-3570). Ohne plausiblen Preis und ohne
+        // Bonus keine Mail — Event bleibt trotzdem aufgezeichnet.
         const m = (metadata ?? {}) as Record<string, unknown>;
-        const oldB = Number(m.old_bruttopreis);
-        const newB = Number(m.new_bruttopreis);
-        if (!Number.isFinite(oldB) || !Number.isFinite(newB) || newB <= 0) {
-          console.warn(`lead-event offer_updated: missing/invalid prices in metadata — mail skipped (lead ${lead.id})`);
+        // null/'' = fehlt (Number(null) wäre 0 und stünde als „0 €" in der Mail).
+        const zahl = (v: unknown) => (v == null || v === '' ? NaN : Number(v));
+        const oldB = zahl(m.old_bruttopreis);
+        const newB = zahl(m.new_bruttopreis);
+        const eigen = zahl(m.new_eigenanteil);
+        const preisOk = Number.isFinite(oldB) && Number.isFinite(newB) && newB > 0;
+        // Bonus: null oder 0 = keiner; sonst muss der Betrag > 0 sein, sonst ist die Meldung kaputt (kein Raten).
+        const betrag = (v: unknown) => (v == null || Number(v) === 0 ? null : Number(v));
+        const bAlt = betrag(m.amount_old);
+        const bNeu = betrag(m.amount_new);
+        const bonus = m.paid_by === 'customer' && bAlt !== bNeu &&
+          [bAlt, bNeu].every((b) => b === null || (Number.isFinite(b) && b > 0))
+          ? { alt: bAlt, neu: bNeu }
+          : null;
+        if (!preisOk && !bonus) {
+          console.warn(`lead-event ${event}: missing/invalid prices or bonus in metadata — mail skipped (lead ${lead.id})`);
         } else {
           const rawChanged = Array.isArray(m.changed) ? (m.changed as Array<Record<string, unknown>>) : [];
           const portalUrl = buildPortalUrl(lead as any);
@@ -1710,9 +1728,10 @@ async function handlePost(request: NextRequest) {
               const template = getOfferUpdatedEmailTemplate(
                 lead as any,
                 {
-                  oldBruttopreis: oldB,
-                  newBruttopreis: newB,
-                  newEigenanteil: Number.isFinite(Number(m.new_eigenanteil)) ? Number(m.new_eigenanteil) : null,
+                  oldBruttopreis: preisOk ? oldB : null,
+                  newBruttopreis: preisOk ? newB : null,
+                  newEigenanteil: preisOk && Number.isFinite(eigen) ? eigen : null,
+                  bonus,
                   changed: rawChanged.map((c) => ({
                     name: typeof c?.name === 'string' ? c.name : undefined,
                     alt: typeof c?.alt === 'string' ? c.alt : undefined,
