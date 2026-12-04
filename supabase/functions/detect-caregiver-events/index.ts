@@ -2315,7 +2315,11 @@ function makeRealSupabase(url: string, serviceKey: string): DetectSupabase & Lis
       const beispiele: string[] = [];
       // ponytail: liczone w Deno na ≤ ~1000 wierszach (limit PostgREST); przy większym zbiorze → RPC z count.
       for (const r of (stan.data ?? []) as Array<{ lead_id: string; ok_at: string; interwal_min: number; fehler_n: number }>) {
-        if (r.fehler_n >= 12) { quarantaene += 1; continue; }
+        if (r.fehler_n >= 12) {
+          quarantaene += 1;
+          if (beispiele.length < 10) beispiele.push(`${r.lead_id} (Quarantäne)`);
+          continue;
+        }
         if (jetzt - Date.parse(r.ok_at) > 2 * r.interwal_min * 60_000 + 5 * 60_000) {
           ueberfaellig += 1;
           if (beispiele.length < 10) beispiele.push(r.lead_id);
@@ -2326,10 +2330,10 @@ function makeRealSupabase(url: string, serviceKey: string): DetectSupabase & Lis
       return { ueberfaellig, ueberfaelligBeispiele: beispiele, quarantaene, lastOk };
     },
     async alarmMail(betreff, text) {
-      // Adressaten wie der Morgen-Report; ohne Variable nur Log (nie die ganze Funktion stoppen).
-      const to = (Deno.env.get("DAILY_REPORT_RECIPIENTS") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+      // Eigene Adressaten (nicht der Morgen-Report); ohne Variable nur Log (nie die ganze Funktion stoppen).
+      const to = (Deno.env.get("DETECT_ALARM_RECIPIENTS") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
       if (to.length === 0) {
-        console.error(`[listonosz][alarm] keine Empfänger (DAILY_REPORT_RECIPIENTS) — ${betreff}`);
+        console.error(`[listonosz][alarm] keine Empfänger (DETECT_ALARM_RECIPIENTS) — ${betreff}`);
         return false;
       }
       try {
