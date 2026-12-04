@@ -1,0 +1,40 @@
+# Niezależny strażnik listonosza (docs/mm-events-plan.md §8, Registry #178).
+# Czyta detect_runs na PROD przez Management API — bez pg_cron, pg_net i Vaulta, więc zauważy też, gdy padną one.
+# Tryb stoi dłużej niż 3× rytm + 2 min (te same progi co pruefeGesundheit w listonosz.ts) → job pada →
+# GitHub sam wysyła maila o nieudanym przebiegu osobie, która ostatnio zmieniła linię `cron` w tym pliku.
+# Harmonogram GitHub odpala tylko z gałęzi domyślnej (main), dlatego ten plik leży też tam — zmiany wprowadzaj w obu kopiach.
+# ponytail: tryb, który jeszcze nigdy nie skończył się ok (last_ok_at null), jest pomijany — pierwsze
+# uruchomienie sprawdza smoke po deployu, nie ten strażnik.
+name: detect-watchdog
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  watchdog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: detect_runs auf PROD prüfen
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          sql="select mode, last_ok_at, round(extract(epoch from now() - last_ok_at) / 60) as minuten
+               from public.detect_runs
+               where (mode = 'events' and last_ok_at < now() - interval '5 minutes')
+                  or (mode = 'retry'  and last_ok_at < now() - interval '17 minutes')"
+          resp=$(curl -sS --fail-with-body --max-time 60 -X POST \
+            "https://api.supabase.com/v1/projects/ycdwtrklpoqprabtwahi/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "$(jq -n --arg q "$sql" '{query: $q}')")
+          echo "$resp"
+          if [ "$(echo "$resp" | jq 'length')" != "0" ]; then
+            echo "::error::Listonosz steht: $resp"
+            exit 1
+          fi
