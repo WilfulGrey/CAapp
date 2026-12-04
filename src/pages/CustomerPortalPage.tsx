@@ -550,6 +550,7 @@ const CustomerPortalPage: FC = () => {
   const [lead, setLead] = useState<Lead | null>(IS_PREVIEW_ANY ? PREVIEW_LEAD : null);
   const [leadLoading, setLeadLoading] = useState(!IS_PREVIEW_ANY);
   const [leadError, setLeadError] = useState<string | null>(null);
+  const [leadStoerung, setLeadStoerung] = useState(false);
   // Token the customer arrived with — exposed to ExpiredLinkScreen so its
   // "Neuen Link senden" button can identify the lead. null when no ?token
   // in the URL (different UX branch: no regen offered, just contact CTA).
@@ -565,8 +566,13 @@ const CustomerPortalPage: FC = () => {
       setLeadLoading(false);
       return;
     }
-    fetchLeadByToken(token).then(({ lead: l, error }) => {
-      if (error || !l) {
+    fetchLeadByToken(token).then(({ lead: l, error, stoerung }) => {
+      if (stoerung) {
+        // Datenbank/Netz gestört: der Link ist nicht geprüft, also nicht „abgelaufen“ sagen
+        // und keinen neuen Link anbieten (der scheitert in der Störung genauso). Registry #189.
+        setLeadStoerung(true);
+        reportLeadEvent(token, 'portal_ladefehler', { quelle_laden: 'stoerung' }, false);
+      } else if (error || !l) {
         setLeadError('Ihr Angebot konnte nicht geladen werden. Bitte öffnen Sie den Link aus Ihrer E-Mail erneut.');
         reportLeadEvent(token, 'portal_ladefehler', { quelle_laden: 'lead' }, false);
       } else {
@@ -2869,6 +2875,18 @@ const CustomerPortalPage: FC = () => {
     );
   }
 
+  if (leadStoerung) {
+    return (
+      <>
+        <VerbindungsFehler
+          titel="Kurze technische Störung"
+          text="Ihr Link ist in Ordnung. Bei uns gibt es gerade eine technische Störung. Bitte versuchen Sie es in ein paar Minuten noch einmal."
+        />
+        {debugOverlay}
+      </>
+    );
+  }
+
   if (leadError) {
     return (
       <>
@@ -2897,29 +2915,10 @@ const CustomerPortalPage: FC = () => {
   if (lead && mmError && !IS_PREVIEW_ANY) {
     return (
       <>
-      <div className="min-h-screen flex flex-col items-center justify-center px-6" style={{background:'linear-gradient(160deg,#F8F5F1 0%,#EFE8DE 100%)'}}>
-        <div className="text-center space-y-5 max-w-xs">
-          <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto" style={{background:'#E76F6320'}}>
-            <AlertCircle className="w-8 h-8" style={{color:'#E76F63'}} />
-          </div>
-          <div>
-            <p className="text-lg font-bold text-gray-900 mb-2">Verbindung fehlgeschlagen</p>
-            <p className="text-sm text-gray-500 leading-relaxed">{mmError.message || 'Bitte versuchen Sie es in wenigen Augenblicken erneut.'}</p>
-          </div>
-          <div className="flex gap-2 justify-center">
-            <button onClick={() => window.location.reload()}
-                    className="text-sm font-bold rounded-2xl px-5 py-3 border"
-                    style={{color:'#8B7355', borderColor:'#C4B49A', background:'white'}}>
-              Erneut versuchen
-            </button>
-            <a href={TELEFON_HREF}
-               className="inline-flex items-center gap-2 text-sm font-bold text-white rounded-2xl px-5 py-3"
-               style={{background:'#8B7355'}}>
-              <Phone className="w-4 h-4" /> Kontakt
-            </a>
-          </div>
-        </div>
-      </div>
+      <VerbindungsFehler
+        titel="Verbindung fehlgeschlagen"
+        text={mmError.message || 'Bitte versuchen Sie es in wenigen Augenblicken erneut.'}
+      />
       {debugOverlay}
       </>
     );
@@ -5406,5 +5405,35 @@ const CustomerPortalPage: FC = () => {
     </>
   );
 };
+
+// Vollbild, wenn Datenbank oder Mamamia nicht antworten: neu laden oder anrufen. Kein „Neuen Link
+// senden“ — der Link ist dabei nicht das Problem (Registry #189).
+function VerbindungsFehler({ titel, text }: { titel: string; text: string }) {
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center px-6" style={{background:'linear-gradient(160deg,#F8F5F1 0%,#EFE8DE 100%)'}}>
+      <div className="text-center space-y-5 max-w-xs">
+        <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto" style={{background:'#E76F6320'}}>
+          <AlertCircle className="w-8 h-8" style={{color:'#E76F63'}} />
+        </div>
+        <div>
+          <p className="text-lg font-bold text-gray-900 mb-2">{titel}</p>
+          <p className="text-sm text-gray-500 leading-relaxed">{text}</p>
+        </div>
+        <div className="flex gap-2 justify-center">
+          <button onClick={() => window.location.reload()}
+                  className="text-sm font-bold rounded-2xl px-5 py-3 border"
+                  style={{color:'#8B7355', borderColor:'#C4B49A', background:'white'}}>
+            Erneut versuchen
+          </button>
+          <a href={TELEFON_HREF}
+             className="inline-flex items-center gap-2 text-sm font-bold text-white rounded-2xl px-5 py-3"
+             style={{background:'#8B7355'}}>
+            <Phone className="w-4 h-4" /> Kontakt
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default CustomerPortalPage;
