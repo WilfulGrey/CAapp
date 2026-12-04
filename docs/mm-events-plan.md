@@ -170,7 +170,7 @@ padnie po upsercie (30.11) albo między insertem a wysyłką — Mail C nie wych
   ≤ 10 s; adresaci z `DAILY_REPORT_RECIPIENTS` przez `Deno.env.get` (brak = tylko log; bez zaszytych adresów zapasowych).
   `detect_alarme(klucz PK, gesendet_at)`: klucz przejmowany „raz na godzinę”, zwalniany przy błędzie wysyłki. Alarmy per lead
   = jeden digest na godzinę (top-N z `fehler_n`); lead z `fehler_n ≥ 12` raz jako „kwarantanna” i poza licznikiem głównym.
-- Klucze: liczba leadów (bez kwarantanny) z `now − ok_at > 2 × interwal` (interwał z wiersza) > 0; odbiór: `lag_ms` > 15 min
+- Klucze: liczba leadów (bez kwarantanny) z `now − ok_at > 2 × interwal` (interwał z wiersza) ≥ 3 (od 04.12.2026, Registry #188 — 1–2 to zwykle klient usunięty w Mamamii); odbiór: `lag_ms` > 15 min
   albo nowa `luka_at`; `last_run_at` crona A > 10 min (przy
   `MM_EVENTS ≠ aus`); wiersze > 15 min po `due_at`; w `live`: wiersz `rotacja` bez wiersza MM po 15 min; `mail_c_status`
   `failed` po 3 próbach albo `sending` > 15 min. Wyciszenie wyłącznie przy `MM_EVENTS=aus`.

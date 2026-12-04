@@ -96,6 +96,9 @@ const ZAPAS_MS = 30_000; // nowego leada nie bierzemy, gdy do terminu < 30 s
 const ARBEIT_MS = 100_000; // termin przebiegu = start + 100 s
 const SYNC_CO_SEKUND = 900; // zbiór leadów co 15 min
 const ALARM_CO_MIN = 60;
+// ponytail: 1–2 zaległe leady to zwykle klient usunięty w Mamamii (8668/8674, 01–02.12.) — sam trafi do kwarantanny.
+// Alarm dopiero od 3; awaria całości to dziesiątki-setki leadów (03.12.: 285).
+const ALARM_ZALEGLE_MIN = 3;
 const QUARANTAENE_FEHLER = 12;
 
 const ABGESCHLOSSEN = new Set(["vertrag_abgeschlossen", "betreuung_beauftragt", "nicht_interessiert"]);
@@ -400,7 +403,7 @@ export async function pruefeGesundheit(supa: ListonoszSupabase, now: () => numbe
     return gesendet;
   }
   const meldungen: Array<{ klucz: string; betreff: string; text: string }> = [];
-  if (g.ueberfaellig > 0) {
+  if (g.ueberfaellig >= ALARM_ZALEGLE_MIN) {
     meldungen.push({
       klucz: "leads_ueberfaellig",
       betreff: `⚠️ Listonosz: ${g.ueberfaellig} Leads länger nicht geprüft`,

@@ -315,14 +315,20 @@ Deno.test("alarm: zaległe leady → jeden mail na klucz", async () => {
   assertEquals(zapis.maile.length, 1);
 });
 
+Deno.test("alarm: 1–2 zaległe leady → bez maila (pojedynczy martwy klient)", async () => {
+  const { supa, zapis } = fakeSupa({ g: { ueberfaellig: 2, ueberfaelligBeispiele: ["a", "b"] } });
+  assertEquals(await pruefeGesundheit(supa), []);
+  assertEquals(zapis.maile, []);
+});
+
 Deno.test("alarm: klucz już wysłany w tej godzinie → bez maila", async () => {
-  const { supa, zapis } = fakeSupa({ g: { ueberfaellig: 1 }, alarmFrei: false });
+  const { supa, zapis } = fakeSupa({ g: { ueberfaellig: 3 }, alarmFrei: false });
   assertEquals(await pruefeGesundheit(supa), []);
   assertEquals(zapis.maile, []);
 });
 
 Deno.test("alarm: mail nie wyszedł → klucz zwolniony (następny przebieg spróbuje)", async () => {
-  const { supa, zapis } = fakeSupa({ g: { ueberfaellig: 1 }, mailOk: false });
+  const { supa, zapis } = fakeSupa({ g: { ueberfaellig: 3 }, mailOk: false });
   assertEquals(await pruefeGesundheit(supa), []);
   assert(zapis.alarme.includes("release:leads_ueberfaellig"));
 });
