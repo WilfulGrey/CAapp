@@ -85,14 +85,24 @@ export interface Lead {
 export async function fetchLeadByToken(token: string): Promise<{
   lead: Lead | null;
   error: string | null;
+  /** Datenbank oder Netz haben nicht geantwortet — der Link selbst ist nicht geprüft (Registry #189). */
+  stoerung?: boolean;
 }> {
   /* Über die Funktion lead_by_token, nicht direkt aus der Tabelle: leads ist für
      den Anon-Schlüssel per RLS zu (vorher konnte jeder mit dem öffentlichen
      Schlüssel alle Leads lesen). Liefert die eigene Zeile als Objekt — ohne
-     interne Spalten (admin_notes, notizen, mamamia_user_token) — oder null. */
-  const { data, error } = await supabase.rpc('lead_by_token', { p_token: token });
+     interne Spalten (admin_notes, notizen, mamamia_user_token) — oder null.
+     Ein Fehler (z. B. 503 PGRST002 bei der Prod-Störung 02./03.12.2026) ist KEIN
+     unbekannter Link: nur `data === null` heißt „Token gibt es nicht“. */
+  let res;
+  try {
+    res = await supabase.rpc('lead_by_token', { p_token: token });
+  } catch (e) {
+    return { lead: null, error: (e as Error).message, stoerung: true };
+  }
+  const { data, error } = res;
 
-  if (error) return { lead: null, error: error.message };
+  if (error) return { lead: null, error: error.message, stoerung: true };
   if (!data) return { lead: null, error: 'Token nicht gefunden' };
 
   return { lead: data as Lead, error: null };

@@ -180,7 +180,7 @@ export interface LeadEventMetadata {
   formular_offen?: boolean;
   name?: string;
   text?: string;
-  quelle_laden?: 'lead' | 'sitzung' | 'abgelaufen' | 'kunde' | 'pflegekraefte';
+  quelle_laden?: 'lead' | 'stoerung' | 'sitzung' | 'abgelaufen' | 'kunde' | 'pflegekraefte';
   anzahl?: number;
   // einladung_nach_speichern (Registry #145): wie viele der versuchten Einladungen angekommen sind (Zahl, kein Name).
   ok?: number;
