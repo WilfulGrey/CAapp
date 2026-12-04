@@ -315,20 +315,32 @@ Deno.test("alarm: zaległe leady → jeden mail na klucz", async () => {
   assertEquals(zapis.maile.length, 1);
 });
 
-Deno.test("alarm: 1–2 zaległe leady → bez maila (pojedynczy martwy klient)", async () => {
-  const { supa, zapis } = fakeSupa({ g: { ueberfaellig: 2, ueberfaelligBeispiele: ["a", "b"] } });
+Deno.test("alarm: jeden zaległy lead → mail (bez progu)", async () => {
+  const { supa, zapis } = fakeSupa({ g: { ueberfaellig: 1, ueberfaelligBeispiele: ["a"] } });
+  assertEquals(await pruefeGesundheit(supa), ["leads_ueberfaellig"]);
+  assertEquals(zapis.maile.length, 1);
+});
+
+Deno.test("alarm: lead w kwarantannie nie znika z alarmu", async () => {
+  const { supa, zapis } = fakeSupa({ g: { ueberfaellig: 0, quarantaene: 1, ueberfaelligBeispiele: ["q (Quarantäne)"] } });
+  assertEquals(await pruefeGesundheit(supa), ["leads_ueberfaellig"]);
+  assertEquals(zapis.maile.length, 1);
+});
+
+Deno.test("alarm: zero zaległych i zero w kwarantannie → cisza", async () => {
+  const { supa, zapis } = fakeSupa({});
   assertEquals(await pruefeGesundheit(supa), []);
   assertEquals(zapis.maile, []);
 });
 
 Deno.test("alarm: klucz już wysłany w tej godzinie → bez maila", async () => {
-  const { supa, zapis } = fakeSupa({ g: { ueberfaellig: 3 }, alarmFrei: false });
+  const { supa, zapis } = fakeSupa({ g: { ueberfaellig: 1 }, alarmFrei: false });
   assertEquals(await pruefeGesundheit(supa), []);
   assertEquals(zapis.maile, []);
 });
 
 Deno.test("alarm: mail nie wyszedł → klucz zwolniony (następny przebieg spróbuje)", async () => {
-  const { supa, zapis } = fakeSupa({ g: { ueberfaellig: 3 }, mailOk: false });
+  const { supa, zapis } = fakeSupa({ g: { ueberfaellig: 1 }, mailOk: false });
   assertEquals(await pruefeGesundheit(supa), []);
   assert(zapis.alarme.includes("release:leads_ueberfaellig"));
 });

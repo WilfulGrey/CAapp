@@ -96,9 +96,6 @@ const ZAPAS_MS = 30_000; // nowego leada nie bierzemy, gdy do terminu < 30 s
 const ARBEIT_MS = 100_000; // termin przebiegu = start + 100 s
 const SYNC_CO_SEKUND = 900; // zbiór leadów co 15 min
 const ALARM_CO_MIN = 60;
-// ponytail: 1–2 zaległe leady to zwykle klient usunięty w Mamamii (8668/8674, 01–02.12.) — sam trafi do kwarantanny.
-// Alarm dopiero od 3; awaria całości to dziesiątki-setki leadów (03.12.: 285).
-const ALARM_ZALEGLE_MIN = 3;
 const QUARANTAENE_FEHLER = 12;
 
 const ABGESCHLOSSEN = new Set(["vertrag_abgeschlossen", "betreuung_beauftragt", "nicht_interessiert"]);
@@ -403,14 +400,18 @@ export async function pruefeGesundheit(supa: ListonoszSupabase, now: () => numbe
     return gesendet;
   }
   const meldungen: Array<{ klucz: string; betreff: string; text: string }> = [];
-  if (g.ueberfaellig >= ALARM_ZALEGLE_MIN) {
+  // Kwarantanna liczy się tak samo: lead, którego nie da się sprawdzić, nie może zniknąć z alarmu po cichu.
+  // Alarm trwa, dopóki ktoś go nie naprawi albo nie zamknie leada (wtedy wypada z rotacji).
+  const offen = g.ueberfaellig + g.quarantaene;
+  if (offen > 0) {
     meldungen.push({
       klucz: "leads_ueberfaellig",
-      betreff: `⚠️ Listonosz: ${g.ueberfaellig} Leads länger nicht geprüft`,
-      text: `${g.ueberfaellig} Leads wurden länger als das Doppelte ihres Intervalls nicht erfolgreich geprüft ` +
-        `(Bewerbungs-Mails können fehlen). Beispiele (lead_id): ${g.ueberfaelligBeispiele.join(", ")}.\n` +
-        `In Quarantäne (≥ ${QUARANTAENE_FEHLER} Fehler in Folge): ${g.quarantaene}.\n` +
-        `Logs: Supabase → detect-caregiver-events, Suche „[listonosz]“.`,
+      betreff: `⚠️ Listonosz: ${offen} ${offen === 1 ? "Lead wird" : "Leads werden"} nicht geprüft`,
+      text: `${g.ueberfaellig} Leads wurden länger als das Doppelte ihres Intervalls nicht erfolgreich geprüft, ` +
+        `${g.quarantaene} sind nach ≥ ${QUARANTAENE_FEHLER} Fehlern in Folge in Quarantäne. Für diese Kunden können ` +
+        `Bewerbungs-Mails fehlen.\nLead-IDs: ${g.ueberfaelligBeispiele.join(", ")}.\n` +
+        `Ist der Kunde in Mamamia gelöscht: Lead im Admin auf „nicht interessiert“ setzen, dann fällt er aus der Prüfung. ` +
+        `Sonst Logs: Supabase → detect-caregiver-events, Suche „[listonosz] lead=<id>“.`,
     });
   }
   for (const [mode, rytm] of Object.entries(RYTM_MIN)) {
