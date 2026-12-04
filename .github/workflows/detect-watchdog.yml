@@ -2,6 +2,7 @@
 # Czyta detect_runs na PROD przez Management API — bez pg_cron, pg_net i Vaulta, więc zauważy też, gdy padną one.
 # Tryb stoi dłużej niż 3× rytm + 2 min (te same progi co pruefeGesundheit w listonosz.ts) → job pada →
 # GitHub sam wysyła maila o nieudanym przebiegu osobie, która ostatnio zmieniła linię `cron` w tym pliku.
+# Harmonogram GitHub odpala tylko z gałęzi domyślnej (main), dlatego ten plik leży też tam — zmiany wprowadzaj w obu kopiach.
 # ponytail: tryb, który jeszcze nigdy nie skończył się ok (last_ok_at null), jest pomijany — pierwsze
 # uruchomienie sprawdza smoke po deployu, nie ten strażnik.
 name: detect-watchdog
