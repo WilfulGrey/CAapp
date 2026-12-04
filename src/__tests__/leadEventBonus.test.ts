@@ -104,6 +104,12 @@ describe('lead-event: bonus_updated (T-3570)', () => {
     });
   }
 
+  it('entfernt als Betrag 0 gemeldet ⇒ Mail „entfällt"', async () => {
+    await senden({ token: 'tok-1', event: 'bonus_updated', metadata: meta(100, 0), notify: true });
+    expect(offerTemplate.mock.calls[0][1]).toMatchObject({ bonus: { alt: 100, neu: null } });
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
   it('notify:false ⇒ nur Aufzeichnung, keine Mail', async () => {
     await senden({ token: 'tok-1', event: 'bonus_updated', metadata: meta(null, 100), notify: false });
     expect(zugriffe.filter((z) => z.tabelle === 'lead_events' && z.art === 'insert')).toHaveLength(1);
@@ -136,5 +142,17 @@ describe('lead-event: bonus_updated (T-3570)', () => {
       metadata: { old_bruttopreis: 3200, new_bruttopreis: 3450, new_eigenanteil: 1200, changed: [] } });
     expect(offerTemplate.mock.calls[0][1]).toMatchObject({ oldBruttopreis: 3200, newBruttopreis: 3450, newEigenanteil: 1200, bonus: null });
     expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('offer_updated ohne Eigenanteil (null) ⇒ keine Zeile „0 €/Monat"', async () => {
+    await senden({ token: 'tok-1', event: 'offer_updated', notify: true,
+      metadata: { old_bruttopreis: 3200, new_bruttopreis: 3450, new_eigenanteil: null, changed: [] } });
+    expect(offerTemplate.mock.calls[0][1]).toMatchObject({ newEigenanteil: null });
+  });
+
+  it('offer_updated ohne alten Preis (null) ⇒ kein „Bisher 0 €", keine Mail', async () => {
+    await senden({ token: 'tok-1', event: 'offer_updated', notify: true,
+      metadata: { old_bruttopreis: null, new_bruttopreis: 3450, changed: [] } });
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 });

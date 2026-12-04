@@ -1703,11 +1703,14 @@ async function handlePost(request: NextRequest) {
         // Anreisebonus der Familie (T-3570). Ohne plausiblen Preis und ohne
         // Bonus keine Mail — Event bleibt trotzdem aufgezeichnet.
         const m = (metadata ?? {}) as Record<string, unknown>;
-        const oldB = Number(m.old_bruttopreis);
-        const newB = Number(m.new_bruttopreis);
+        // null/'' = fehlt (Number(null) wäre 0 und stünde als „0 €" in der Mail).
+        const zahl = (v: unknown) => (v == null || v === '' ? NaN : Number(v));
+        const oldB = zahl(m.old_bruttopreis);
+        const newB = zahl(m.new_bruttopreis);
+        const eigen = zahl(m.new_eigenanteil);
         const preisOk = Number.isFinite(oldB) && Number.isFinite(newB) && newB > 0;
-        // Bonus: null = keiner; ein Betrag muss > 0 sein, sonst ist die Meldung kaputt (kein Raten).
-        const betrag = (v: unknown) => (v == null ? null : Number(v));
+        // Bonus: null oder 0 = keiner; sonst muss der Betrag > 0 sein, sonst ist die Meldung kaputt (kein Raten).
+        const betrag = (v: unknown) => (v == null || Number(v) === 0 ? null : Number(v));
         const bAlt = betrag(m.amount_old);
         const bNeu = betrag(m.amount_new);
         const bonus = m.paid_by === 'customer' && bAlt !== bNeu &&
@@ -1727,7 +1730,7 @@ async function handlePost(request: NextRequest) {
                 {
                   oldBruttopreis: preisOk ? oldB : null,
                   newBruttopreis: preisOk ? newB : null,
-                  newEigenanteil: preisOk && Number.isFinite(Number(m.new_eigenanteil)) ? Number(m.new_eigenanteil) : null,
+                  newEigenanteil: preisOk && Number.isFinite(eigen) ? eigen : null,
                   bonus,
                   changed: rawChanged.map((c) => ({
                     name: typeof c?.name === 'string' ? c.name : undefined,

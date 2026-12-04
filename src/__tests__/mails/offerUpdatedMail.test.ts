@@ -69,7 +69,7 @@ describe('Mail „Aktualisiertes Angebot"', () => {
     sauber(t);
     const s = sichtbar(t.html);
     expect(s).toContain('3.450 € /Monat');
-    expect(s).toContain('Anreisebonus von 99,5 € hinzugefügt');
+    expect(s).toContain('Anreisebonus von 99,50 € hinzugefügt');
     expect(s).not.toContain('bleibt unverändert');
     expect(s).toContain('Aktualisiertes Angebot ansehen →');
   });

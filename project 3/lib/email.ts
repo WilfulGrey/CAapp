@@ -1620,7 +1620,7 @@ export function getOfferUpdatedEmailTemplate(
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://primundus.de';
   const greeting = customerGreeting(lead);
   const fmt = (n: number) => Math.round(n).toLocaleString('de-DE');
-  const euro = (n: number) => `${n.toLocaleString('de-DE', { maximumFractionDigits: 2 })} €`;
+  const euro = (n: number) => `${n.toLocaleString('de-DE', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })} €`;
   const subject = 'Ihr aktualisiertes Betreuungsangebot';
 
   const preis = info.oldBruttopreis != null && info.newBruttopreis != null
