@@ -91,6 +91,20 @@ jobs:
         working-directory: supabase/functions/kraefte-vorschau
         run: deno task test
 
+  deno-live-kraefte:
+    name: deno tests (live-kraefte)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: "v2.x"
+
+      - name: Run live-kraefte tests
+        working-directory: supabase/functions/live-kraefte
+        run: deno task test
+
   deno-proxy:
     name: deno tests (mamamia-proxy)
     runs-on: ubuntu-latest
@@ -278,7 +292,7 @@ jobs:
             echo "::error::SUPABASE_STAGING_REF secret not set — cannot deploy edge fns to staging."
             exit 1
           fi
-          for fn in mamamia-proxy onboard-to-mamamia detect-caregiver-events daily-analytics-report sync-acceptance kraefte-vorschau; do
+          for fn in mamamia-proxy onboard-to-mamamia detect-caregiver-events daily-analytics-report sync-acceptance kraefte-vorschau live-kraefte; do
             echo "::group::Deploying $fn → staging ($STAGING_REF)"
             supabase functions deploy "$fn" --project-ref "$STAGING_REF"
             echo "::endgroup::"
