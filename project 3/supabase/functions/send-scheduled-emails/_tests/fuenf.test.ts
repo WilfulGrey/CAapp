@@ -111,7 +111,12 @@ Deno.test("fuenfListeHtml: je Kraft die Zeile wie im Portal, Foto per CID oder I
   assertStringIncludes(html, "Alle 2 Profile im Portal ansehen");
   assertEquals((html.match(/class="pk-foto-zelle"/g) ?? []).length, 2, "je Kraft eine Zeile");
   assertEquals((html.match(/border-top:1px solid #E5E3DF;margin:14px 0 14px;/g) ?? []).length, 1, "feine Linie zwischen den Zeilen");
-  assert(!html.includes("Profil ansehen&nbsp;"), "kein „Profil ansehen“ mehr je Kraft");
+  // Je Kraft ein umrandeter Knopf „Profil ansehen“ (Martin 09.12.2026: „wo du viele hast … nur umrandet … mit Mouse
+  // over … füllbar, aber nicht gefüllt“), kein gefüllter Knopf in der Liste.
+  assertEquals((html.match(/class="pk-knopf" bgcolor="#ffffff"/g) ?? []).length, 2, "je Kraft ein umrandeter Knopf");
+  assertEquals((html.match(/>Profil ansehen<\/a>/g) ?? []).length, 2);
+  assert(!html.includes('bgcolor="#E76F63"'), "kein gefüllter Knopf in der Liste");
+  assert(!html.includes("Profil ansehen&nbsp;"), "nicht mehr die alte Zeile „Profil ansehen ›“");
   assert(!html.includes("Ø"), "keine Durchschnittsdauer");
   assert(!html.includes("https://s3/"), "nie die rohe S3-URL");
 });

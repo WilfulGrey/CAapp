@@ -14,7 +14,7 @@ import { MARTA_KARTE_MOBIL_CSS, martaKarteHtml } from './marta-karte';
 import {
   MAIL_FARBEN as MF, mAbschnitt, mAbstand, mb, mBewerbungsKarte, mChip, mEyebrow, mKarte, mKlein,
   mKnopf, mKontakt, mKopfKarte, mLink, mp, mProfil, mProfilText, mSchritte, mTitel, mTrenner, mVorschau,
-  KRAFT_FOTO_MAIL_CSS, type PflegekraftDaten,
+  KRAFT_MAIL_CSS, type PflegekraftDaten,
 } from './mail-bausteine';
 
 // Eigennamen sauber großschreiben: jedes Wort + jeden Bindestrich-Teil
@@ -1398,8 +1398,8 @@ function caregiverMailShell(baseUrl: string, leadEmail: string, content: string,
     @media only screen and (max-width: 480px) {
       .email-header { padding: 20px 20px 16px 20px !important; }${MARTA_KARTE_MOBIL_CSS}
     }
-    /* Foto der Pflegekraft (mail-bausteine.ts mKraftFoto): unter 360 px Breite 72 × 93 statt 96 × 124 px, wie im Portal. */
-    ${KRAFT_FOTO_MAIL_CSS}
+    /* Zeile der Pflegekraft (mail-bausteine.ts): Foto unter 360 px Breite 72 × 93 statt 96 × 124 px wie im Portal; „Profil ansehen“ füllt sich beim Überfahren. */
+    ${KRAFT_MAIL_CSS}
   </style>
 </head>
 <body>

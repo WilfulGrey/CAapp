@@ -150,8 +150,12 @@ export function mSchritte(liste: MailSchritt[], linien = false): string {
 // angepasst werden auf das vom kundenportal mit Jahre Erfahrung und optik“): Die Pflegekraft steht in jeder Mail wie die
 // Zeile im Kundenportal (PflegekraftZeile in src/components/portal/EinstiegMinimal.tsx, PflegekraftProfil.tsx): Foto als
 // Hochformat-Rechteck, „Vorname, Alter“, darunter je eine Zeile „N Jahre Erfahrung“ und „Deutsch Gut“, rechts der Pfeil.
-// Keine Stufe („Elite“, „Neu bei uns“), keine „Einsätze bei uns“, kein „Profil ansehen“ (Martin 14.11.2026 zum Portal:
-// „das versteht kein Mensch“). Fehlende Angaben entfallen, es steht kein Ersatzwort da.
+// Keine Stufe („Elite“, „Neu bei uns“), keine „Einsätze bei uns“ (Martin 14.11.2026 zum Portal: „das versteht kein
+// Mensch“). Fehlende Angaben entfallen, es steht kein Ersatzwort da. Unter den Angaben der Knopf „Profil ansehen“,
+// umrandet wie „Einladen“ in der Liste des Portals (Martin 09.12.2026 zur Abnahme: „Da war ja auch 'n Button Profil
+// ansehen. Das würde ich bei den neuen quasi auch machen … der muss ja nicht ausgefüllt sein, sondern vielleicht nur
+// umrandet. Also ausgefüllt würde ich nur machen, wenn du Angebot prüfen hast … mit Mouse over … füllbar, aber nicht
+// gefüllt“).
 
 function initialen(name: string): string {
   const t = name.trim().split(/\s+/).filter(Boolean);
@@ -178,14 +182,17 @@ export type KraftFotoMass = { breite: number; hoehe: number; ecken: number };
 export const KRAFT_FOTO_MAIL: KraftFotoMass = { breite: 96, hoehe: 124, ecken: 12 };
 /** Für Zeilen mit Preis und „Ansehen“ rechts (Angebotsmail). Grundmaß 56 × 72 px: so breit wie das runde Foto vorher,
  *  damit auf 360-px-Handys kein Text zusätzlich umbricht (gemessen 09.12.2026: schon 60 px brechen „12 Jahre Erfahrung“
- *  um). Ab 390 px Breite 72 × 93 px, die kleinste Stufe des Portals (KRAFT_FOTO_MAIL_CSS). */
+ *  um). Ab 390 px Breite 72 × 93 px, die kleinste Stufe des Portals (KRAFT_MAIL_CSS). */
 export const KRAFT_FOTO_MAIL_KLEIN: KraftFotoMass = { breite: 56, hoehe: 72, ecken: 12 };
 /** Regeln für die Mail-Hüllen (buildEmailWrapper in send-scheduled-emails/index.ts, caregiverMailShell in lib/email.ts).
  *  Mail-Programme ohne Media-Queries zeigen die Grundmaße aus dem `style`-Attribut. Großes Foto (`pk-foto`): unter
- *  360 px Breite 72 × 93 statt 96 × 124 px wie im Portal. Kleines Foto (`pk-foto-klein`): ab 390 px 72 × 93 px. */
-export const KRAFT_FOTO_MAIL_CSS =
+ *  360 px Breite 72 × 93 statt 96 × 124 px wie im Portal. Kleines Foto (`pk-foto-klein`): ab 390 px 72 × 93 px.
+ *  Knopf „Profil ansehen“ (`pk-knopf`): füllt sich beim Überfahren mit Koralle wie „Einladen“ im Portal; Programme
+ *  ohne `:hover` (Handy, Outlook) zeigen ihn umrandet. */
+export const KRAFT_MAIL_CSS =
   '@media only screen and (max-width:359px){.pk-foto{width:72px !important;height:93px !important;line-height:93px !important;}.pk-foto-zelle{width:72px !important;}}'
-  + '@media only screen and (min-width:390px){.pk-foto-klein{width:72px !important;height:93px !important;line-height:93px !important;}.pk-foto-klein-zelle{width:72px !important;}}';
+  + '@media only screen and (min-width:390px){.pk-foto-klein{width:72px !important;height:93px !important;line-height:93px !important;}.pk-foto-klein-zelle{width:72px !important;}}'
+  + '.pk-knopf:hover{background-color:#E76F63 !important;}.pk-knopf:hover a{color:#ffffff !important;}';
 
 /** Foto der Pflegekraft als Hochformat-Rechteck, ohne Foto die Initialen auf Taupe. Der Ausschnitt sitzt wie im Portal
  *  etwas über der Mitte (Gesicht). Outlook am Computer kennt weder runde Ecken noch `object-fit`: dort steht das Bild
@@ -214,6 +221,16 @@ export function mKraftVorname(name: string): string {
   return name.trim().split(/\s+/)[0] || name.trim();
 }
 
+/** Schrift des umrandeten Knopfes: dunkle Koralle wie `pm-coral-ink` im Portal, auf Weiß gut lesbar. */
+const KORALLE_TINTE = '#8B3E2F';
+export const PROFIL_KNOPF = 'Profil ansehen';
+
+/** „Profil ansehen“ unter den Angaben: 40 px hoch, Ecken 10 px, Rand 1,5 px Koralle, weiß gefüllt (Maße wie „Einladen“
+ *  in der Liste des Portals, EinstiegMinimal.tsx). Gefüllt ist in den Mails nur der eine Hauptknopf (mKnopf). */
+export function mProfilKnopf(profilUrl: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:12px 0 0;border-collapse:separate;"><tr><td class="pk-knopf" bgcolor="#ffffff" style="background-color:#ffffff;border:1.5px solid ${F.coral};border-radius:10px;padding:9px 16px;"><a href="${profilUrl}" target="_blank" style="display:block;color:${KORALLE_TINTE};text-decoration:none;font-weight:700;font-size:15.5px;line-height:19px;font-family:${SCHRIFT};white-space:nowrap;">${PROFIL_KNOPF}</a></td></tr></table>`;
+}
+
 /** Die Pflegekraft als Zeile wie im Kundenportal, in jeder Mail gleich. Alles verlinkt aufs Profil. */
 export function mProfil(pk: PflegekraftDaten, profilUrl: string, unten = 0): string {
   const a = (inhalt: string, farbe: string = F.ink) => `<a href="${profilUrl}" target="_blank" style="color:${farbe};text-decoration:none;">${inhalt}</a>`;
@@ -227,6 +244,7 @@ export function mProfil(pk: PflegekraftDaten, profilUrl: string, unten = 0): str
         <td width="16" style="width:16px;font-size:0;line-height:0;">&nbsp;</td>
         <td style="vertical-align:middle;">
           <p style="margin:0;font-size:18px;font-weight:600;line-height:24px;color:${F.ink};">${a(esc(mKraftVorname(pk.name)))}${alter}</p>${fakten}
+          ${mProfilKnopf(profilUrl)}
         </td>
         <td width="20" style="width:20px;vertical-align:middle;text-align:right;font-size:26px;line-height:26px;font-weight:400;">${a('&rsaquo;', F.muted)}</td>
       </tr>

@@ -38,7 +38,7 @@ import { buildLeadRef, capitalizeName as capitalize, cleanNamePart } from "./nam
 import { sendezeitIso } from "./quietHours.ts";
 // Kundenmails neu (Vorschau v2, Martin 26.09.2026): Builder in kundenMails.ts (testbar),
 // Stopp- und Countdown-Regeln in stopRegeln.ts.
-import { KRAFT_FOTO_MAIL_CSS, mProfil, mProfilText, type BewerbungsAngebot } from "./mailBausteine.ts";
+import { KRAFT_MAIL_CSS, mProfil, mProfilText, type BewerbungsAngebot } from "./mailBausteine.ts";
 import {
   type AngebotEingabe,
   ANGEBOT_KRAEFTE_MAX,
@@ -319,8 +319,8 @@ function buildEmailWrapper(
       .bpg-bild { display: block !important; width: auto !important; padding: 0 0 10px 0 !important; }
       .bpg-text { display: block !important; }
     }
-    /* Foto der Pflegekraft (mailBausteine.ts mKraftFoto): unter 360 px Breite 72 × 93 statt 96 × 124 px, wie im Portal. */
-    ${KRAFT_FOTO_MAIL_CSS}
+    /* Zeile der Pflegekraft (mailBausteine.ts): Foto unter 360 px Breite 72 × 93 statt 96 × 124 px wie im Portal; „Profil ansehen“ füllt sich beim Überfahren. */
+    ${KRAFT_MAIL_CSS}
   </style>
 </head>
 <body>

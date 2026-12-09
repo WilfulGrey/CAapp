@@ -100,10 +100,15 @@ describe('Sofort-Mails (Vorschau v2)', () => {
     };
     for (const [name, t] of Object.entries(mails)) {
       const s = sichtbar(t.html);
-      for (const altesWort of ['Elite', 'Stammkraft', 'Bewährt', 'Neu bei uns', 'Einsätze bei uns', 'Einsatz bei uns', 'Berufserfahrung', 'Profil ansehen ›']) {
+      for (const altesWort of ['Elite', 'Stammkraft', 'Bewährt', 'Neu bei uns', 'Einsätze bei uns', 'Einsatz bei uns', 'Berufserfahrung']) {
         expect(s.includes(altesWort) || t.text.includes(altesWort), `${name}: „${altesWort}“`).toBe(false);
       }
       expect(t.html, name).not.toContain('width:9px;height:9px');
+      expect(t.html, name).not.toContain('Profil ansehen&nbsp;&rsaquo;');
+      // „Profil ansehen“ als umrandeter Knopf (Martin 09.12.2026: „nur umrandet … mit Mouse over … füllbar“), genau einer.
+      expect(t.html.match(/class="pk-knopf" bgcolor="#ffffff"/g), name).toHaveLength(1);
+      expect(t.html, name).toContain('>Profil ansehen</a>');
+      expect(t.html, name).toContain('.pk-knopf:hover{background-color:#E76F63 !important;}');
       // Foto als Hochformat-Rechteck, unter 360 px Breite die kleine Stufe (Regel in der Mail-Hülle).
       expect(t.html, name).toContain('width:96px;height:124px;border-radius:12px');
       expect(t.html, name).toContain('.pk-foto{width:72px !important;height:93px !important;');
@@ -116,7 +121,11 @@ describe('Sofort-Mails (Vorschau v2)', () => {
     }
     expect(mails.A.text).toContain('Maria, 62\n6 Jahre Erfahrung · Deutsch Gut');
     // Ohne Jahre steht kein Ersatzwort da (früher „Neu bei uns / erster Einsatz bei uns“).
-    expect(sichtbar(mails['ohne Einsätze'].html)).toContain('Maria , 62 Deutsch Gut &rsaquo; Über Maria');
+    expect(sichtbar(mails['ohne Einsätze'].html)).toContain('Maria , 62 Deutsch Gut Profil ansehen &rsaquo; Über Maria');
+    // Gefüllt bleibt in „Neue Bewerbung“ nur „Angebot prüfen“; „Profil ansehen“ steht darüber.
+    const b = mails.B.html;
+    expect(b.indexOf('>Profil ansehen</a>')).toBeLessThan(b.indexOf('>Angebot prüfen</a>'));
+    expect(b.match(/bgcolor="#E76F63"/g)).toHaveLength(1);
   });
 
   it('Zugangslink: Pflegesituation statt Patientenangaben', () => {

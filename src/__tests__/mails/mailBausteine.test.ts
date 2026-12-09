@@ -39,7 +39,8 @@ describe('mail-bausteine', () => {
       ['Knopf', (m) => m.mKnopf('https://a', 'Bewerbungen erhalten')],
       ['Knopf hell', (m) => m.mKnopfHell('https://a', 'Nicht mehr relevant')],
       ['Profil', (m) => m.mProfil(PK, 'https://p') + m.mProfil({ name: 'Ewa N.' }, 'https://p', 22) + m.mProfilText(PK)],
-      ['Foto', (m) => m.mKraftFoto('cid:y', 'Ewa', m.KRAFT_FOTO_MAIL_KLEIN) + m.mKraftFoto(null, 'Ewa N.') + m.KRAFT_FOTO_MAIL_CSS],
+      ['Foto', (m) => m.mKraftFoto('cid:y', 'Ewa', m.KRAFT_FOTO_MAIL_KLEIN) + m.mKraftFoto(null, 'Ewa N.') + m.KRAFT_MAIL_CSS],
+      ['Profil-Knopf', (m) => m.mProfilKnopf('https://p') + m.PROFIL_KNOPF],
       ['Kopfkarte', (m) => m.mKopfKarte('Unsere Empfehlung', 'neutral', 'x', 12) + m.mKopfKarte('Neue Bewerbung', 'gruen', 'y')],
       ['Bewerbung', (m) => m.mBewerbungsKarte(PK, angebot, 'https://p', { bewertung: null })],
       ['Schritte', (m) => m.mSchritte([{ titel: 'A', zustand: 'fertig' }, { titel: 'B', text: 'b', zustand: 'jetzt' }], true)],
@@ -70,13 +71,37 @@ describe('mail-bausteine', () => {
     expect(h.match(/href="https:\/\/p"/g)!.length).toBeGreaterThanOrEqual(4);
   });
 
-  it('nichts mehr vom alten Kasten: keine Stufe, keine Einsätze, kein „Profil ansehen“, keine Punkte', () => {
+  it('nichts mehr vom alten Kasten: keine Stufe, keine Einsätze, keine Punkte, kein beiger Grund', () => {
     for (const pk of [PK, { ...PK, einsaetze: 0 }, { ...PK, einsaetze: 7 }, { name: 'Ewa Nowak' }, { name: 'Ewa N.', einsaetze: 1, jahre: 0 }]) {
       const h = next.mProfil(pk, 'https://p');
-      expect(text(h)).not.toMatch(/Elite|Stammkraft|Bewährt|Bekannt|Neu bei|Berufserfahr|Eins[aä]tz|Profil ansehen|&#9733;|undefined|NaN|null/);
+      expect(text(h)).not.toMatch(/Elite|Stammkraft|Bewährt|Bekannt|Neu bei|Berufserfahr|Eins[aä]tz|&#9733;|undefined|NaN|null/);
       expect(h).not.toContain('width:9px;height:9px');
+      expect(h).not.toContain('#F6EFE4');
+      expect(h).not.toContain('Profil ansehen&nbsp;&rsaquo;');
       expect(next.mProfilText(pk)).not.toMatch(/Elite|Stammkraft|Bewährt|Bekannt|Neu bei|Berufserfahr|Eins[aä]tz|undefined|NaN|null/);
     }
+  });
+
+  // Martin 09.12.2026 zur Abnahme: „Da war ja auch 'n Button Profil ansehen. Das würde ich bei den neuen quasi auch
+  // machen, da wo das vorher war … der muss ja nicht ausgefüllt sein, sondern vielleicht nur umrandet. Also
+  // ausgefüllt würde ich nur machen, wenn du Angebot prüfen hast … mit Mouse over … füllbar, aber nicht gefüllt“.
+  it('„Profil ansehen“ unter den Angaben: umrandet in Koralle wie „Einladen“ im Portal, nie gefüllt', () => {
+    const h = next.mProfil(PK, 'https://p');
+    const t = text(h);
+    expect(t.indexOf('Deutsch Gut')).toBeLessThan(t.indexOf('Profil ansehen'));
+    expect(h.match(/>Profil ansehen<\/a>/g)).toHaveLength(1);
+    const knopf = next.mProfilKnopf('https://p');
+    expect(h).toContain(knopf);
+    expect(knopf).toContain('href="https://p"');
+    // Weiß mit Rand 1,5 px Koralle, Ecken 10 px, Schrift dunkle Koralle: dieselben Werte wie der Knopf im Portal.
+    expect(knopf).toContain('class="pk-knopf" bgcolor="#ffffff" style="background-color:#ffffff;border:1.5px solid #E76F63;border-radius:10px;');
+    expect(knopf).toContain('color:#8B3E2F;');
+    expect(knopf).not.toMatch(/bgcolor="#E76F63"|background-color:#E76F63/);
+    const portal = readFileSync(join(WURZEL, '..', 'src', 'components', 'portal', 'EinstiegMinimal.tsx'), 'utf8');
+    expect(portal).toContain('h-10 items-center gap-1.5 rounded-[10px] border-[1.5px] border-pm-coral bg-white px-4 text-[15.5px] font-bold text-pm-coral-ink');
+    // Gefüllt nur beim Überfahren (Programme mit :hover); der eine gefüllte Knopf bleibt mKnopf („Angebot prüfen“).
+    expect(next.KRAFT_MAIL_CSS).toContain('.pk-knopf:hover{background-color:#E76F63 !important;}.pk-knopf:hover a{color:#ffffff !important;}');
+    expect(next.mKnopf('https://a', 'Angebot prüfen')).toContain('bgcolor="#E76F63"');
   });
 
   it('Foto als Hochformat-Rechteck in den Maßen des Portals (KRAFT_FOTO in shared.ts)', () => {
@@ -94,19 +119,19 @@ describe('mail-bausteine', () => {
     expect(kraftFoto).toContain(`rounded-[${next.KRAFT_FOTO_MAIL.ecken}px]`);
     // Unter 360 px Breite dieselbe kleine Stufe wie im Portal.
     expect(kraftFoto).toContain('max-[359px]:h-[93px] max-[359px]:w-[72px]');
-    expect(next.KRAFT_FOTO_MAIL_CSS).toContain('(max-width:359px){.pk-foto{width:72px !important;height:93px !important;');
+    expect(next.KRAFT_MAIL_CSS).toContain('(max-width:359px){.pk-foto{width:72px !important;height:93px !important;');
   });
 
   it('kleines Foto für Zeilen mit Preis (Angebotsmail): 56 × 72 px, ab 390 px Breite 72 × 93 px', () => {
     const h = next.mKraftFoto('cid:y@primundus.de', 'Ewa', next.KRAFT_FOTO_MAIL_KLEIN);
     expect(h).toContain('class="pk-foto-klein"');
     expect(h).toContain('width:56px;height:72px;border-radius:12px');
-    expect(next.KRAFT_FOTO_MAIL_CSS).toContain('(min-width:390px){.pk-foto-klein{width:72px !important;height:93px !important;');
+    expect(next.KRAFT_MAIL_CSS).toContain('(min-width:390px){.pk-foto-klein{width:72px !important;height:93px !important;');
   });
 
   it('ohne Jahre, Deutsch und Foto: nur der Vorname, kein Ersatzwort, Initialen im Rechteck', () => {
     const h = next.mProfil({ name: 'Ewa Nowak' }, 'https://p');
-    expect(text(h)).toBe('EN Ewa &rsaquo;');
+    expect(text(h)).toBe('EN Ewa Profil ansehen &rsaquo;');
     expect(h).toContain('>EN<');
     expect(h).toMatch(/<div class="pk-foto" style="width:96px;height:124px;border-radius:12px;background-color:#B5A184;/);
     expect(h).not.toContain('<img');
@@ -121,8 +146,8 @@ describe('mail-bausteine', () => {
   it('Bewerbungskarte: Kopfleiste „Neue Bewerbung" außerhalb des Profils, Angebot darunter', () => {
     const t = text(next.mBewerbungsKarte(PK, { tagessatz: 102, zeitraum: '15.10.2026 – 10.12.2026', reisekosten: 125 }, 'https://p', null));
     expect(t.indexOf('Neue Bewerbung')).toBeLessThan(t.indexOf('Maria'));
-    expect(t.indexOf('Deutsch Gut')).toBeLessThan(t.indexOf('Tagessatz'));
-    expect(t).not.toContain('Profil ansehen');
+    expect(t.indexOf('Deutsch Gut')).toBeLessThan(t.indexOf('Profil ansehen'));
+    expect(t.indexOf('Profil ansehen')).toBeLessThan(t.indexOf('Tagessatz'));
     expect(t).toContain('102 € / Tag');
     expect(t.indexOf('Tagessatz')).toBeLessThan(t.indexOf('Angebot prüfen'));
   });
