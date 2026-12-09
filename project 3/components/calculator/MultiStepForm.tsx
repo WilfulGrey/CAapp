@@ -24,7 +24,8 @@ import { meldeMetaAnfrage } from "@/lib/meta-pixel";
 import { telefonBereinigen, telefonFehler, telefonGueltig } from "@/lib/telefon";
 import { FB_SPEICHER_KEY, FB_TOKEN_MUSTER, kontaktFertigVorausgefuellt, tokenAusHash, type FbKontakt } from "@/lib/fb-kontakt";
 import { kontaktStandard, kontaktVariante, KNOPF_KONTAKT, STUFEN, STUFEN_FEHLER, type KontaktStufe, type KontaktVariante } from "@/lib/kontakt-stufen";
-import { antwortPortal, EinleitungPortal, FortschrittPortal, KNOPF_ANGEBOT, KONTAKT_FERTIG, KOPF_FRAGEN, KopfleistePortal, MINI_ABLAUF, PM, SCHATTEN_LIFT, SheetGrundPortal, TitelPortal, UnterDemFormularPortal, UnterDemKnopfPortal, UnterDemKontaktPortal, usePortalLook } from "@/components/calculator/FormularPortal";
+import { antwortPortal, EinleitungKraftPortal, EinleitungPortal, FortschrittPortal, KNOPF_ANGEBOT, KONTAKT_FERTIG, KOPF_FRAGEN, KopfleistePortal, MINI_ABLAUF, PM, SCHATTEN_LIFT, SheetGrundPortal, TitelPortal, UnterDemFormularPortal, UnterDemKnopfPortal, UnterDemKontaktPortal, usePortalLook } from "@/components/calculator/FormularPortal";
+import { leseLiveKraft, liveKraftTitel, type LiveKraft } from "@/lib/live-kraft";
 
 const EMAIL_MUSTER = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -203,6 +204,10 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
   // Matching-Animation zwischen Step 8 (letzte Frage) und Step 9 (Kontakt).
   // Wenn aktiv, blendet das Step-Rendering aus und zeigt nur die Animation.
   const [showMatching, setShowMatching] = useState(false);
+  // Pflegekraft von einer Karte auf /live (lib/live-kraft.ts): erst nach dem Laden im Browser lesen, sonst passt das HTML
+  // nicht zum Server.
+  const [liveKraft, setLiveKraft] = useState<LiveKraft | null>(null);
+  useEffect(() => { setLiveKraft(leseLiveKraft()); }, []);
   // Kräfte-Vorschau vor der Kontaktschranke (Registry #61, docs/kraefte-vorschau.md):
   // hinter `?kraefte=1`, bis Martin sie abgenommen hat. kraefteVorschau: null =
   // noch nicht geladen, [] = Function hatte nichts — dann bleibt der alte Kasten.
@@ -807,6 +812,8 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
         ablauf: ablaufRef.current,
         // Registry #172: Schlüssel aus der Facebook-Formular-Mail, die Route verknüpft fb_leads mit dem Lead.
         ...(fbTokenRef.current ? { fbToken: fbTokenRef.current } : {}),
+        // Registry #196: Karte auf /live, von der die Familie kam — Marta sieht den Namen in der Team-Mail.
+        ...(liveKraft ? { liveKraft: liveKraft.vorname, liveKraftAlter: liveKraft.alter ?? null } : {}),
         careStartTiming: state.careStartTiming,
         adParams: analytics.getAdParams(),
         // Von welcher Seite kam die Anfrage (Martin, 27.08.). Die
@@ -1235,7 +1242,8 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
   // Fragenwechsel — das war der letzte verbliebene Sprung.
   const outerClass = fullscreen && portalLook
     // Portal-Look als Blatt ab 10 px unter der Oberkante (SheetGrundPortal): der Inhalt scrollt nur unterhalb der Kante.
-    ? "fixed inset-x-0 top-[10px] z-[90] mx-auto max-h-[calc(100dvh-10px)] w-full max-w-md overflow-y-auto overscroll-contain px-3 pt-1 pb-6 sm:max-w-[520px] sm:px-4"
+    // Ab md als Kasten in der Mitte mit eigenem hellem Grund (SheetGrundPortal blendet dort das Blatt aus).
+    ? "fixed inset-x-0 top-[10px] z-[90] mx-auto max-h-[calc(100dvh-10px)] w-full max-w-md overflow-y-auto overscroll-contain px-3 max-[359px]:px-2 pt-1 pb-6 sm:max-w-[520px] sm:px-4 md:top-10 md:max-h-[calc(100dvh-80px)] md:max-w-[560px] md:rounded-[22px] md:bg-[#F2F1EE] md:px-6 md:pb-7 md:shadow-[0_24px_64px_-24px_rgba(28,28,28,.45)]"
     : fullscreen
     // Breite bewusst GEDECKELT: die alten `sm:max-w-[95%] xl:max-w-[1800px]`
     // stammten aus der Zeit, als der Fragebogen auf dem Desktop inline in
@@ -1395,7 +1403,11 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
       {/* Portal-Look: bei den Fragen die Einleitung mit Marta, im Kontakt-Schritt nur der Titel (wie pflege-helfer24 ohne Gesicht
           am Schluss; so bleibt der Knopf auf dem iPhone SE im ersten Bild). */}
       {portalLook && fullscreen && (currentStep < totalSteps
-        ? <EinleitungPortal titel={KOPF_FRAGEN} text={MINI_ABLAUF} />
+        ? (liveKraft && currentStep === 1
+          // Von einer Karte auf /live: Foto und Name der Kraft statt Martas Kopf, nur auf Frage 1 (Martin 09.12.).
+          ? <EinleitungKraftPortal vorname={liveKraft.vorname} fotoUrl={liveKraft.fotoUrl}
+              titel={liveKraftTitel(liveKraft.vorname)} text={MINI_ABLAUF} />
+          : <EinleitungPortal titel={KOPF_FRAGEN} text={MINI_ABLAUF} />)
         : <TitelPortal haken titel={vorschauModus && !kontaktOffen ? kopfzeile().titel : preisModus && kontaktOffen && preisDaten ? KONTAKT_NACH_PREIS.kopf(preisDaten.bruttopreis) : KONTAKT_FERTIG.titel} />)}
       <div data-calculator-card className={portalLook ? 'bg-white rounded-[20px] overflow-hidden ring-1 ring-[#E76F63]/20' : 'bg-white rounded-2xl border-[1.5px] border-[#C0C0C0] overflow-hidden shadow-md'}
         style={portalLook ? { boxShadow: SCHATTEN_LIFT } : undefined}>

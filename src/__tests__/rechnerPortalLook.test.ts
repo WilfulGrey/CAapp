@@ -86,6 +86,31 @@ describe('Rechner wie das Portal (Registry #151)', () => {
     expect(funktion('AblaufNachAbsenden')).toContain('<AblaufSchritte />');
   });
 
+  it('am Computer Kasten in der Mitte statt Blatt über die ganze Breite (Martin 09.12., Registry #196)', () => {
+    // „wenn ich den Kostenrechner im Desktop öffne, ist er so riesengroß … das sieht doch komisch aus“
+    expect(funktion('SheetGrundPortal')).toMatch(/rounded-t-\[22px\] md:hidden/);
+    expect(formular).toMatch(/md:top-10 md:max-h-\[calc\(100dvh-80px\)\] md:max-w-\[560px\] md:rounded-\[22px\] md:bg-\[#F2F1EE\]/);
+    expect(funktion('KopfleistePortal')).toContain('md:hidden');
+  });
+
+  it('von einer Karte auf /live: Foto und Name der Kraft statt Martas Kopf, nur auf Frage 1 (Martin 09.12., Registry #196)', () => {
+    const kraft = funktion('EinleitungKraftPortal');
+    expect(kraft).not.toContain('marta-kapcio');
+    expect(kraft).not.toContain('useErreichbar');
+    expect(kraft).toContain('onError={() => setKaputt(true)}');
+    // Foto fest 72 × 80, nicht über die Texthöhe gezogen („das Bild ist mir zu groß“)
+    expect(kraft).toContain('h-[80px] w-[72px] flex-none');
+    expect(kraft).not.toContain('items-stretch');
+    expect(formular).toContain('liveKraft && currentStep === 1');
+    expect(formular).toContain('titel={liveKraftTitel(liveKraft.vorname)} text={MINI_ABLAUF} />');
+    expect(formular).toContain('<EinleitungPortal titel={KOPF_FRAGEN} text={MINI_ABLAUF} />');
+  });
+
+  it('auf dem kleinsten iPhone bricht keine Antwort um (Martin 09.12., Registry #196)', () => {
+    expect(portal).toMatch(/antwortPortal = [^]*?max-\[359px\]:px-3 max-\[359px\]:\[&>div\]:gap-2 max-\[359px\]:\[&_span\]:text-\[15px\]/);
+    expect(formular).toContain('px-3 max-[359px]:px-2 pt-1 pb-6');
+  });
+
   it('Blatt mit runder Kante oben statt Logo, mehr Weiß unter den Antworten (Martin 09.11.)', () => {
     expect(funktion('KopfleistePortal')).not.toContain('primundus-logo');
     expect(funktion('SheetGrundPortal')).toContain('rounded-t-[22px]');

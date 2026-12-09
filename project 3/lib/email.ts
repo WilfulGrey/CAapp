@@ -791,6 +791,13 @@ export function getTeamNotificationTemplate(
      statt „… Angebot angefordert". Gilt nur für den neuen Lead; bei
      unbekannter Quelle bleibt der alte Betreff. `text` steht auch in der
      Überschrift und in der Textfassung — alle drei ändern sich zusammen. */
+  /* Registry #196: Familie kam über die Karte einer Kraft auf /live. Der Name ist in der Route geprüft
+     (nur Buchstaben, lib/live-kraft.ts), deshalb ohne weiteres Escaping. */
+  const liveKraftVorname = typeof (additionalData as any)?.liveKraft === 'string' ? String((additionalData as any).liveKraft) : '';
+  const liveKraftAlter = typeof (additionalData as any)?.liveKraftAlter === 'number' ? Number((additionalData as any).liveKraftAlter) : 0;
+  const liveKraftZeile = liveKraftVorname
+    ? `${liveKraftVorname}${liveKraftAlter ? `, ${liveKraftAlter} Jahre` : ''} (Karte auf der LIVE-Seite)`
+    : '';
   const betreffZusatz = status === 'angebot_requested' ? quelleBetreff(quelleRoh) : null;
   if (betreffZusatz) text = `Neuer Lead – ${betreffZusatz}`;
 
@@ -1019,6 +1026,7 @@ export function getTeamNotificationTemplate(
             <tr><td><strong>Telefon</strong></td><td>${lead.telefon || additionalData?.telefonHinweis || 'N/A'}</td></tr>
             <tr><td><strong>Status</strong></td><td>${lead.status}</td></tr>
             <tr><td><strong>Kam über</strong></td><td>${herkunft}</td></tr>
+            ${liveKraftZeile ? `<tr><td><strong>Angefragte Pflegekraft</strong></td><td>${liveKraftZeile}</td></tr>` : ''}
           </table>
 
           <div class="section-title">Pflegesituation & Anforderungen</div>
@@ -1080,7 +1088,7 @@ Name: ${[lead.anrede_text, capitalize(lead.vorname || ''), capitalize(lead.nachn
 E-Mail: ${lead.email}
 Telefon: ${lead.telefon || additionalData?.telefonHinweis || 'N/A'}
 Status: ${lead.status}
-Kam über: ${herkunft}
+Kam über: ${herkunft}${liveKraftZeile ? `\nAngefragte Pflegekraft: ${liveKraftZeile}` : ''}
 
 === PFLEGESITUATION & ANFORDERUNGEN ===
 Betreuung für: ${betreuungFuer}
