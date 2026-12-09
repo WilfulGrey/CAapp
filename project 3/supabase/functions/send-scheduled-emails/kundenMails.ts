@@ -27,12 +27,14 @@ import {
   mKnopf,
   mKnopfHell,
   mKontakt,
+  mKraftFoto,
   mp,
   mProfilText,
   mSchritte,
   mTitel,
   mTrenner,
   mVorschau,
+  KRAFT_FOTO_MAIL_KLEIN,
   type BewerbungsAngebot,
   type PflegekraftDaten,
 } from "./mailBausteine.ts";
@@ -228,14 +230,10 @@ function angebotKasten(brutto: number, eigen: Eigenanteil | null, bewertung: Kon
     </table>`;
 }
 
-/** Foto rund (Outlook: eckig) oder Initialen auf Taupe, 56 px wie im Portal. */
+/** Foto als Hochformat-Rechteck wie im Portal (Registry #195, vorher rund 56 px), sonst Initialen auf Taupe. In der
+ *  Angebotsmail das kleine Maß (56 × 72 px, ab 390 px Breite 72 × 93 px), weil rechts Preis und „Ansehen“ stehen. */
 function kraftFoto(k: AngebotKraft): string {
-  if (k.cid) {
-    const bild = `src="cid:${k.cid}" alt="" width="56"`;
-    return `<!--[if mso]><img ${bild} style="display:block;border:0;" /><![endif]--><!--[if !mso]><!--><img ${bild} height="56" style="display:block;width:56px;height:56px;border-radius:28px;border:0;object-fit:cover;outline:none;" /><!--<![endif]-->`;
-  }
-  const ini = (k.vorname.trim()[0] ?? "P").toUpperCase();
-  return `<div style="width:56px;height:56px;border-radius:28px;background-color:#B5A184;color:#ffffff;font-size:20px;font-weight:700;line-height:56px;text-align:center;">${esc(ini)}</div>`;
+  return mKraftFoto(k.cid ? `cid:${k.cid}` : null, k.vorname, KRAFT_FOTO_MAIL_KLEIN);
 }
 
 /** Karte „Passende Pflegekräfte" mit Zeilen wie im Portal: Foto, Vorname und Alter, Erfahrung, Deutsch, rechts Preis und
@@ -251,7 +249,7 @@ function kraefteKarte(kraefte: AngebotKraft[], brutto: number, profil: (k: Angeb
     const preis = brutto ? `<p style="margin:0 0 6px;font-size:15px;font-weight:700;line-height:1.3;color:${F.ink};white-space:nowrap;">${euro(brutto)}&nbsp;€</p>` : "";
     return `<tr><td style="border-top:1px solid ${F.line};padding:12px 0;">
       <table width="100%" cellpadding="0" cellspacing="0" role="presentation"><tr>
-        <td width="56" valign="middle" style="width:56px;"><a href="${link}" target="_blank" style="text-decoration:none;">${kraftFoto(k)}</a></td>
+        <td class="pk-foto-klein-zelle" width="${KRAFT_FOTO_MAIL_KLEIN.breite}" valign="middle" style="width:${KRAFT_FOTO_MAIL_KLEIN.breite}px;"><a href="${link}" target="_blank" style="text-decoration:none;">${kraftFoto(k)}</a></td>
         <td valign="middle" style="padding:0 8px 0 12px;"><a href="${link}" target="_blank" style="text-decoration:none;">
           <p style="margin:0;font-size:16.5px;font-weight:700;line-height:1.3;color:${F.ink};"><span style="text-decoration:underline;text-decoration-color:${F.chip};">${esc(k.vorname)}</span>${alter}</p>${fakten}</a></td>
         <td valign="middle" align="right" style="white-space:nowrap;">${preis}<table role="presentation" cellpadding="0" cellspacing="0" align="right"><tr><td align="center" style="border:1.5px solid ${F.green};border-radius:10px;padding:7px 14px;"><a href="${link}" target="_blank" style="color:${F.greenDeep};font-size:14px;font-weight:700;text-decoration:none;white-space:nowrap;">Ansehen</a></td></tr></table></td>

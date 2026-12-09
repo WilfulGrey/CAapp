@@ -40,7 +40,7 @@
  * Ändert sich dort die Reihenfolge, muss sie hier mit.
  */
 
-import { mAbstand, mKopfKarte, mProfil, mProfilText, type PflegekraftDaten } from "./mailBausteine.ts";
+import { mAbstand, mKopfKarte, mProfil, mProfilText, mTrenner, type PflegekraftDaten } from "./mailBausteine.ts";
 
 // ─── Formen aus mamamia (nur was wir wirklich lesen) ─────────────────────
 
@@ -1153,7 +1153,7 @@ Wir prüfen gerade, welche Betreuungskräfte zu Ihrer Anfrage passen. Sobald Pro
 }
 
 // ─── Fünf-Liste (Nudge-Mail) ─────────────────────────────────────────────
-// Seit „V" (27.09.2026) dasselbe Profil wie überall (mailBausteine.ts mProfil).
+// Dieselbe Zeile wie überall (mailBausteine.ts mProfil), seit Registry #195 die Zeile des Kundenportals.
 
 /** Empfehlung → Profil-Daten für den gemeinsamen Baustein (mailBausteine.ts mProfil). */
 export function pkDatenAus(e: Empfehlung, cid: string | null): PflegekraftDaten {
@@ -1164,9 +1164,10 @@ export function pkDatenAus(e: Empfehlung, cid: string | null): PflegekraftDaten 
 }
 
 /**
- * Fünf-Liste als „V" (Martin 27.09.2026): dasselbe geschlossene Profil wie im Portal (MatchCard)
- * und in allen anderen Mails, untereinander in einer Karte mit Kopfleiste. Vorher eigene Zeilen
- * mit Stufen-Pille und „Einsätze über Primundus" — die Pille warf Fragen auf.
+ * Fünf-Liste wie die Liste im Kundenportal (Registry #195, Martin 09.12.2026): je Pflegekraft die Zeile
+ * mit Rechteck-Foto, „Vorname, Alter“, „N Jahre Erfahrung“, „Deutsch Gut“, dazwischen eine feine Linie,
+ * in einer Karte mit Kopfleiste. Vorher (27.09.2026, „V“) je Kraft ein beiger Kasten mit Stufe
+ * („Elite“, „Neu bei uns“) und „Einsätze bei uns“.
  * @param cids  je Kraft die CID des eingebetteten Fotos oder null (Initialen).
  *              Nie die rohe S3-URL — die ist nach ~30 Min tot.
  */
@@ -1181,7 +1182,7 @@ export function fuenfListeHtml(
 ): string {
   if (fuenf.length === 0) return "";
   const n = fuenf.length;
-  const profile = fuenf.map((e, i) => mProfil(pkDatenAus(e, cids[i] ?? null), profilUrls[i] ?? alleUrl, i < n - 1 ? 12 : 0)).join("");
+  const profile = fuenf.map((e, i) => `${i ? mTrenner(14, 14) : ""}${mProfil(pkDatenAus(e, cids[i] ?? null), profilUrls[i] ?? alleUrl)}`).join("");
   return `${mAbstand(6)}${mKopfKarte(esc(kopf), "neutral", profile, 12)}
     <p style="margin:0 0 24px;text-align:center;"><a href="${alleUrl}" target="_blank" style="color:#8B7355;text-decoration:underline;font-size:14.5px;font-weight:700;">Alle ${n === 1 ? "Profile" : n + " Profile"} im Portal ansehen &rarr;</a></p>`;
 }

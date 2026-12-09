@@ -88,6 +88,37 @@ describe('Sofort-Mails (Vorschau v2)', () => {
     expect(sichtbar(mit.html)).not.toMatch(/unverbindlich/i);
   });
 
+  // Registry #195 (Martin 09.12.2026: „in den mails steht noch oft die alte optik und auch NEU bei uns etc. Das muss
+  // angepasst werden auf das vom kundenportal mit Jahre Erfahrung und optik“). Vorher: beiger Kasten mit Stufe
+  // („Elite“, „Neu bei uns“), „N Einsätze bei uns“, „Berufserfahrung“ und „Profil ansehen ›“.
+  it('A, B, C: Pflegekraft wie die Zeile im Kundenportal, nichts vom alten Kasten', () => {
+    const mails = {
+      A: getCaregiverInterestEmailTemplate(lead, cg, PORTAL, B),
+      B: getApplicationReceivedEmailTemplate(lead, cg, PORTAL, offer, B),
+      C: getBookingConfirmedEmailTemplate(lead, cg, PORTAL, B, true),
+      'ohne Einsätze': getCaregiverInterestEmailTemplate(lead, { ...cg, einsatzCount: 0, yearsExperience: undefined }, PORTAL, B),
+    };
+    for (const [name, t] of Object.entries(mails)) {
+      const s = sichtbar(t.html);
+      for (const altesWort of ['Elite', 'Stammkraft', 'Bewährt', 'Neu bei uns', 'Einsätze bei uns', 'Einsatz bei uns', 'Berufserfahrung', 'Profil ansehen ›']) {
+        expect(s.includes(altesWort) || t.text.includes(altesWort), `${name}: „${altesWort}“`).toBe(false);
+      }
+      expect(t.html, name).not.toContain('width:9px;height:9px');
+      // Foto als Hochformat-Rechteck, unter 360 px Breite die kleine Stufe (Regel in der Mail-Hülle).
+      expect(t.html, name).toContain('width:96px;height:124px;border-radius:12px');
+      expect(t.html, name).toContain('.pk-foto{width:72px !important;height:93px !important;');
+    }
+    for (const name of ['A', 'B', 'C'] as const) {
+      const s = sichtbar(mails[name].html);
+      expect(s, name).toContain('Maria , 62');
+      expect(s, name).toContain('6 Jahre Erfahrung');
+      expect(s, name).toContain('Deutsch Gut');
+    }
+    expect(mails.A.text).toContain('Maria, 62\n6 Jahre Erfahrung · Deutsch Gut');
+    // Ohne Jahre steht kein Ersatzwort da (früher „Neu bei uns / erster Einsatz bei uns“).
+    expect(sichtbar(mails['ohne Einsätze'].html)).toContain('Maria , 62 Deutsch Gut &rsaquo; Über Maria');
+  });
+
   it('Zugangslink: Pflegesituation statt Patientenangaben', () => {
     const t = getTokenRegenerationEmailTemplate(lead, PORTAL, B);
     expect(t.html).toContain('Angebot &amp; Stand ansehen →');

@@ -38,7 +38,7 @@ import { buildLeadRef, capitalizeName as capitalize, cleanNamePart } from "./nam
 import { sendezeitIso } from "./quietHours.ts";
 // Kundenmails neu (Vorschau v2, Martin 26.09.2026): Builder in kundenMails.ts (testbar),
 // Stopp- und Countdown-Regeln in stopRegeln.ts.
-import type { BewerbungsAngebot } from "./mailBausteine.ts";
+import { KRAFT_FOTO_MAIL_CSS, mProfil, mProfilText, type BewerbungsAngebot } from "./mailBausteine.ts";
 import {
   type AngebotEingabe,
   ANGEBOT_KRAEFTE_MAX,
@@ -80,7 +80,6 @@ import { anreiseTestUmleitung, testphaseUmleitung } from "./testphase.ts";
 // Reihenfolge + Trichter sind Kopien der Portal-Logik — siehe empfehlung.ts.
 import {
   holeEmpfehlung,
-  stufenWort,
   type EmpfehlungErgebnis, holeFuenf, fuenfListeHtml, fuenfListeText, fotoBudget,
   holeFuenfStreng, esc } from "./empfehlung.ts";
 import {
@@ -320,6 +319,8 @@ function buildEmailWrapper(
       .bpg-bild { display: block !important; width: auto !important; padding: 0 0 10px 0 !important; }
       .bpg-text { display: block !important; }
     }
+    /* Foto der Pflegekraft (mailBausteine.ts mKraftFoto): unter 360 px Breite 72 × 93 statt 96 × 124 px, wie im Portal. */
+    ${KRAFT_FOTO_MAIL_CSS}
   </style>
 </head>
 <body>
@@ -1273,38 +1274,6 @@ interface ReminderMeta {
   mamamia_job_offer_id?: number | null;
 }
 
-function reminderCaregiverInitials(name: string): string {
-  const parts = (name || "?").trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
-  return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
-}
-
-// Erfahrungsstufe — WORTGLEICH zu Portal/SA-Portal und zu lib/email.ts
-// (caregiverTierLabel). Basis: nur UNSERE Einsätze (caregiver_einsatz_count =
-// hp_total_jobs). Elite ≥12 / Stammkraft ≥6 / Bewährt ≥2 / Bekannt ≥1 / sonst
-// Berufserfahren (Jahre>0) bzw. Neu bei Primundus. Kein Medaillen-Badge mehr — die
-// Stufe steht als fettes Wort vor der Faktenzeile.
-function reminderTierLabel(einsatzCount?: number | null, yearsExperience?: number | null): string {
-  // Eine einzige Definition der Stufen-Woerter fuer die ganze Datei — die
-  // Schwellen leben in empfehlung.ts (stufenWort), damit Empfehlung und
-  // Reminder nicht auseinanderlaufen koennen.
-  return stufenWort(einsatzCount, yearsExperience);
-}
-
-// Faktenzeile wie im Portal/in lib/email.ts (caregiverFactsLine): Jahre
-// Erfahrung · Einsätze. Ist nichts da, ehrlicher Ersatzsatz.
-function reminderFactsLine(meta: ReminderMeta): string {
-  const teile: string[] = [];
-  if (meta.caregiver_years_experience && meta.caregiver_years_experience > 0) {
-    teile.push(`${meta.caregiver_years_experience} ${meta.caregiver_years_experience === 1 ? "Jahr" : "Jahre"} Erfahrung`);
-  }
-  if (meta.caregiver_einsatz_count && meta.caregiver_einsatz_count > 0) {
-    teile.push(`${meta.caregiver_einsatz_count} ${meta.caregiver_einsatz_count === 1 ? "Einsatz" : "Einsätze"}`);
-  }
-  return teile.length > 0 ? teile.join(" &middot; ") : "bereit für den ersten Einsatz";
-}
-
 // Reminder-Tier — application-Reminder eskalieren in 3 Stufen (1h/4h/12h),
 // interest bleibt 1-stufig. Tier steuert Intro-Wording, CTA-Text und ob
 // ein prominenter "Schnell Bescheid geben"-Block (WhatsApp + Phone)
@@ -1331,55 +1300,20 @@ function buildReminderHtml(
   const cgName = meta.caregiver_name || "Ihre Pflegekraft";
   const firstName = cgName.split(/\s+/)[0] || cgName;
 
-  // Einheitliche Pflegekraft-Box — identisch zu Mail A/B/C
-  // (lib/email.ts caregiverKachelHtml): abgerundetes Quadrat-Foto, Name +
-  // Alter, Deutsch-Level, Stufe als fettes Wort + Faktenzeile, „Profil
-  // ansehen". BEIDE Varianten (application/interest) zeigen jetzt dieselbe
-  // Karte, damit die ganze Mail-Reihe optisch UND inhaltlich zusammenpasst
-  // (Martin, 18.08.: „alle mails gleiche infos und optik mit bild").
-  const stufe = reminderTierLabel(meta.caregiver_einsatz_count, meta.caregiver_years_experience);
-  const factsHtml = `<p style="margin:16px 0 0;font-size:15px;line-height:1.5;color:#71717A;"><span style="font-weight:700;color:#18181B;">${stufe}:</span> ${reminderFactsLine(meta)}</p>`;
-  const ageSuffix = meta.caregiver_age && meta.caregiver_age > 0
-    ? `<span style="font-weight:400;color:#71717A;">, ${meta.caregiver_age}</span>`
-    : "";
-  const deutschWort = deutschStufe(meta.caregiver_germany_skill, meta.caregiver_german_level);
-  const deutschLine = deutschWort
-    ? `<p style="margin:0;font-size:15px;color:#71717A;">Deutsch ${deutschWort}</p>`
-    : "";
-
-  // Nur Inline-CID nutzen — der presigned S3-URL ist nach 30 Min meist tot,
-  // daher bei fehlgeschlagenem Inline-Fetch direkt auf Initialen-Avatar
-  // ausweichen statt eine kaputte Bild-Ref im HTML zu lassen.
-  const photoHtml = photoCid
-    ? `<img src="cid:${photoCid}" alt="${cgName}" width="76" style="display:block;width:76px;height:76px;border-radius:12px;object-fit:cover;" />`
-    : `<div style="width:76px;height:76px;border-radius:12px;background-color:#B5A184;color:#fff;font-size:26px;font-weight:700;line-height:76px;text-align:center;">${reminderCaregiverInitials(cgName)}</div>`;
-
-  const profilFooter = `<div style="border-top:1px solid #ECE7DF;margin:14px 0 0;padding-top:14px;"><a href="${portalUrl}" target="_blank" style="color:#8B7355;text-decoration:none;font-weight:700;font-size:15px;">${firstName}s Profil ansehen &rarr;</a></div>`;
-
-  // Abstand Foto→Text als EIGENE Spalte, nicht als padding-right an der
-  // Foto-Zelle: mehrere Mail-Renderer verwerfen padding an einer <td>, die
-  // zugleich eine feste width traegt — dann klebt der Name am Bild (Martin
-  // 18.08. mit Screenshot: "viel zu eng name und bild", gemessener Abstand
-  // ~1 px statt 16). In Chrome war das NICHT reproduzierbar, das Padding
-  // greift dort; die leere Spalte kommt ganz ohne padding-Unterstuetzung aus
-  // und ist damit unabhaengig vom Client. Text mittig statt oben, sonst
-  // haengen zwei kurze Zeilen an der Oberkante eines 76-px-Fotos.
+  // Die Pflegekraft wie in allen Kundenmails und im Kundenportal (Registry #195, Martin 09.12.2026): Zeile mit
+  // Rechteck-Foto, „Vorname, Alter“, „N Jahre Erfahrung“, „Deutsch Gut“ (mailBausteine.ts mProfil) in einer weißen
+  // Karte. Vorher eigener Kasten mit Stufe („Elite: …“), „N Einsätze“ und „… Profil ansehen →“.
+  // Nur Inline-CID: Der presigned S3-URL ist nach 30 Min meist tot, ohne CID stehen die Initialen da.
   const kachel = `
-    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:0 0 22px 0;border:1px solid #ECE7DF;border-radius:14px;background:#ffffff;overflow:hidden;">
-      <tr><td style="padding:18px 20px;">
-        <table width="100%" cellpadding="0" cellspacing="0" role="presentation">
-          <tr>
-            <td width="76" style="vertical-align:middle;width:76px;">${photoHtml}</td>
-            <td width="18" style="width:18px;font-size:0;line-height:0;">&nbsp;</td>
-            <td style="vertical-align:middle;">
-              <p style="margin:0 0 3px;font-size:18px;font-weight:700;color:#18181B;line-height:1.3;">${cgName}${ageSuffix}</p>
-              ${deutschLine}
-            </td>
-          </tr>
-        </table>
-        ${factsHtml}
-        ${profilFooter}
-      </td></tr>
+    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:0 0 22px 0;border:1px solid #ECE7DF;border-radius:14px;background:#ffffff;border-collapse:separate;">
+      <tr><td style="padding:16px;">${mProfil({
+        name: cgName,
+        alter: meta.caregiver_age ?? null,
+        deutsch: deutschStufe(meta.caregiver_germany_skill, meta.caregiver_german_level),
+        jahre: meta.caregiver_years_experience ?? null,
+        einsaetze: meta.caregiver_einsatz_count ?? null,
+        foto: photoCid ? `cid:${photoCid}` : null,
+      }, portalUrl)}</td></tr>
     </table>`;
 
   // Persönlicher, positiver Ton — eine echte Frage statt Füllsatz, kein
@@ -1487,18 +1421,13 @@ Primundus Deutschland | www.primundus.de
     body = `Sagen Sie ihr im Portal kurz zu oder ab. Wenn ich nichts von Ihnen höre, gebe ich ${firstName} in den nächsten Stunden wieder frei, damit sie nicht unnötig wartet. Und wenn Sie lieber andere Vorschläge möchten, melden Sie sich einfach kurz — ich kümmere mich.`;
   }
 
-  const agePart = meta.caregiver_age && meta.caregiver_age > 0 ? `, ${meta.caregiver_age}` : "";
-  const deutschStufeText = deutschStufe(meta.caregiver_germany_skill, meta.caregiver_german_level);
-  const deutschPart = deutschStufeText ? ` · Deutsch ${deutschStufeText}` : "";
-  const stufe = reminderTierLabel(meta.caregiver_einsatz_count, meta.caregiver_years_experience);
-  const factsParts: string[] = [];
-  if (meta.caregiver_years_experience && meta.caregiver_years_experience > 0) {
-    factsParts.push(`${meta.caregiver_years_experience} ${meta.caregiver_years_experience === 1 ? "Jahr" : "Jahre"} Erfahrung`);
-  }
-  if (meta.caregiver_einsatz_count && meta.caregiver_einsatz_count > 0) {
-    factsParts.push(`${meta.caregiver_einsatz_count} ${meta.caregiver_einsatz_count === 1 ? "Einsatz" : "Einsätze"}`);
-  }
-  const factsPlain = factsParts.length > 0 ? factsParts.join(" · ") : "bereit für den ersten Einsatz";
+  // Dieselben Angaben wie die Zeile in der HTML-Mail (Registry #195): Vorname, Alter, Jahre Erfahrung, Deutsch.
+  const kraftText = mProfilText({
+    name: cgName,
+    alter: meta.caregiver_age ?? null,
+    deutsch: deutschStufe(meta.caregiver_germany_skill, meta.caregiver_german_level),
+    jahre: meta.caregiver_years_experience ?? null,
+  });
 
   return `${halloAnrede},
 
@@ -1506,8 +1435,7 @@ ${intro}
 
 ${body}
 
-${cgName}${agePart}${deutschPart}
-${stufe}: ${factsPlain}
+${kraftText}
 ${firstName}s Profil ansehen: ${portalUrl}
 
 PS: Klappt im Portal etwas nicht, oder möchten Sie das lieber persönlich klären? Sie erreichen mich unter 089 200 000 830 oder per WhatsApp (https://wa.me/4989200000830).
