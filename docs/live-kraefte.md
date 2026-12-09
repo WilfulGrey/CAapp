@@ -74,5 +74,9 @@ Knöpfe).
 ## Deploy
 
 Funktion vor dem Merge auf Prod: `supabase functions deploy live-kraefte
---project-ref ycdwtrklpoqprabtwahi --use-api` (Repo-Wurzel). Staging bekommt sie
-mit dem Merge über CI (Liste in `.github/workflows/test.yml`).
+--project-ref ycdwtrklpoqprabtwahi --use-api` (Repo-Wurzel), Staging ebenso mit
+`--project-ref taggpiwpwthgpcmaiqjw`. **Noch nicht in CI:** `live-kraefte` fehlt in
+der Deploy-Liste und als Testjob in `.github/workflows/test.yml` — der Token, der
+diesen PR gepusht hat, durfte Workflow-Dateien nicht ändern. Nachtrag als eigener
+PR: Job `deno tests (live-kraefte)` wie `deno-kraefte-vorschau` und `live-kraefte`
+in die Schleife „Deploy functions to STAGING“.
