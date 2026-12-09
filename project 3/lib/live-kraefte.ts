@@ -103,7 +103,8 @@ export function filtere(liste: LiveKraft[], f: Filter, heute: string): LiveKraft
 // ─── Wortlaut ─────────────────────────────────────────────────────────────
 
 export const TITEL = 'Aktuell verfügbare Pflegekräfte';
-export const KNOPF = 'Ihren Preis berechnen';
+// Martin 09.12.: „von einer Pflegekraft komme und dann sage, Angebot einholen“ (vorher „Ihren Preis berechnen“).
+export const KNOPF = 'Angebot einholen';
 export const PREIS_ZUSATZ = 'für eine Person, inklusive Steuern und Sozialabgaben';
 export const REISEKOSTEN = 'Dazu kommen 125 € Reisekosten je Fahrt.';
 export const LEER_FILTER = 'Keine Pflegekraft passt zu dieser Auswahl.';

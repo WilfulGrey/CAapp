@@ -86,6 +86,23 @@ describe('Rechner wie das Portal (Registry #151)', () => {
     expect(funktion('AblaufNachAbsenden')).toContain('<AblaufSchritte />');
   });
 
+  it('am Computer Kasten in der Mitte statt Blatt über die ganze Breite (Martin 09.12., Registry #195)', () => {
+    // „wenn ich den Kostenrechner im Desktop öffne, ist er so riesengroß … das sieht doch komisch aus“
+    expect(funktion('SheetGrundPortal')).toMatch(/rounded-t-\[22px\] md:hidden/);
+    expect(formular).toMatch(/md:top-10 md:max-h-\[calc\(100dvh-80px\)\] md:max-w-\[560px\] md:rounded-\[22px\] md:bg-\[#F2F1EE\]/);
+    expect(funktion('KopfleistePortal')).toContain('md:hidden');
+  });
+
+  it('von einer Karte auf /live: Foto und Name der Kraft statt Martas Kopf, nur auf Frage 1 (Martin 09.12., Registry #195)', () => {
+    const kraft = funktion('EinleitungKraftPortal');
+    expect(kraft).not.toContain('marta-kapcio');
+    expect(kraft).not.toContain('useErreichbar');
+    expect(kraft).toContain('onError={() => setKaputt(true)}');
+    expect(formular).toContain('liveKraft && currentStep === 1');
+    expect(formular).toContain('titel={liveKraftTitel(liveKraft.vorname)} text={MINI_ABLAUF} />');
+    expect(formular).toContain('<EinleitungPortal titel={KOPF_FRAGEN} text={MINI_ABLAUF} />');
+  });
+
   it('Blatt mit runder Kante oben statt Logo, mehr Weiß unter den Antworten (Martin 09.11.)', () => {
     expect(funktion('KopfleistePortal')).not.toContain('primundus-logo');
     expect(funktion('SheetGrundPortal')).toContain('rounded-t-[22px]');

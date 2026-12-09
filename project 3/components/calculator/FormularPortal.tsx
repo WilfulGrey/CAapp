@@ -155,6 +155,29 @@ export function EinleitungPortal({ titel, text }: { titel: string; text: string 
   );
 }
 
+/** Kopf auf Frage 1 für Besucher, die auf /live bei einer Pflegekraft „Angebot einholen“ getippt haben (Martin 09.12.: „dann
+ *  kann doch noch nicht plötzlich Marta stehen mit passende Pflegekräfte sofort finden … da müsste die Pflegekraft ausgewählt
+ *  sein“). Gleicher Aufbau wie EinleitungPortal, aber mit dem Foto der Kraft statt Martas (Marta nie neben einer Kraft, siehe
+ *  oben) und ohne Erreichbarkeits-Punkt. Der Foto-Link ist ein signierter S3-Link (30 Minuten): läuft er ab, steht der
+ *  Anfangsbuchstabe da statt eines kaputten Bildes. */
+export function EinleitungKraftPortal({ vorname, fotoUrl, titel, text }: { vorname: string; fotoUrl: string; titel: string; text: string }) {
+  const [kaputt, setKaputt] = useState(false);
+  return (
+    <div className="flex items-stretch gap-3 px-1 pb-3">
+      <div className="relative w-[72px] min-h-[88px] flex-none overflow-hidden rounded-[12px]" style={{ boxShadow: `0 0 0 1px ${PM.line}`, backgroundColor: PM.lineSoft }}>
+        {kaputt
+          ? <span className="absolute inset-0 flex items-center justify-center text-[24px] font-semibold" style={{ color: PM.taupe }} aria-hidden="true">{vorname.charAt(0)}</span>
+          // eslint-disable-next-line @next/next/no-img-element -- Fotos liegen bei mamamia (S3)
+          : <img src={fotoUrl} alt={`Foto von ${vorname}`} onError={() => setKaputt(true)} className="absolute inset-0 h-full w-full object-cover" style={{ objectPosition: "center 20%" }} />}
+      </div>
+      <div className="min-w-0 flex-1 self-center leading-[1.35]">
+        <p className="text-[15px] font-semibold tracking-[-0.01em] max-[389px]:text-[14.5px]" style={{ color: PM.ink }}>{titel}</p>
+        <p className="text-[13.5px]" style={{ color: PM.muted }}>{text}</p>
+      </div>
+    </div>
+  );
+}
+
 /** Schmale Zeile oben in der Karte: „Frage X von 8“ (im letzten Schritt „Kontaktdaten“), daneben der dünne Balken, rechts
  *  „Zurück“ ab Frage 2. Danach nur noch die Frage. OpenAI-Prüfung 08.11.: „Schritt 1 von 9“ wirkt am Handy lang. */
 export function FortschrittPortal({ schritt, gesamt, onZurueck }: { schritt: number; gesamt: number; onZurueck?: () => void }) {
@@ -187,7 +210,8 @@ export function KopfleistePortal({ onSchliessen }: { onSchliessen?: () => void }
     // Griff des Blatts in der Mitte (SheetGrundPortal), rechts das X. Schmal gehalten: im Kontakt-Schritt muss der Knopf auf
     // dem iPhone SE (553 px) über der Falz bleiben.
     <div className="relative mb-1 flex h-9 items-center justify-end px-1">
-      <span className="absolute left-1/2 top-1/2 h-[5px] w-10 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ backgroundColor: PM.chip }} aria-hidden="true" />
+      {/* Griff nur am Handy (Blatt); am Computer ist das Formular ein Kasten in der Mitte (Martin 09.12.). */}
+      <span className="absolute left-1/2 top-1/2 h-[5px] w-10 -translate-x-1/2 -translate-y-1/2 rounded-full md:hidden" style={{ backgroundColor: PM.chip }} aria-hidden="true" />
       {onSchliessen && (
         <button type="button" onClick={onSchliessen} aria-label="Schließen"
           className="flex h-9 w-9 items-center justify-center rounded-full bg-white"
@@ -200,12 +224,14 @@ export function KopfleistePortal({ onSchliessen }: { onSchliessen?: () => void }
 }
 
 /** Hintergrund des Formulars als Blatt (Martin 09.11.: „eine schöne Kante oben“): oben 10 px abgedunkelte Startseite, darunter
- *  der helle Grund mit runden oberen Ecken. Der Inhalt liegt in MultiStepForm ab derselben Kante (outerClass). */
+ *  der helle Grund mit runden oberen Ecken. Der Inhalt liegt in MultiStepForm ab derselben Kante (outerClass).
+ *  Ab md kein Blatt über die ganze Breite (Martin 09.12.: „im Desktop … so riesengroß. Das sieht doch komisch aus“): dort
+ *  trägt der Inhalt selbst den hellen Grund als Kasten in der Mitte (outerClass), dahinter bleibt die Startseite abgedunkelt. */
 export function SheetGrundPortal() {
   return (
     <>
       <div className="fixed inset-0 z-[80] bg-black/40" aria-hidden="true" />
-      <div className="fixed inset-x-0 bottom-0 top-[10px] z-[80] rounded-t-[22px]" style={{ backgroundColor: PM.grund, boxShadow: "0 -6px 24px rgba(28,28,28,.12)" }} aria-hidden="true" />
+      <div className="fixed inset-x-0 bottom-0 top-[10px] z-[80] rounded-t-[22px] md:hidden" style={{ backgroundColor: PM.grund, boxShadow: "0 -6px 24px rgba(28,28,28,.12)" }} aria-hidden="true" />
     </>
   );
 }

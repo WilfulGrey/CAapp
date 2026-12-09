@@ -76,6 +76,7 @@ async function handlePost(request: NextRequest) {
       quelle,
       websitePfad,
       websiteEinstieg,
+      liveKraft,
       telefonSpaeter,
       kontaktVariante,
       ablauf,
@@ -106,12 +107,15 @@ async function handlePost(request: NextRequest) {
       websiteEinstieg?: unknown;
       /* Schlüssel aus dem Knopf der Facebook-Formular-Mail (Registry #172, lib/fb-kontakt.ts). */
       fbToken?: unknown;
+      /* Vorname der Kraft, von deren Karte auf /live die Familie kam (Registry #195, lib/live-kraft.ts). */
+      liveKraft?: unknown;
     } = body;
     /* Der Client schickt die Quelle, der Server entscheidet, was gültig ist —
        sonst landet beliebiger Text in leads.source (Martin, 04.09.2026). */
     const quelleSicher = quelleBereinigen(quelle) ?? 'rechner';
     const websitePfadSicher = typeof websitePfad === 'string' && /^\/[a-z0-9\-\/]{0,80}$/i.test(websitePfad) ? websitePfad : null;
     const einstiegSicher = websiteEinstiegBereinigen(websiteEinstieg);
+    const liveKraftSicher = liveKraftVornameSicher(liveKraft);
 
     // Google-Klick-IDs für den späteren Offline-Conversion-Import
     // (docs/google-ads-tracking.md). Strikt allowlisted + gekappt — der
@@ -238,6 +242,15 @@ async function handlePost(request: NextRequest) {
 
     // Einstieg auf primundus.de (Registry #120): erste Seite und Herkunft des Besuchs, zu JEDER Absendung —
     // auch beim Duplikat, dessen Lead die erste Quelle behält. Best-effort: darf die Anfrage nie blockieren.
+    // Karte auf /live (Registry #195): welche Kraft die Familie angefragt hat — zu jeder Absendung, best-effort.
+    if (liveKraftSicher) {
+      try {
+        await logEvent(lead.id, 'live_kraft', { vorname: liveKraftSicher, isNew, isUpgrade });
+      } catch (e) {
+        console.error('live_kraft nicht gespeichert (Lead existiert trotzdem):', e instanceof Error ? e.message : String(e));
+      }
+    }
+
     if (einstiegSicher) {
       try {
         await logEvent(lead.id, 'website_einstieg', websiteEinstiegEreignis(einstiegSicher, { isNew, isUpgrade }, quelleSicher));
@@ -353,6 +366,7 @@ async function handlePost(request: NextRequest) {
       const teamEmail = getTeamNotificationTemplate(lead, 'angebot_requested', {
         quelle: quelleSicher,
         websitePfad: websitePfadSicher,
+        liveKraft: liveKraftSicher ?? undefined,
         // Ohne Nummer angelegt: das Team soll wissen, dass sie noch kommen
         // kann (Telefon-Schritt, sonst Patientenprofil) — nicht „N/A".
         telefonHinweis: ohneTelefon && !lead.telefon ? 'noch nicht angegeben – kommt per Nachtrag oder Patientenprofil' : undefined,
@@ -469,6 +483,7 @@ import { withMem } from '@/lib/memlog';
 import { PORTAL_BASIS } from '@/lib/portal-url';
 import { kundenEmpfaenger } from '@/lib/empfaenger';
 import { websiteEinstiegBereinigen, websiteEinstiegEreignis } from '@/lib/website-einstieg';
+import { liveKraftVornameSicher } from '@/lib/live-kraft';
 
 /* Was vom Client-`adParams` (sessionStorage `_prim_ad_params`) den Lead
    erreichen darf: Google-Klick-IDs für den Offline-Import, die
