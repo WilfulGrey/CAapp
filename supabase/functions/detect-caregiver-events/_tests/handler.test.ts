@@ -2,6 +2,7 @@ import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import {
   type AppStatusEventRow,
   buildCaregiverMetadata,
+  jahreErfahrung,
   type CaregiverNode,
   cleanAboutText,
   germanLevelLabel,
@@ -628,6 +629,32 @@ Deno.test("mapHpToBadge thresholds", () => {
   assertEquals(mapHpToBadge(10), "Gold");
   assertEquals(mapHpToBadge(20), "Platin");
   assertEquals(mapHpToBadge(100), "Platin");
+});
+
+// Registry #195: mamamia liefert `care_experience` als TEXT („5“, „30+“). Bis dahin prüfte der Code `typeof … ===
+// "number"`, und die Jahre kamen nie in Mail A und Mail B an (0 von 299 Bewerbungsmails, gemessen 15.11.2026).
+// Jetzt dieselbe Rechnung wie die Zeile im Kundenportal (src/lib/mamamia/badge.ts jahreErfahrung).
+Deno.test("jahreErfahrung: Text aus mamamia, plus Ausland, sonst Einsatztage — wie im Kundenportal", () => {
+  assertEquals(jahreErfahrung({ care_experience: "5" }), 5);
+  assertEquals(jahreErfahrung({ care_experience: "30+" }), 30);
+  assertEquals(jahreErfahrung({ care_experience: "5", care_experience_outside_de: 4 }), 9);
+  assertEquals(jahreErfahrung({ care_experience: null, care_experience_outside_de: 3 }), 3);
+  assertEquals(jahreErfahrung({ care_experience: 7 }), 7, "eine Zahl zählt auch");
+  // „0“ ist ein Wert und fällt nicht auf die Einsatztage zurück.
+  assertEquals(jahreErfahrung({ care_experience: "0", hp_total_days: 900 }), 0);
+  assertEquals(jahreErfahrung({ care_experience: "", hp_total_days: 900 }), 2);
+  assertEquals(jahreErfahrung({ care_experience: null, hp_total_days: 100 }), 1, "mindestens 1");
+  assertEquals(jahreErfahrung({ care_experience: null, hp_total_days: null }), 0);
+  assertEquals(jahreErfahrung({ care_experience: "abc" }), 0);
+});
+
+Deno.test("buildCaregiverMetadata: Jahre Erfahrung aus dem Text-Feld landen in den Mail-Daten", () => {
+  const text = buildCaregiverMetadata(50002, makeCaregiver({ care_experience: "12" }));
+  assertEquals(text.caregiver_years_experience, 12);
+  const mitAusland = buildCaregiverMetadata(50003, makeCaregiver({ care_experience: "5", care_experience_outside_de: 4 }));
+  assertEquals(mitAusland.caregiver_years_experience, 9);
+  const ausTagen = buildCaregiverMetadata(50004, makeCaregiver({ care_experience: null, hp_total_days: 800 }));
+  assertEquals(ausTagen.caregiver_years_experience, 2);
 });
 
 Deno.test("buildCaregiverMetadata initials + optional fields", () => {

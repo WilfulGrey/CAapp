@@ -9,7 +9,12 @@ export interface CaregiverNode {
   first_name: string | null;
   last_name: string | null;
   year_of_birth: number | null;
-  care_experience: number | null;
+  // Jahre Erfahrung in Deutschland. mamamia liefert TEXT („5“, auch „30+“), keine Zahl. Bis Registry #195 stand hier
+  // `number`, und `buildCaregiverMetadata` prüfte `typeof … === "number"`: Die Jahre kamen deshalb nie in den Mails an.
+  care_experience: string | number | null;
+  // Jahre Erfahrung außerhalb Deutschlands (Zahl). Das Portal zählt sie dazu (src/lib/mamamia/badge.ts jahreErfahrung).
+  // Optional, damit bestehende Test-Fixtures ohne das Feld weiter kompilieren.
+  care_experience_outside_de?: number | null;
   germany_skill: string | null;   // level_0..level_4 → Deutsch-Level (CEFR)
   hp_caregiver_id: number | null;
   hp_total_jobs: number | null;
@@ -61,6 +66,7 @@ const CAREGIVER_FRAGMENT = /* GraphQL */ `
   last_name
   year_of_birth
   care_experience
+  care_experience_outside_de
   germany_skill
   hp_caregiver_id
   hp_total_jobs

@@ -1775,6 +1775,27 @@ async function fireBridgeEvent(
   }
 }
 
+/** Jahre Erfahrung wie im Kundenportal (Kopie von `jahreErfahrung` in src/lib/mamamia/badge.ts, Edge Function kann
+ *  nicht aus src/ importieren; dieselbe Kopie steht in send-scheduled-emails/empfehlung.ts `jahreVon`):
+ *  `care_experience` (in Deutschland, Text wie „5“ oder „30+“) PLUS `care_experience_outside_de` (Zahl). Trägt keins der
+ *  beiden Felder einen Wert, zählen die Einsatztage `hp_total_days` / 365 (mindestens 1), sonst 0. „0“ ist ein Wert und
+ *  fällt nicht auf die Tage zurück. */
+export function jahreErfahrung(
+  cg: { care_experience?: string | number | null; care_experience_outside_de?: number | null; hp_total_days?: number | null },
+): number {
+  const roh = cg.care_experience;
+  const inDe = typeof roh === "number" && Number.isFinite(roh)
+    ? String(roh)
+    : typeof roh === "string" && roh.length > 0 ? roh : null;
+  const ausland = typeof cg.care_experience_outside_de === "number" && Number.isFinite(cg.care_experience_outside_de)
+    ? cg.care_experience_outside_de
+    : null;
+  if (inDe !== null || ausland !== null) {
+    return Math.max(0, (inDe !== null ? parseInt(inDe, 10) || 0 : 0) + Math.max(0, ausland ?? 0));
+  }
+  return cg.hp_total_days ? Math.max(1, Math.floor(cg.hp_total_days / 365)) : 0;
+}
+
 export function buildCaregiverMetadata(
   caregiverId: number,
   caregiver: CaregiverNode | null,
@@ -1792,9 +1813,9 @@ export function buildCaregiverMetadata(
   const badge = mapHpToBadge(caregiver.hp_total_jobs);
   if (badge) meta.caregiver_badge_level = badge;
 
-  if (typeof caregiver.care_experience === "number" && caregiver.care_experience > 0) {
-    meta.caregiver_years_experience = caregiver.care_experience;
-  }
+  // Dieselbe Zahl wie auf der Zeile im Kundenportal („N Jahre Erfahrung“, Registry #195).
+  const jahre = jahreErfahrung(caregiver);
+  if (jahre > 0) meta.caregiver_years_experience = jahre;
   if (typeof caregiver.hp_total_jobs === "number" && caregiver.hp_total_jobs > 0) {
     meta.caregiver_einsatz_count = caregiver.hp_total_jobs;
   }
