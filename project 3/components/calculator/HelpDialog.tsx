@@ -19,9 +19,12 @@ function WhatsAppIcon() {
 interface HelpDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Seiten ohne eingebauten Rechner (z. B. /live): wohin der Knopf führt.
+   *  Ohne Angabe springt er wie bisher zum Rechner auf derselben Seite. */
+  zumRechner?: () => void;
 }
 
-export function HelpDialog({ open, onOpenChange }: HelpDialogProps) {
+export function HelpDialog({ open, onOpenChange, zumRechner }: HelpDialogProps) {
   const features = [
     "Sofort Angebot & passende Pflegekräfte – kostenlos",
     "Alle Zuschüsse & Förderungen aufgeschlüsselt",
@@ -95,6 +98,7 @@ export function HelpDialog({ open, onOpenChange }: HelpDialogProps) {
               // anders als bei allen anderen CTAs (CRO 15.08.).
               e.preventDefault();
               onOpenChange(false);
+              if (zumRechner) { zumRechner(); return; }
               setTimeout(() => openCalculator('hilfe_dialog'), 60);
             }}
             className="w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-[#E76F63] hover:bg-[#D65E52] text-white font-semibold text-sm rounded-xl transition-all duration-200 shadow-md hover:shadow-lg"
