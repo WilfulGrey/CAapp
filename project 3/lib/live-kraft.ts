@@ -3,7 +3,8 @@
    im Rechner nur auf der ersten Frage, ohne weiteres Foto).
 
    Danach (Martin 09.12.): wer von einer Kraft kommt, sieht auf Frage 1 nicht Martas
-   allgemeinen Kopf, sondern Foto und Namen dieser Kraft.
+   allgemeinen Kopf, sondern Foto und Namen dieser Kraft. Seit dem Abend des 09.12. auf allen Fragen
+   („normaler Start, hast du Marta, ist das ein Start über die Live-Seite, ist das dann diese Pflegekraft“).
 
    Beide Seiten liegen auf kostenrechner.primundus.de, also reicht sessionStorage.
    Gespeichert werden Vorname, Alter und Foto-Link (das Alter nur für die Team-Mail: bei ca. 245 Kräften
@@ -14,7 +15,7 @@
 export const LIVE_KRAFT_KEY = 'pm_live_kraft';
 export const LIVE_KRAFT_GUELTIG_MS = 30 * 60 * 1000;
 
-/* Überschrift auf Frage 1 — gebaut wie die Karte („Betreuung mit {Vorname} kostet ab …“). Darunter steht Martas
+/* Überschrift über den Fragen — gebaut wie die Karte („Betreuung mit {Vorname} kostet ab …“). Darunter steht Martas
    freigegebene Zeile MINI_ABLAUF. Bewusst KEIN „Ihr Angebot für {Vorname}“ / „Preis mit {Vorname}“: das Angebot
    rechnet sich aus den Antworten, und ob die Kraft im Portal erscheint, entscheidet der Abgleich (Textprüfung 09.12.). */
 export const liveKraftTitel = (vorname: string) => `Betreuung mit ${vorname} anfragen`;

@@ -1403,8 +1403,10 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
       {/* Portal-Look: bei den Fragen die Einleitung mit Marta, im Kontakt-Schritt nur der Titel (wie pflege-helfer24 ohne Gesicht
           am Schluss; so bleibt der Knopf auf dem iPhone SE im ersten Bild). */}
       {portalLook && fullscreen && (currentStep < totalSteps
-        ? (liveKraft && currentStep === 1
-          // Von einer Karte auf /live: Foto und Name der Kraft statt Martas Kopf, nur auf Frage 1 (Martin 09.12.).
+        ? (liveKraft
+          // Von einer Karte auf /live: Foto und Name der Kraft statt Martas Kopf, auf allen Fragen (Martin 09.12.: „normaler
+          // Start, hast du Marta, ist das ein Start über die Live-Seite, ist das dann diese Pflegekraft, die man oben sieht“).
+          // Der Kontakt-Schritt bleibt wie beim normalen Start ohne Gesicht (TitelPortal).
           ? <EinleitungKraftPortal vorname={liveKraft.vorname} fotoUrl={liveKraft.fotoUrl}
               titel={liveKraftTitel(liveKraft.vorname)} text={MINI_ABLAUF} />
           : <EinleitungPortal titel={KOPF_FRAGEN} text={MINI_ABLAUF} />)
