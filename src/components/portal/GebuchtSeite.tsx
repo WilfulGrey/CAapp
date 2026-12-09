@@ -126,15 +126,16 @@ export function notfallImHilfeBlatt(daten: GebuchtSeiteDaten): boolean {
 
 // ─── Einsatz-Karte ─────────────────────────────────────────────────────────────
 
-/** Wer kommt: Foto, Name, „Ihre Pflegekraft", tippbar zum Profil (Bild: Foto 64 px, Name 19 px fett). */
+/** Wer kommt: Foto, Name, „Ihre Pflegekraft", tippbar zum Profil (Name 19 px fett). Registry #193 (09.12.2026): Foto als
+ *  Hochformat-Rechteck 72 × 93 px mit 12 px Ecken statt Kreis 64 px, Ausschnitt wie in der Liste. */
 function PflegekraftZeile({ nurse, onClick }: { nurse: Nurse | null; onClick?: () => void }) {
   const name = nurse?.name?.trim() ? displayName(nurse.name.trim()) : null;
   const foto = nurse?.image ? (
-    <img src={nurse.image} alt="" className="h-16 w-16 flex-none rounded-full object-cover" />
+    <img src={nurse.image} alt="" className="h-[93px] w-[72px] flex-none rounded-[12px] object-cover object-[center_20%]" />
   ) : (
     <span
       aria-hidden="true"
-      className="flex h-16 w-16 flex-none items-center justify-center rounded-full bg-pm-taupe text-[20px] font-semibold text-white"
+      className="flex h-[93px] w-[72px] flex-none items-center justify-center rounded-[12px] bg-pm-taupe text-[20px] font-semibold text-white"
       style={nurse?.color ? { backgroundColor: nurse.color } : undefined}
     >
       {name && nurse ? initials(nurse.name.trim()).slice(0, 2).toUpperCase() : <UserRound className="h-7 w-7" strokeWidth={2} />}

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FC } from 'react';
 import type { Application } from './shared';
-import { initials } from './shared';
+import { initials, KRAFT_FOTO, KRAFT_FOTO_BILD, KRAFT_FOTO_INITIALEN } from './shared';
 
 export const DeclineConfirmModal: FC<{
   app: Application;
@@ -39,9 +39,9 @@ export const DeclineConfirmModal: FC<{
                 mit der Elite … versteht kein Mensch“); hier nur zum Erkennen, nicht antippbar. */}
             <div className="flex items-center gap-4" data-ablehnen-pflegekraft>
               {nurse.image ? (
-                <img src={nurse.image} alt="" className="h-[72px] w-[72px] flex-none rounded-full object-cover ring-1 ring-pm-line bg-pm-grund" />
+                <img src={nurse.image} alt="" className={`${KRAFT_FOTO} ${KRAFT_FOTO_BILD}`} />
               ) : (
-                <span aria-hidden="true" className="flex h-[72px] w-[72px] flex-none items-center justify-center rounded-full text-[18px] font-bold text-white ring-1 ring-pm-line" style={{ backgroundColor: nurse.color }}>
+                <span aria-hidden="true" className={`${KRAFT_FOTO} ${KRAFT_FOTO_INITIALEN}`} style={{ backgroundColor: nurse.color }}>
                   {initials(nurse.name).slice(0, 2)}
                 </span>
               )}

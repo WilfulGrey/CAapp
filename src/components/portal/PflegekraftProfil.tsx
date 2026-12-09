@@ -1,6 +1,6 @@
 import type { FC, KeyboardEvent, MouseEvent } from 'react';
 import type { Nurse } from '../../types';
-import { displayName, initials, nurseLevel } from './shared';
+import { displayName, initials, nurseLevel, KRAFT_FOTO, KRAFT_FOTO_BILD, KRAFT_FOTO_INITIALEN } from './shared';
 import { useEinsatzStand } from '../../lib/mamamia/hooks';
 
 /**
@@ -61,12 +61,12 @@ export const PflegekraftProfil: FC<{
   };
 
   // ENTWURF 14.11.2026 (Martin: „überall angleichen … immer die, die wir jetzt haben, mit dem Foto, mit den 3 Infos“): derselbe
-  // Kopf wie die Zeile der Liste (PflegekraftZeile in EinstiegMinimal.tsx): rundes Foto 72 px, „Vorname, Alter“, Erfahrung,
+  // Kopf wie die Zeile der Liste (PflegekraftZeile in EinstiegMinimal.tsx): Foto, „Vorname, Alter“, Erfahrung,
   // Deutsch, Pfeil. Ohne Stufe („Elite“), ohne „Einsätze bei uns“ und ohne „Profil ansehen“ (Martin: „das versteht kein Mensch“).
   void stufeTipp; void felder; void stern;
   const vorname = nurse.name.split(' ')[0] || nurse.name;
   const fakten = [jahre > 0 ? (jahre === 1 ? '1 Jahr Erfahrung' : `${jahre} Jahre Erfahrung`) : null, deutsch && deutsch !== '—' ? `Deutsch ${deutsch}` : null].filter(Boolean) as string[];
-  const foto = 'h-[72px] w-[72px] flex-none rounded-full ring-1 ring-pm-line';
+  // Registry #193 (09.12.2026): Foto als Hochformat-Rechteck wie in der Liste (KRAFT_FOTO in shared.ts), nicht mehr rund.
   return (
     <div
       role="button"
@@ -78,9 +78,9 @@ export const PflegekraftProfil: FC<{
       data-testid="pflegekraft-profil"
     >
       {nurse.image ? (
-        <img src={nurse.image} alt="" className={`${foto} bg-pm-grund object-cover`} />
+        <img src={nurse.image} alt="" className={`${KRAFT_FOTO} ${KRAFT_FOTO_BILD}`} />
       ) : (
-        <span aria-hidden="true" className={`${foto} flex items-center justify-center text-[18px] font-bold text-white`} style={{ backgroundColor: nurse.color }}>
+        <span aria-hidden="true" className={`${KRAFT_FOTO} ${KRAFT_FOTO_INITIALEN}`} style={{ backgroundColor: nurse.color }}>
           {initials(nurse.name).slice(0, 2)}
         </span>
       )}

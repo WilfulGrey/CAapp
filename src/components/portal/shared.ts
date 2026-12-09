@@ -231,6 +231,21 @@ export function initials(fullName: string): string {
     .join('');
 }
 
+// ─── Foto der Pflegekraft ────────────────────────────────────────────────────
+// Registry #193 (Martin 09.12.2026 zum Entwurf „Primundus LIVE“: „ich mochte die rechteckigen Fotos aber viel lieber“,
+// am Vorher-Nachher-Bild freigegeben): Hochformat-Rechteck statt Kreis. EINE Quelle, damit Liste, Bewerbungskarte,
+// „Angebot prüfen“ und Ablehnen-Fenster dieselbe Form behalten.
+/** Form des Fotos in Liste, Karten und Fenstern: 96 × 124 px, Ecken 12 px, feiner Rand. Unter 390 px Breite 84 × 108 px,
+ *  damit „12 Jahre Erfahrung“ auf schmalen Handys (360 px) in einer Zeile bleibt. Unter 360 px (320-px-Handys, iPhones
+ *  mit vergrößerter Anzeige) 72 × 93 px: so breit wie der frühere Kreis, der Text bricht dort also nicht öfter um als vorher. */
+export const KRAFT_FOTO =
+  'h-[124px] w-[96px] flex-none rounded-[12px] ring-1 ring-pm-line max-[389px]:h-[108px] max-[389px]:w-[84px] max-[359px]:h-[93px] max-[359px]:w-[72px]';
+/** Zusatz fürs Bild: Ausschnitt etwas über der Mitte. Die Fotos im System sind quadratisch (1024 × 1024) oder Hochformat
+ *  (864 × 1225); beim Quadrat fallen links und rechts je ca. 11 % weg, das Gesicht bleibt ganz im Bild. */
+export const KRAFT_FOTO_BILD = 'bg-pm-grund object-cover object-[center_20%]';
+/** Ohne Foto: Initialen auf der Farbe der Kraft, im selben Rechteck (Schrift wie bisher im Kreis). */
+export const KRAFT_FOTO_INITIALEN = 'flex items-center justify-center text-[18px] font-bold text-white';
+
 // ─── Nurse mock profile (for CustomerNurseModal when real data not fetched) ───
 
 function seed(name: string): number {

@@ -31,7 +31,7 @@ import { formatEuro, type Lead } from '../../lib/supabase';
 import { eigenanteilAus } from '../../lib/angebotZuschuss';
 import { anzahlText, ERFAHRUNGEN_URL, sternFuellung, type SterneStand } from '../../lib/sterne';
 import { BERATERIN, ERREICHBAR, TELEFON, TELEFON_HREF, WHATSAPP_HREF, istErreichbar } from '../../lib/kontakt';
-import { initials } from './shared';
+import { initials, KRAFT_FOTO, KRAFT_FOTO_BILD, KRAFT_FOTO_INITIALEN } from './shared';
 import { AbschnittPflegesituation, KostenAufstellung, type VorgemerkteKraft } from './EinstiegPflegekraefteZuerst';
 import { FaqListe } from './FaqListe';
 import { MartaBox } from './MartaBox';
@@ -373,22 +373,28 @@ export function PflegekraftZeile({ nurse, vorgemerkt, onNurseClick, einladen }: 
     setPhase('sendet');
     try { await einladen.onInviteConfirm(); setPhase('fertig'); } catch { setPhase('bereit'); }
   };
-  // Foto auf heller Kreisfläche mit feinem Ring: freigestellte Fotos und Initialen wirken gleich groß und rund.
+  // Foto auf heller Fläche mit feinem Rand: freigestellte Fotos und Initialen wirken gleich groß.
   // Größer als im ersten Bild (Martin: „die Karten schön ein bisschen größer auch mit den Bildern“).
   // 13.11.2026 (Martin: „schöner präsentieren … nicht ganz so kompakt … der Preis würde ich da rausnehmen und
-  // einladen erstmal auch“): Foto 72 px, mehr Luft, ohne Preis und „Einladen“; die ganze Zeile öffnet das Profil (Pfeil rechts).
-  const foto = 'h-[72px] w-[72px] flex-none rounded-full ring-1 ring-pm-line';
+  // einladen erstmal auch“): größeres Foto, mehr Luft, ohne Preis und „Einladen“; die ganze Zeile öffnet das Profil (Pfeil rechts).
+  // Registry #193 (Martin 09.12.2026: „ich mochte die rechteckigen Fotos aber viel lieber“): Foto als Hochformat-Rechteck
+  // (KRAFT_FOTO in shared.ts) statt Kreis. Vor dem Speichern steht der Text wie bisher mittig neben dem Foto. Nach dem
+  // Speichern (Liste mit „Einladen“) steht der Text oben bündig mit dem Foto und „Einladen“ unten bündig daneben.
+  const mitEinladen = Boolean(einladen);
+  const knopfDaneben = mitEinladen && !vorgemerkt;
   return (
-    <li className="border-t border-pm-line-soft" data-pflegekraft-zeile={nurse.caregiverId} data-vorgemerkt={vorgemerkt || undefined}>
-      <button type="button" onClick={onNurseClick} className={`${FOKUS} focus-visible:outline-offset-[-3px] group flex w-full items-center gap-4 px-4 py-4 text-left hover:bg-pm-paper`}>
+    <li className={`${mitEinladen ? 'relative ' : ''}border-t border-pm-line-soft`} data-pflegekraft-zeile={nurse.caregiverId} data-vorgemerkt={vorgemerkt || undefined}>
+      <button type="button" onClick={onNurseClick} className={`${FOKUS} focus-visible:outline-offset-[-3px] group flex w-full ${mitEinladen ? 'items-start' : 'items-center'} gap-4 px-4 py-4 text-left hover:bg-pm-paper`}>
         {nurse.image ? (
-          <img src={nurse.image} alt="" className={`${foto} bg-pm-grund object-cover`} />
+          <img src={nurse.image} alt="" className={`${KRAFT_FOTO} ${KRAFT_FOTO_BILD}`} />
         ) : (
-          <span aria-hidden="true" className={`${foto} flex items-center justify-center text-[18px] font-bold text-white`} style={{ backgroundColor: nurse.color }}>
+          <span aria-hidden="true" className={`${KRAFT_FOTO} ${KRAFT_FOTO_INITIALEN}`} style={{ backgroundColor: nurse.color }}>
             {initials(nurse.name).slice(0, 2)}
           </span>
         )}
-        <span className="min-w-0 flex-1">
+        {/* Platz für „Einladen“ (12 px Abstand + 40 px Knopf): Der Knopf liegt außerhalb dieses Knopfes und wird unten an
+            die Zeile gesetzt. Bricht der Text auf sehr schmalen Handys um, wächst die Zeile und der Knopf rückt mit. */}
+        <span className={`min-w-0 flex-1${knopfDaneben ? ' pb-[52px]' : ''}`}>
           <span className="block text-[18px] font-semibold leading-6 text-pm-ink">
             {vorname}
             {nurse.age ? <span className="font-normal text-pm-muted">, {nurse.age}</span> : null}
@@ -404,12 +410,14 @@ export function PflegekraftZeile({ nurse, vorgemerkt, onNurseClick, einladen }: 
             </span>
           )}
         </span>
-        <ChevronRight className="h-5 w-5 flex-none text-pm-muted" aria-hidden="true" />
+        <ChevronRight className={`h-5 w-5 flex-none text-pm-muted${mitEinladen ? ' self-center' : ''}`} aria-hidden="true" />
       </button>
-      {/* Unter den Angaben eingerückt wie der Text (16 + 72 + 16 px); eigener Knopf, nicht im Profil-Knopf. */}
+      {/* Neben dem Foto, eingerückt wie der Text (16 + 96 + 16 px; unter 390 px Breite 16 + 84 + 16, unter 360 px
+          16 + 72 + 16), unten bündig mit dem Foto; eigener Knopf, nicht im Profil-Knopf (Registry #193, vorher unter
+          dem runden Foto). */}
       {/* Vorgemerkt bzw. in der Warteschlange des automatischen Einladens: oben steht schon „Eingeladen“, kein Knopf. */}
       {einladen && !vorgemerkt && (
-        <div className="-mt-1.5 pb-4 pl-[104px] pr-4" data-zeile-einladen>
+        <div className="absolute bottom-4 left-[128px] max-[389px]:left-[116px] max-[359px]:left-[104px]" data-zeile-einladen>
           {phase === 'fertig' ? (
             <span className="flex items-center gap-1 text-[15.5px] font-bold leading-[22px] text-pm-green-deep">
               <Check aria-hidden="true" className="h-[18px] w-[18px] flex-none" strokeWidth={3} />{EINGELADEN}
@@ -454,7 +462,8 @@ export function ZeilenListe({ id, titel, zeile, anzahl, children }: { id?: strin
 function Platzhalterzeile() {
   return (
     <li className="flex items-center gap-4 border-t border-pm-line-soft px-4 py-4" data-platzhalter>
-      <span className="h-[72px] w-[72px] flex-none animate-pulse rounded-full bg-pm-shell" />
+      {/* Registry #193: gleiche Form und Größe wie das Foto, damit die Liste beim Laden nicht springt. */}
+      <span className="h-[124px] w-[96px] flex-none animate-pulse rounded-[12px] bg-pm-shell max-[389px]:h-[108px] max-[389px]:w-[84px] max-[359px]:h-[93px] max-[359px]:w-[72px]" />
       <span className="min-w-0 flex-1">
         <span className="block h-[14px] w-24 animate-pulse rounded bg-pm-shell" />
         <span className="mt-[8px] block h-[11px] w-32 max-w-full animate-pulse rounded bg-pm-line-soft" />
