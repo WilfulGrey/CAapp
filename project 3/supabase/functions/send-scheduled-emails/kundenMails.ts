@@ -9,7 +9,7 @@
 //
 // Regeln der Vorschau: Anrede „Guten Tag Frau …", Marta schreibt in Ich-Form, ein Hauptknopf je
 // Mail, „Bewerbungen erhalten" öffnet die Pflegesituation (goto=anfragen), dieselben vier Punkte
-// wie die Startseite, „Anreise ab 3 Tagen", jede Bewerbung 72 Stunden reserviert. Zahlen nur
+// wie die Startseite, „Anreise ab 3 Tagen". Seit Registry #197 keine Reservierung und keine Frist mehr. Zahlen nur
 // aus echten Daten; fehlt etwas, fällt der Satz weg.
 import {
   BESTPREIS_URL,
@@ -20,13 +20,13 @@ import {
   mAbstand,
   mb,
   mBewerbungsKarte,
-  mChip,
   mEyebrow,
   mKarte,
   mKlein,
   mKnopf,
   mKnopfHell,
   mKontakt,
+  mKraftFakten,
   mKraftFoto,
   mp,
   mProfilText,
@@ -41,7 +41,7 @@ import {
 import { esc, zahlwort } from "./empfehlung.ts";
 import { portalAngabenAngenommen, portalAngabenHinweisText } from "./herkunft.ts";
 import { ABSCHIED_SATZ, RUECKMELDUNG_KNOEPFE, rueckmeldungLink } from "./kette.ts";
-import { type ErinnerungStufe, genitiv, reserviertRest } from "./stopRegeln.ts";
+import { type ErinnerungStufe, genitiv } from "./stopRegeln.ts";
 
 export type Kontext = {
   /** „Guten Tag Frau Müller" (ohne Komma). */
@@ -613,6 +613,9 @@ ${MARTA_TEXT}`;
 }
 
 // ── 12–14 Erinnerungen an eine Bewerbung ──────────────────────────────────
+// Seit Registry #197 (Martin 09.12.2026) ohne Reservierung, ohne Frist und ohne Countdown:
+// „schnelle Antwort, um die Pflegekraft zu sichern“, nichts Negatives. Jede Stufe hat ihren
+// eigenen Ton, kein Satz wiederholt sich. Die Zeitpunkte bleiben (erinnerungsplan.ts).
 
 export type ErinnerungEingabe = {
   stufe: ErinnerungStufe;
@@ -620,46 +623,72 @@ export type ErinnerungEingabe = {
   angebot: BewerbungsAngebot;
   /** Link „Angebot prüfen" (öffnet die Bewerbung). */
   url: string;
-  /** Rest bis zum Ende der Reservierung; null = unbekannt (dann ohne Countdown). */
-  restMs: number | null;
+  /** Eingang der Bewerbung (ms); null = unbekannt, dann ohne Wochentag. */
+  eingangMs: number | null;
+  /** Nur für Tests: „jetzt“ (ms). */
+  jetztMs?: number;
 };
+
+const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const BERLIN_TAG = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** „1. Dezember“ aus dem Zeitraum der Bewerbung („01.12.2026 – 26.01.2027“ oder „ab 01.12.2026“).
+ *  Nur wenn der Tag heute oder später liegt (Berliner Datum), sonst null: Die zweite Nachfrage
+ *  fragt nach einem Termin, und ein vergangener wäre falsch. */
+export function anreiseAusZeitraum(zeitraum: string | null | undefined, jetztMs: number = Date.now()): string | null {
+  const m = /(\d{2})\.(\d{2})\.(\d{4})/.exec(zeitraum ?? "");
+  if (!m) return null;
+  const monat = Number(m[2]);
+  if (monat < 1 || monat > 12) return null;
+  if (`${m[3]}-${m[2]}-${m[1]}` < BERLIN_TAG.format(new Date(jetztMs))) return null;
+  return `${Number(m[1])}. ${MONATE[monat - 1]}`;
+}
+
+/** Fakten der Pflegekraft für einen Fließtext: wie die Zeile der Karte („12 Jahre Erfahrung“,
+ *  „Deutsch Gut“), die Deutsch-Stufe aber als Wort im Satz: „Deutsch gut“, „Deutsch mittel“,
+ *  „Deutsch Grundkenntnisse“ (Wörter des Portals). */
+const DEUTSCH_IM_SATZ: Record<string, string> = { Gut: "gut", Mittel: "mittel", Grund: "Grundkenntnisse" };
+export function kraftFaktenImSatz(pk: Pick<PflegekraftDaten, "jahre" | "deutsch">): string[] {
+  const d = (pk.deutsch ?? "").trim();
+  return mKraftFakten({ jahre: pk.jahre, deutsch: null }).concat(DEUTSCH_IM_SATZ[d] ? [`Deutsch ${DEUTSCH_IM_SATZ[d]}`] : []);
+}
+
+/** „Montag“ in Berliner Zeit. */
+export function wochentagBerlin(ms: number): string {
+  return new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", weekday: "long" }).format(new Date(ms));
+}
 
 export function erinnerungMail(k: Kontext, e: ErinnerungEingabe): KundenMail {
   const vorname = e.pk.name.split(/\s+/)[0] || e.pk.name;
   const gen = genitiv(vorname);
-  const rest = e.restMs != null ? reserviertRest(e.restMs) : null;
-  const gross = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  const voll = mb(esc(e.pk.name));
+  const v = esc(vorname);
+  const jetzt = e.jetztMs ?? Date.now();
 
-  let betreff: string, vorschau: string, chip: string | null, satz: string;
-  if (!rest) {
-    betreff = `${gen} Bewerbung wartet auf Ihre Antwort`;
-    vorschau = "Ein Klick auf Zusagen oder Absagen genügt.";
-    chip = null;
-    satz = `${gen} Bewerbung wartet auf Ihre Antwort. Ein Klick auf Zusagen oder Absagen genügt.`;
-  } else if (e.stufe === "1") {
-    betreff = `${gen} Bewerbung: ${rest} für Sie reserviert`;
-    vorschau = "Ein Klick auf Zusagen oder Absagen genügt.";
-    chip = `${gross(rest)} für Sie reserviert`;
-    satz = `${gen} Bewerbung wartet auf Ihre Antwort. Sie ist ${rest} für Sie reserviert.`;
+  // satz = HTML (Name fett), die Textfassung entsteht daraus per klartext().
+  let betreff: string, vorschau: string, satz: string, schluss: string;
+  if (e.stufe === "1") {
+    const fakten = kraftFaktenImSatz(e.pk);
+    betreff = `Passt Pflegekraft ${vorname} zu Ihnen?`;
+    vorschau = `${vorname}${e.pk.alter ? `, ${e.pk.alter},` : ""} hat sich für Ihre 24-Stunden-Pflege beworben${fakten.length ? `: ${fakten.join(", ")}.` : "."}`;
+    satz = `die Bewerbung von ${voll} liegt in Ihrem Portal. Haben Sie ihr Angebot schon gesehen? Wenn ${v} passt, sagen Sie ihr zu. Auch ein Nein ist eine gute Antwort: Dann suche ich jemanden, der besser passt. ${v} freut sich über eine schnelle Antwort.`;
+    schluss = `Fehlt Ihnen etwas für die Entscheidung? Schreiben Sie mir Ihre Frage, ich gebe sie an ${v} weiter.`;
   } else if (e.stufe === "2") {
-    betreff = `${gross(rest)}: ${gen} Bewerbung`;
-    vorschau = `${vorname} wartet auf Ihre Antwort. Ein Klick genügt.`;
-    chip = `${gross(rest)} für Sie reserviert`;
-    satz = `${gen} Bewerbung ist ${rest} für Sie reserviert. Ein Klick auf Zusagen oder Absagen genügt.`;
+    const an = anreiseAusZeitraum(e.angebot.zeitraum, jetzt);
+    betreff = an ? `Soll Pflegekraft ${vorname} am ${an} zu Ihnen kommen?` : `Soll Pflegekraft ${vorname} zu Ihnen kommen?`;
+    vorschau = `${e.pk.name} hat sich bei Ihnen beworben. Im Portal sagen Sie ihr zu oder ab.`;
+    satz = `soll ${voll}${an ? ` ab ${an}` : ""} die Betreuung bei Ihnen übernehmen? Dann sagen Sie ihr im Portal zu. Mit Ihrer Zusage ist ${v} für Sie gebucht, und ich stimme die Anreise mit ihr ab. Passt sie nicht, klicken Sie auf Absagen, und ich suche weiter.`;
+    schluss = "Möchten Sie vorher mit mir sprechen? Sie erreichen mich täglich von 8 bis 20 Uhr.";
   } else {
-    betreff = `Nur ${rest} reserviert: ${gen} Bewerbung`;
-    vorschau = "Danach endet die Reservierung automatisch.";
-    chip = `Nur ${rest} für Sie reserviert`;
-    satz = `${gen} Bewerbung ist nur ${rest} für Sie reserviert. Danach endet die Reservierung automatisch.`;
+    betreff = `Pflegekraft ${vorname}: Kann ich bei der Entscheidung helfen?`;
+    vorschau = `Vielleicht ist ${gen} Bewerbung im Alltag untergegangen. Möchten Sie, dass sie zu Ihnen kommt?`;
+    satz = `${e.eingangMs != null ? `am ${wochentagBerlin(e.eingangMs)} hat sich ${voll}` : `${voll} hat sich`} für Ihre 24-Stunden-Pflege beworben. Vielleicht ist ihre Bewerbung im Alltag untergegangen. Möchten Sie, dass ${v} zu Ihnen kommt? Dann genügt Ihre Zusage im Portal. Sie bekommen von mir sofort die Bestätigung mit den nächsten Schritten.`;
+    schluss = "Sind Sie noch unsicher? Antworten Sie kurz auf diese E-Mail oder rufen Sie mich an.";
   }
-  const schluss = e.stufe === "letzte"
-    ? `Brauchen Sie mehr Zeit oder passt etwas nicht? Antworten Sie kurz auf diese E-Mail, ich kläre das mit ${esc(vorname)}.`
-    : `Passt etwas nicht? Antworten Sie kurz auf diese E-Mail. Ich kläre das mit ${esc(vorname)} oder schlage Ihnen jemand anderen vor.`;
 
   const html = `${mVorschau(vorschau)}
     ${gruss(k)}
-    ${chip ? mChip(chip) : ""}
-    ${mp(esc(satz), 20)}
+    ${mp(satz, 20)}
     ${mBewerbungsKarte(e.pk, e.angebot, e.url, null)}
     ${mp(schluss, 8)}
     ${mKontakt()}
@@ -671,7 +700,7 @@ export function erinnerungMail(k: Kontext, e: ErinnerungEingabe): KundenMail {
   ].filter(Boolean).join("\n");
   const text = `${k.anrede},
 
-${chip ? `${chip}\n\n` : ""}${satz}
+${klartext(satz)}
 
 NEUE BEWERBUNG
 ${pkText(e.pk)}
@@ -686,6 +715,10 @@ ${MARTA_TEXT}`;
 }
 
 // ── 16 Reservierung beendet (neu) ─────────────────────────────────────────
+// ACHTUNG (Registry #197, Martin 09.12.2026: „wir reservieren keine 72 Stunden mehr“): Diese Mail
+// geht nur nach der automatischen Absage raus (detect-caregiver-events, AUTO_REJECT_ENABLED; auf
+// Prod aus, die Mail wurde nie verschickt). Ihr Wortlaut spricht noch von einer Reservierung.
+// Vor dem Einschalten der automatischen Absage neu fassen und von Martin freigeben lassen.
 
 /** Nach der automatischen Absage (72 h ohne Antwort). Mehrere Pflegekräfte → eine Mail. */
 export function reservierungBeendetMail(k: Kontext, vornamen: string[]): KundenMail {

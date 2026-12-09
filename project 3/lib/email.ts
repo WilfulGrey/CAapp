@@ -12,7 +12,7 @@ import { MARTA_KARTE_MOBIL_CSS, martaKarteHtml } from './marta-karte';
 // Bausteine der neuen Kundenmails (Vorschau v2, Martin 26.09.2026) — Kopie in
 // send-scheduled-emails/mailBausteine.ts, Gleichheit prüft mails/mailBausteine.test.ts.
 import {
-  MAIL_FARBEN as MF, mAbschnitt, mAbstand, mb, mBewerbungsKarte, mChip, mEyebrow, mKarte, mKlein,
+  MAIL_FARBEN as MF, mAbschnitt, mAbstand, mb, mBewerbungsKarte, mEyebrow, mKarte, mKlein,
   mKnopf, mKontakt, mKopfKarte, mLink, mp, mProfil, mProfilText, mSchritte, mTitel, mTrenner, mVorschau,
   KRAFT_MAIL_CSS, type PflegekraftDaten,
 } from './mail-bausteine';
@@ -1499,17 +1499,18 @@ export function getPatientDataSavedEmailTemplate(
   bewertung: BewertungsStand,
 ): EmailTemplate {
   // Mail D „Ihre Suche läuft" (Vorschau 07): Erwartung setzen — Bewerbungen kommen per
-  // E-Mail und sind 72 Stunden reserviert; Einladen nur als Zugabe.
+  // E-Mail; Einladen nur als Zugabe. Seit Registry #197 ohne „72 Stunden reserviert"
+  // (Martin 09.12.2026: keine Reservierung, keine Frist; schnell zusagen, um die Pflegekraft zu sichern).
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://primundus.de';
   const greeting = customerGreeting(lead);
   const url = portalUrl || 'https://primundus.de';
   const absender = process.env.SMTP_FROM || 'kostenrechner@primundus.de';
-  const vorschau = 'Jede Bewerbung kommt per E-Mail und ist 72 Stunden für Sie reserviert.';
+  const vorschau = 'Jede Bewerbung kommt per E-Mail. Mit Ihrer Zusage ist die Pflegekraft gebucht.';
   const schritte = [
     { titel: 'Pflegesituation beschrieben', zustand: 'fertig' as const },
     { titel: 'Anfrage für Pflegekräfte sichtbar', text: 'Passende Pflegekräfte sehen jetzt Ihre Anfrage.', zustand: 'jetzt' as const },
     { titel: 'Bewerbung erhalten', text: 'Jede Bewerbung schicke ich Ihnen sofort per E-Mail, mit Profil, Anreisetermin und Preis.' },
-    { titel: 'Sie entscheiden', text: 'Jede Bewerbung ist 72 Stunden für Sie reserviert.' },
+    { titel: 'Sie entscheiden', text: 'Mit einer schnellen Zusage sichern Sie sich Ihre Pflegekraft.' },
     { titel: 'Anreise', text: 'ab 3 Tagen nach Ihrer Zusage' },
   ];
   const tipp = `Speichern Sie ${absender} in Ihren Kontakten. Dann landet keine Bewerbung im Spam.`;
@@ -1707,7 +1708,7 @@ export function getCaregiverInterestEmailTemplate(
   const satz = `Wenn Ihnen ${vorname} zusagt, laden Sie sie zur Bewerbung ein. Dann schickt sie Ihnen ihr Angebot mit Anreisetermin und Preis, und Sie entscheiden. Sie können natürlich auch weitere Pflegekräfte einladen.`;
   const schritte = [
     { titel: `${vorname} einladen`, text: 'Ein Klick im Portal genügt.' },
-    { titel: 'Bewerbung erhalten', text: `${vorname} schickt Ihnen ihr Angebot per E-Mail. Es ist 72 Stunden für Sie reserviert.` },
+    { titel: 'Bewerbung erhalten', text: `${vorname} schickt Ihnen ihr Angebot per E-Mail.` },
     { titel: 'Zusagen und starten', text: 'Anreise ab 3 Tagen nach Ihrer Zusage.' },
   ];
   const content = `${mVorschau(vorschau)}
@@ -1778,7 +1779,8 @@ export function getApplicationReceivedEmailTemplate(
 ): EmailTemplate {
   // Mail B „Neue Bewerbung" (Vorschau 11): wie die Portal-Karte (AppCard) — Karte mit
   // Tagessatz, „Angebot prüfen" öffnet die Bewerbung (view=application), darunter die
-  // vier Punkte der Startseite und die Sterne. 72 h Reservierung als Chip (kein Datum).
+  // vier Punkte der Startseite und die Sterne. Seit Registry #197 ohne Reservierung und ohne
+  // Frist (Martin 09.12.2026): kein Chip, der Text bittet um eine schnelle Zusage.
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://primundus.de';
   const greeting = customerGreeting(lead);
   const cg = caregiver;
@@ -1813,13 +1815,13 @@ export function getApplicationReceivedEmailTemplate(
     ${mKlein(mLink('https://kundenportal.primundus.de/primundus-mustervertrag.pdf', 'Mustervertrag vorab ansehen'), 26)}`;
 
   const vorschau = [anLang ? `Anreise ab ${anLang}` : '', salary > 0 ? `${fmtEuro(salary)} € im Monat` : ''].filter(Boolean).join(', ')
-    + (anLang || salary > 0 ? '. ' : '') + 'Prüfen Sie das Angebot und sagen Sie zu oder ab.';
+    + (anLang || salary > 0 ? '. ' : '') + `Sagen Sie schnell zu, dann ist ${vorname} für Sie gebucht.`;
+  const einleitung = `hat sich auf Ihre Anfrage zur 24-Stunden-Pflege beworben${anLang ? ` und kann am ${anLang} anreisen` : ''}. Prüfen Sie ihr Angebot im Portal und sagen Sie dort zu oder ab. Mit einer schnellen Zusage sichern Sie sich ${vorname} als Pflegekraft.`;
   const nachfrage = `Passt etwas nicht, zum Beispiel der Anreisetermin? Antworten Sie kurz auf diese E-Mail, ich kläre das mit ${vorname}.`;
   const content = `${mVorschau(vorschau)}
     ${mp(`${greeting},`, 14)}
     ${mTitel('Sie haben eine aktive Bewerbung', 10, 24)}
-    ${mChip('72 Stunden für Sie reserviert')}
-    ${mp(`${mb(cg.name)} hat sich bei Ihnen beworben. Prüfen Sie ihr Angebot im Portal und sagen Sie dort zu oder ab.`, 20)}
+    ${mp(`${mb(cg.name)} ${einleitung}`, 20)}
     ${karte}
     ${mAbschnitt('Das Angebot im Detail', 'Konditionen')}
     ${details}
@@ -1829,9 +1831,9 @@ export function getApplicationReceivedEmailTemplate(
 
   const text = `${greeting},
 
-SIE HABEN EINE AKTIVE BEWERBUNG · 72 Stunden für Sie reserviert
+SIE HABEN EINE AKTIVE BEWERBUNG
 
-${cg.name} hat sich bei Ihnen beworben. Prüfen Sie ihr Angebot im Portal und sagen Sie dort zu oder ab.
+${cg.name} ${einleitung}
 
 Angebot prüfen: ${applicationViewUrl}
 
@@ -1848,7 +1850,7 @@ ${nachfrage}
 
 ${MAIL_MARTA_TEXT}
 `;
-  return { subject: `Neue Bewerbung von ${vorname} – 72 Stunden für Sie reserviert`, html, text };
+  return { subject: `Pflegekraft ${vorname} hat sich bei Ihnen beworben`, html, text };
 }
 
 // Customer-Mail bei Buchungsbestätigung (Mail C). Wird ausgelöst, wenn der

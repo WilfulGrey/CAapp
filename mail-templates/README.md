@@ -60,15 +60,22 @@ patient_data_saved        → Mail D „Ihre Suche läuft" + nach 48 h „Noch k
 caregiver_interest_shown  → Mail A „{VORNAME} interessiert sich" + Erinnerung +1 h
 caregiver_invited         → nach 24 h „Neue passende Pflegekräfte" (nicht nachts,
                              nicht während einer Reservierung)
-application_received      → Mail B „Neue Bewerbung – 72 Stunden reserviert"
-                             + Erinnerungen Ende − 52 h / − 24 h / − 8 h
+application_received      → Mail B „Pflegekraft {VORNAME} hat sich bei Ihnen beworben"
+                             + drei Nachfragen ca. 20 h / 48 h / 64 h nach dem Eingang
+                             (gerechnet als Ende − 52 h / − 24 h / − 8 h)
 auto_timeout_72h          → „Reservierung abgelaufen – Ihre Suche läuft weiter"
+                             (nur mit automatischer Absage; auf Prod aus, nie verschickt)
 application_accepted      → Mail C „Buchung bestätigt"
 Anreise in mamamia        → „Anreisedaten Ihrer Pflegekraft" (bei Änderung von Datum,
                              Uhrzeit oder Verkehrsmittel noch einmal als „Geänderte …")
 ```
-Ende der Reservierung = frühester echter Eingang DIESER Bewerbung + 72 h, abgerundet (wie
-Portal und Server; je Bewerbung seit Registry #136). Die Anreise-Mail (Registry #119, Vorlage `20-anreise`) kommt aus
+Seit Registry #197 (Martin 09.12.2026: „wir reservieren keine 72 Stunden mehr“) nennen Mail B,
+die drei Nachfragen, Mail A, Mail D und das Portal keine Reservierung, keine Frist und keinen
+Countdown mehr; sie bitten um eine schnelle Zusage, „um die Pflegekraft zu sichern“, ohne
+negative Sätze. Die Zeitpunkte und Stopp-Regeln sind unverändert und rechnen intern weiter mit
+dem „Ende“ = frühester echter Eingang DIESER Bewerbung + 72 h, abgerundet (wie Server; je
+Bewerbung seit Registry #136). „Reservierung abgelaufen“ trägt noch den alten Wortlaut und muss
+vor dem Einschalten der automatischen Absage neu gefasst und freigegeben werden. Die Anreise-Mail (Registry #119, Vorlage `20-anreise`) kommt aus
 `detect-caregiver-events` (Modus `anreise`, eigener Cron): erst wenn die Agentur Datum,
 Uhrzeit und Verkehrsmittel eingetragen hat und der Eintrag 10 Minuten unverändert ist.
 Sie geht auch an abgemeldete Kunden (gebuchte Leistung, wie Mail C), nie an Vermittler.
@@ -115,11 +122,11 @@ einen dynamischen Wert **verschiebst**, bleibt er dynamisch; wenn du ihn
 | Stand nach 2 Tagen | Noch keine Bewerbung? So geht es schneller |
 | Neue Pflegekräfte | Neue passende Pflegekräfte für Sie |
 | Mail A | `{VORNAME}` interessiert sich für Ihre Anfrage |
-| Mail B | Neue Bewerbung von `{VORNAME}` – 72 Stunden für Sie reserviert |
-| Erinnerung 1 | `{VORNAME}`s Bewerbung: noch 2 Tage für Sie reserviert *(Countdown aus der Reservierung)* |
-| Erinnerung 2 | Noch 24 Stunden: `{VORNAME}`s Bewerbung |
-| Letzte Erinnerung | Nur noch 8 Stunden reserviert: `{VORNAME}`s Bewerbung |
-| Reservierung abgelaufen | `{VORNAME}`s Reservierung ist abgelaufen – Ihre Suche läuft weiter |
+| Mail B | Pflegekraft `{VORNAME}` hat sich bei Ihnen beworben |
+| Erinnerung 1 | Passt Pflegekraft `{VORNAME}` zu Ihnen? |
+| Erinnerung 2 | Soll Pflegekraft `{VORNAME}` am `{TAG. MONAT}` zu Ihnen kommen? *(ohne Anreisedatum oder wenn es vorbei ist: „Soll Pflegekraft {VORNAME} zu Ihnen kommen?“)* |
+| Letzte Erinnerung | Pflegekraft `{VORNAME}`: Kann ich bei der Entscheidung helfen? |
+| Reservierung abgelaufen | `{VORNAME}`s Reservierung ist abgelaufen – Ihre Suche läuft weiter *(nur mit automatischer Absage; auf Prod aus, alter Wortlaut)* |
 | Mail C | Buchung bestätigt – so geht es jetzt weiter |
 | Anreise | Anreisedaten Ihrer Pflegekraft – `{DATUM}` *(geändert: „Geänderte Anreisedaten Ihrer Pflegekraft – {DATUM}"; im Test „[TEST Anreise → kunde@…]" davor)* |
 

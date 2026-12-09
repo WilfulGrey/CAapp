@@ -46,9 +46,12 @@ describe('Sofort-Mails (Vorschau v2)', () => {
     const t = getPatientDataSavedEmailTemplate(lead, PORTAL, B);
     pruefe('D', t, 'Stand Ihrer Suche ansehen', PORTAL);
     expect(t.subject).toBe('Ihre Suche läuft – das passiert jetzt');
-    for (const s of ['Ihre Suche läuft', 'Stand heute', 'Pflegesituation beschrieben', '72 Stunden für Sie reserviert', 'ab 3 Tagen nach Ihrer Zusage', 'Mein Tipp:']) {
+    for (const s of ['Ihre Suche läuft', 'Stand heute', 'Pflegesituation beschrieben', 'Mit einer schnellen Zusage sichern Sie sich Ihre Pflegekraft.', 'ab 3 Tagen nach Ihrer Zusage', 'Mein Tipp:']) {
       expect(sichtbar(t.html)).toContain(s);
     }
+    // Registry #197 (Martin 09.12.2026): keine Reservierung, keine Frist.
+    expect(t.html).toContain('Jede Bewerbung kommt per E-Mail. Mit Ihrer Zusage ist die Pflegekraft gebucht.');
+    for (const f of [t.html, t.text]) expect(f).not.toMatch(/reserviert|72 Stunden/);
   });
 
   it('A: interessiert sich — einladen, Über-Text escaped', () => {
@@ -65,13 +68,19 @@ describe('Sofort-Mails (Vorschau v2)', () => {
   it('B: Neue Bewerbung — Karte, Angebot prüfen, Punkte, Konditionen', () => {
     const t = getApplicationReceivedEmailTemplate(lead, cg, PORTAL, offer, B);
     pruefe('B', t, 'Angebot prüfen', `${PORTAL}&view=application`);
-    expect(t.subject).toBe('Neue Bewerbung von Maria – 72 Stunden für Sie reserviert');
+    expect(t.subject).toBe('Pflegekraft Maria hat sich bei Ihnen beworben');
     const s = sichtbar(t.html);
-    for (const x of ['Sie haben eine aktive Bewerbung', '72 Stunden für Sie reserviert', '102 € / Tag', '15.10.2026 – 10.12.2026', 'Reisekosten à 125 €',
+    // Registry #197 (Martin 09.12.2026): ohne Reservierung und Frist; „schnelle Antwort, um die Pflegekraft zu sichern“.
+    for (const f of [t.html, t.text, t.subject]) expect(f).not.toMatch(/reserviert|Reservierung|72 Stunden|andere Familie|anderen Familie/);
+    expect(t.text).toContain('SIE HABEN EINE AKTIVE BEWERBUNG\n\nMaria K. hat sich auf Ihre Anfrage zur 24-Stunden-Pflege beworben und kann am 15. Oktober anreisen.');
+    // Ohne Anreisedatum fällt nur der Halbsatz weg.
+    const ohneAnreise = getApplicationReceivedEmailTemplate(lead, cg, PORTAL, { ...offer, arrivalAt: null } as any, B);
+    expect(sichtbar(ohneAnreise.html)).toContain('Maria K. hat sich auf Ihre Anfrage zur 24-Stunden-Pflege beworben. Prüfen Sie ihr Angebot im Portal');
+    for (const x of ['Sie haben eine aktive Bewerbung', 'Maria K. hat sich auf Ihre Anfrage zur 24-Stunden-Pflege beworben und kann am 15. Oktober anreisen. Prüfen Sie ihr Angebot im Portal und sagen Sie dort zu oder ab. Mit einer schnellen Zusage sichern Sie sich Maria als Pflegekraft.', '102 € / Tag', '15.10.2026 – 10.12.2026', 'Reisekosten à 125 €',
       'Keine Vermittlungsgebühr', 'Kein Vertrag vor Ihrer Auswahl', 'Täglich kündbar, taggenau abgerechnet', 'Bestpreisgarantie', '4,9 von 5', '3.050 €', 'doppelter Tagessatz']) {
       expect(s, x).toContain(x);
     }
-    expect(t.html).toContain('Anreise ab 15. Oktober, 3.050 € im Monat.');
+    expect(t.html).toContain('Anreise ab 15. Oktober, 3.050 € im Monat. Sagen Sie schnell zu, dann ist Maria für Sie gebucht.');
     // ohne Konditionen: Mail steht trotzdem, ohne Zahlen
     const leer = getApplicationReceivedEmailTemplate(lead, cg, PORTAL, undefined, B);
     pruefe('B leer', leer, 'Angebot prüfen', 'view=application');

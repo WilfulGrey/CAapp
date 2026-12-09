@@ -8,6 +8,7 @@ import {
   angebotMail,
   type AngebotEingabe,
   type AngebotKraft,
+  anreiseAusZeitraum,
   eigenanteilAus,
   erinnerungMail,
   heimVergleich,
@@ -26,6 +27,7 @@ import {
   reservierungBeendetMail,
   sucheStandMail,
   vierDingeMail,
+  wochentagBerlin,
 } from "../kundenMails.ts";
 import { RUECKMELDUNG_KNOEPFE } from "../kette.ts";
 import { BESTPREIS_URL, TELEFON_HREF, WHATSAPP_HREF } from "../mailBausteine.ts";
@@ -400,25 +402,81 @@ Deno.test("03–06, 08, 09: Knopf und Ziel", () => {
   pruefe("09", neuePflegekraefteMail(k()), "Neue Pflegekräfte ansehen", "goto=matches&m=npk");
 });
 
-Deno.test("12–14 Erinnerungen: Countdown, Karte, Knopf öffnet die Bewerbung", () => {
+Deno.test("12–14 Nachfragen zur Bewerbung: ohne Reservierung und Frist, Karte, Knopf öffnet die Bewerbung (Registry #197)", () => {
   const pk = { name: "Maria K.", alter: 62, deutsch: "Gut", jahre: 6, einsaetze: 14, foto: null };
   const angebot = { tagessatz: 102, zeitraum: "15.10.2026 – 10.12.2026", reisekosten: 125 };
   const url = `${PORTAL}/?token=tok123&job=u1&view=application&m=er1`;
-  const H = 60 * 60 * 1000;
-  const e1 = erinnerungMail(k(), { stufe: "1", pk, angebot, url, restMs: 52 * H });
+  const jetztMs = Date.parse("2026-10-01T10:00:00Z");
+  const eingangMs = Date.parse("2026-09-28T09:00:00Z"); // Montag
+  const basis = { pk, angebot, url, eingangMs, jetztMs };
+
+  const e1 = erinnerungMail(k(), { stufe: "1", ...basis });
   pruefe("12", e1, "Angebot prüfen", url);
-  assertEquals(e1.betreff, "Marias Bewerbung: noch 2 Tage für Sie reserviert");
-  assertStringIncludes(sichtbar(e1.html), "Noch 2 Tage für Sie reserviert");
+  assertEquals(e1.betreff, "Passt Pflegekraft Maria zu Ihnen?");
+  assertEquals(e1.vorschau, "Maria, 62, hat sich für Ihre 24-Stunden-Pflege beworben: 6 Jahre Erfahrung, Deutsch gut.");
+  // Die Karte darunter behält die Schreibweise der Portal-Zeile.
+  assertStringIncludes(sichtbar(e1.html), "Deutsch Gut");
+  assertEquals(erinnerungMail(k(), { stufe: "1", ...basis, pk: { ...pk, deutsch: "Grund", jahre: 1 } }).vorschau,
+    "Maria, 62, hat sich für Ihre 24-Stunden-Pflege beworben: 1 Jahr Erfahrung, Deutsch Grundkenntnisse.");
+  assertEquals(erinnerungMail(k(), { stufe: "1", ...basis, pk: { ...pk, deutsch: "Mittel", jahre: null } }).vorschau,
+    "Maria, 62, hat sich für Ihre 24-Stunden-Pflege beworben: Deutsch mittel.");
+  assertStringIncludes(sichtbar(e1.html), "die Bewerbung von Maria K. liegt in Ihrem Portal. Haben Sie ihr Angebot schon gesehen? Wenn Maria passt, sagen Sie ihr zu. Auch ein Nein ist eine gute Antwort: Dann suche ich jemanden, der besser passt. Maria freut sich über eine schnelle Antwort.");
+  assertStringIncludes(sichtbar(e1.html), "Fehlt Ihnen etwas für die Entscheidung? Schreiben Sie mir Ihre Frage, ich gebe sie an Maria weiter.");
   assertStringIncludes(sichtbar(e1.html), "102 € / Tag");
-  const e2 = erinnerungMail(k(), { stufe: "2", pk, angebot, url, restMs: 24 * H });
-  assertEquals(e2.betreff, "Noch 24 Stunden: Marias Bewerbung");
-  const e3 = erinnerungMail(k(), { stufe: "letzte", pk, angebot, url, restMs: 8 * H });
-  assertEquals(e3.betreff, "Nur noch 8 Stunden reserviert: Marias Bewerbung");
-  assertStringIncludes(sichtbar(e3.html), "Danach endet die Reservierung automatisch.");
-  // Ende unbekannt: kein erfundener Countdown
-  const ohne = erinnerungMail(k(), { stufe: "2", pk, angebot: { tagessatz: null, zeitraum: null, reisekosten: null }, url, restMs: null });
-  assertEquals(ohne.betreff, "Marias Bewerbung wartet auf Ihre Antwort");
-  assert(!/reserviert|Stunden|Tage/.test(sichtbar(ohne.html).replace("Reservierung", "")));
+  assertStringIncludes(e1.html, "<strong", "Name fett");
+  assertStringIncludes(e1.text, "die Bewerbung von Maria K. liegt in Ihrem Portal.");
+
+  const e2 = erinnerungMail(k(), { stufe: "2", ...basis });
+  assertEquals(e2.betreff, "Soll Pflegekraft Maria am 15. Oktober zu Ihnen kommen?");
+  assertEquals(e2.vorschau, "Maria K. hat sich bei Ihnen beworben. Im Portal sagen Sie ihr zu oder ab.");
+  assertStringIncludes(sichtbar(e2.html), "soll Maria K. ab 15. Oktober die Betreuung bei Ihnen übernehmen? Dann sagen Sie ihr im Portal zu. Mit Ihrer Zusage ist Maria für Sie gebucht, und ich stimme die Anreise mit ihr ab. Passt sie nicht, klicken Sie auf Absagen, und ich suche weiter.");
+  assertStringIncludes(sichtbar(e2.html), "Möchten Sie vorher mit mir sprechen? Sie erreichen mich täglich von 8 bis 20 Uhr.");
+
+  const e3 = erinnerungMail(k(), { stufe: "letzte", ...basis });
+  assertEquals(e3.betreff, "Pflegekraft Maria: Kann ich bei der Entscheidung helfen?");
+  assertEquals(e3.vorschau, "Vielleicht ist Marias Bewerbung im Alltag untergegangen. Möchten Sie, dass sie zu Ihnen kommt?");
+  assertStringIncludes(sichtbar(e3.html), "am Montag hat sich Maria K. für Ihre 24-Stunden-Pflege beworben. Vielleicht ist ihre Bewerbung im Alltag untergegangen. Möchten Sie, dass Maria zu Ihnen kommt? Dann genügt Ihre Zusage im Portal. Sie bekommen von mir sofort die Bestätigung mit den nächsten Schritten.");
+  assertStringIncludes(sichtbar(e3.html), "Sind Sie noch unsicher? Antworten Sie kurz auf diese E-Mail oder rufen Sie mich an.");
+
+  // Martin 09.12.2026: keine Reservierung, keine Frist, kein Countdown, nichts Negatives
+  // („andere Familie“, „vergeben“, „letzte E-Mail“) — in keiner Stufe, weder HTML noch Text noch Betreff.
+  for (const m of [e1, e2, e3]) {
+    for (const f of [sichtbar(m.html), m.text, m.betreff, m.vorschau]) {
+      assert(!/reserviert|Reservierung|72 Stunden|noch \d+ (Stunden|Tage)|automatisch|andere Familie|anderen Familie|vergeben|letzte E-Mail|läuft ab|Frist/i.test(f), f.slice(0, 120));
+    }
+  }
+  // Kein Satz steht in zwei Stufen (jede Stufe eigener Ton).
+  const saetze = (m: { html: string }) => sichtbar(m.html).split("Neue Bewerbung")[0].split(/(?<=[.?!])\s+/).map((x) => x.trim()).filter((x) => x.length > 25);
+  const [s1, s2, s3] = [saetze(e1), saetze(e2), saetze(e3)];
+  for (const x of s1) assert(!s2.includes(x) && !s3.includes(x), `doppelt: ${x}`);
+  for (const x of s2) assert(!s3.includes(x), `doppelt: ${x}`);
+
+  // Fehlende Angaben: Sätze ohne Lücke, nichts erfunden.
+  const karg = { tagessatz: null, zeitraum: null, reisekosten: null };
+  const ohne2 = erinnerungMail(k(), { stufe: "2", pk, angebot: karg, url, eingangMs: null, jetztMs });
+  assertEquals(ohne2.betreff, "Soll Pflegekraft Maria zu Ihnen kommen?");
+  assertStringIncludes(sichtbar(ohne2.html), "soll Maria K. die Betreuung bei Ihnen übernehmen?");
+  const ohne3 = erinnerungMail(k(), { stufe: "letzte", pk, angebot: karg, url, eingangMs: null, jetztMs });
+  assertStringIncludes(sichtbar(ohne3.html), "Maria K. hat sich für Ihre 24-Stunden-Pflege beworben. Vielleicht");
+  assert(!sichtbar(ohne3.html).includes("am Montag"));
+  const ohne1 = erinnerungMail(k(), { stufe: "1", pk: { name: "Maria K.", foto: null }, angebot: karg, url, eingangMs: null, jetztMs });
+  assertEquals(ohne1.vorschau, "Maria hat sich für Ihre 24-Stunden-Pflege beworben.");
+  // Anreise schon vorbei: die zweite Nachfrage nennt kein Datum.
+  const spaet = erinnerungMail(k(), { stufe: "2", ...basis, jetztMs: Date.parse("2026-10-16T08:00:00Z") });
+  assertEquals(spaet.betreff, "Soll Pflegekraft Maria zu Ihnen kommen?");
+});
+
+Deno.test("Anreise aus dem Zeitraum und Wochentag in Berliner Zeit (Registry #197)", () => {
+  const jetzt = Date.parse("2026-10-01T10:00:00Z");
+  assertEquals(anreiseAusZeitraum("15.10.2026 – 10.12.2026", jetzt), "15. Oktober");
+  assertEquals(anreiseAusZeitraum("ab 01.12.2026", jetzt), "1. Dezember");
+  assertEquals(anreiseAusZeitraum("01.10.2026 – 10.12.2026", jetzt), "1. Oktober", "heute zählt noch");
+  assertEquals(anreiseAusZeitraum("30.09.2026 – 10.12.2026", jetzt), null, "gestern nicht mehr");
+  assertEquals(anreiseAusZeitraum(null, jetzt), null);
+  assertEquals(anreiseAusZeitraum("bald", jetzt), null);
+  // 22:30 UTC am Sonntag ist in Berlin schon Montag (Sommerzeit, +2 h).
+  assertEquals(wochentagBerlin(Date.parse("2026-09-27T22:30:00Z")), "Montag");
+  assertEquals(wochentagBerlin(Date.parse("2026-09-28T09:00:00Z")), "Montag");
 });
 
 Deno.test("16 Reservierung beendet: eine oder mehrere Pflegekräfte", () => {

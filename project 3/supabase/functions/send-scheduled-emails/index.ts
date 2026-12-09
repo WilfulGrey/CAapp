@@ -1733,7 +1733,7 @@ Deno.serve(async (req: Request) => {
             },
             angebot: demoBewerbung.angebot,
             url: dk.portal({ view: "application", m: stufe === "letzte" ? "er3" : `er${stufe}` }),
-            restMs: demoRestStunden[stufe] * 60 * 60 * 1000,
+            eingangMs: Date.now() - (72 - demoRestStunden[stufe]) * 60 * 60 * 1000,
           }));
         }
         switch (t) {
@@ -2529,8 +2529,8 @@ Deno.serve(async (req: Request) => {
             text = buildReminderText(lead as Lead, meta, portalUrl, variant, "1h");
             (scheduledEmail as any).__reminderInline = inline;
           } else {
-            // Erinnerung an eine Bewerbung (Vorschau v2, 26.09.2026): Countdown aus der
-            // Reservierung, Karte „Neue Bewerbung", Knopf „Angebot prüfen" öffnet sie.
+            // Nachfrage zu einer Bewerbung: seit Registry #197 ohne Countdown und Reservierung,
+            // Karte „Neue Bewerbung", Knopf „Angebot prüfen" öffnet sie.
             // Alte Typen (+1 h/+4 h/+12 h/+70 h) laufen durch denselben Baustein; zu dichte
             // oder zu späte fallen weg (stopRegeln.ts).
 
@@ -2607,7 +2607,10 @@ Deno.serve(async (req: Request) => {
               },
               angebot: lage.angebot,
               url,
-              restMs,
+              // Eingang der Bewerbung für den Wochentag in der letzten Nachfrage (Registry #197).
+              eingangMs: lage.eingaengeMs.length
+                ? Math.min(...lage.eingaengeMs)
+                : bis ? bis.getTime() - 72 * 60 * 60 * 1000 : null,
             }));
             (scheduledEmail as any).__reminderInline = inline;
           }

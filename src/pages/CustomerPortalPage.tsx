@@ -68,7 +68,7 @@ import { AngebotsFeedback } from '../components/portal/AngebotsFeedback';
 import { SucheStand } from '../components/portal/SucheStand';
 import { HERO_PUNKTE } from '../lib/heroPunkte';
 import { kalenderTag } from '../components/portal/DateField';
-import { reserviertBis as berechneReservierung, RESERVIERUNG_STUNDEN, nochReserviertText } from '../lib/reservierung';
+import { reserviertBis as berechneReservierung, SCHNELL_ZUSAGEN } from '../lib/reservierung';
 import type { FetchedLeadEvent } from '../lib/leadEvents';
 import { MatchCard } from '../components/portal/MatchCard';
 // Rückbau Registry #122: vor dem ersten Speichern wieder der Einstieg aus Stand 75b8df8 (Kostenkarte, Kasten
@@ -1583,7 +1583,7 @@ const CustomerPortalPage: FC = () => {
   const sucheLaeuft =
     patientSaved && !hasPending && (IS_PREVIEW_ANY || (mmReady && !mmApplicationsLoading && !!mmApplications && annahmenBekannt));
 
-  // Bewerbungs-Ereignisse für „Für Sie reserviert bis …" (src/lib/reservierung.ts).
+  // Bewerbungs-Ereignisse für das 72-Stunden-Fenster einer Bewerbung (src/lib/reservierung.ts).
   // Neu laden, sobald sich die Zahl der Bewerbungen ändert.
   const [bewerbungsEvents, setBewerbungsEvents] = useState<FetchedLeadEvent[]>([]);
   useEffect(() => {
@@ -1593,7 +1593,7 @@ const CustomerPortalPage: FC = () => {
       .then((ev) => { if (aktiv) setBewerbungsEvents(ev); });
     return () => { aktiv = false; };
   }, [lead?.token, hasPending, pendingApps.map((a) => a.id).join(',')]);
-  // Countdown „Noch N Stunden" zählt ohne Neuladen weiter.
+  // Minutentakt fürs Nachladen unten (bis Registry #197 zählte hier auch der Countdown weiter).
   const [uhr, setUhr] = useState(0);
   useEffect(() => {
     if (!hasPending) return;
@@ -1607,16 +1607,6 @@ const CustomerPortalPage: FC = () => {
     // Registry #136: Frist je Bewerbung (app.id = mamamia application_id).
     applicationId: app.id,
   });
-  const reservierungFuer = (app: Application): Date | null => {
-    // Vermittler-Leads sagt der Server nie automatisch ab (detect-caregiver-events).
-    if (lead?.vermittler) return null;
-    if (IS_PREVIEW_ANY) {
-      // Vorschau: so, als wäre die Bewerbung vor 20 Stunden gekommen.
-      const std = 60 * 60 * 1000;
-      return new Date(Math.floor((Date.now() + (RESERVIERUNG_STUNDEN - 20) * std) / std) * std);
-    }
-    return berechneReservierung(bewerbungsEvents, reservierungsPaar(app));
-  };
 
   // Nach Ablauf sagt der Server die Bewerbung ab (Cron, bis ~15 Min. später).
   // Ein offener Tab hätte bis zum Neuladen weiter „Angebot prüfen" für eine
@@ -4309,25 +4299,20 @@ const CustomerPortalPage: FC = () => {
         //              → explain what the portal does next
         const n = pendingApps.length;
 
-        // Offene Bewerbung = Druck, damit der Kunde reagiert (Martin 25.09.:
-        // „Maria möchte Sie betreuen ist Schwachsinn … aktive Bewerbung,
-        // reagieren Sie … wir brauchen mehr Druck"). Frist aus der frühesten
-        // Reservierung (gleiche Regel wie die Auto-Absage); ohne Frist kein Datum.
-        const fristen = pendingApps
-          .map((a) => reservierungFuer(a))
-          .filter((d): d is Date => d !== null)
-          .sort((a, b) => a.getTime() - b.getTime());
-        const frist = fristen[0] ?? null;
+        // Offene Bewerbung: Der Kunde soll reagieren (Martin 25.09.: „Maria möchte Sie betreuen
+        // ist Schwachsinn … aktive Bewerbung, reagieren Sie“). Bis Registry #197 stand dazu ein
+        // Countdown aus der 72-Stunden-Reservierung im Kopf; seit 09.12.2026 (Martin: „wir
+        // reservieren keine 72 Stunden mehr“, nichts Negatives) steht dort ohne Frist die Zeile
+        // `SCHNELL_ZUSAGEN`, solange eine Bewerbung offen ist.
         const heroCopy = hasPending
           ? {
               title: n > 1
                 ? `Sie haben ${n} aktive Bewerbungen`
                 : 'Sie haben eine aktive Bewerbung',
               // Menschlich, ohne Datum (Martin 25.09.: „hält sich frei … zu viele
-              // Daten, zu unmenschlich"); die Zeit steht nur im Countdown.
+              // Daten, zu unmenschlich"). Seit Registry #197 auch kein Countdown mehr.
               subtitle: '',
               pill: '',
-              frist,
               steps: null as 'initial' | 'saved' | null,
             }
           : patientSaved && !IS_PREVIEW_ANY && (!mmReady || mmApplicationsLoading || !mmApplications || !annahmenBekannt)
@@ -4340,7 +4325,6 @@ const CustomerPortalPage: FC = () => {
               // mamamia wird `mmReady` nie true, dadurch hing JEDER gespeicherte
               // Zustand lokal auf "Einen Moment" fest — auch ?preview=wartet,
               // das genau den Zweig darunter zeigen soll (Übergabe 11.08.).
-              frist: null as Date | null,
               title: 'Einen Moment — Ihre Bewerbungen werden geladen.',
               subtitle: 'Wir holen gerade den aktuellen Stand Ihrer Anfrage. Das dauert nur wenige Sekunden.',
               pill: 'Portal wird geladen',
@@ -4354,7 +4338,6 @@ const CustomerPortalPage: FC = () => {
               // mehr, das Angebot rutscht in diesem Zustand auch nach unten).
               // Martin 25.09.: nach dem Absenden zählt, dass die Suche läuft und
               // Bewerbungen kommen („Ihr Betreuungsportal" sagte nichts davon).
-              frist: null as Date | null,
               title: 'Ihre Suche läuft',
               subtitle: nachAbsendenNeu ? SUCHE_LAEUFT_SATZ : 'Sobald sich eine Pflegekraft bewirbt, bekommen Sie eine E\u2011Mail.',
               // Kein Pill (Martin, 13.08.): „unverbindlich" steht schon im
@@ -4367,7 +4350,6 @@ const CustomerPortalPage: FC = () => {
               // keine Statusmeldung („fertig"), sondern die Sache selbst. Der
               // Abschnitt darunter heißt deshalb „Ihre Betreuungskosten" und
               // wiederholt den Titel nicht.
-              frist: null as Date | null,
               title: 'Ihr persönliches Angebot',
               // Wird im Ausgangszustand NICHT im Hero gerendert: Die Begründung
               // steht dort, wo gehandelt wird — als Einleitung über dem
@@ -4444,13 +4426,16 @@ const CustomerPortalPage: FC = () => {
                   <AngebotTestsieger className="mt-5" klein />
                 </>
               ) : kompakt && <KompaktEinleitung />}
-              {/* Offene Bewerbung (Martin 25.09.): Kopf nur Titel + Zeit, direkt
-                  danach die Bewerbung; „Angebot prüfen" und die Vorteile der
+              {/* Offene Bewerbung (Martin 25.09.): Kopf nur Titel + eine Zeile, direkt
+                  danach die Bewerbung. Die Zeile war bis Registry #197 der Countdown „Noch 52 Stunden
+                  für Sie reserviert“; Martin 09.12.2026: keine Reservierung, keine Frist, „schnelle
+                  Antwort, um die Pflegekraft zu sichern“. Sie steht bei jeder offenen Bewerbung (wie
+                  bisher nicht bei Vermittler-Leads); „Angebot prüfen" und die Vorteile der
                   Kostenrechner-Startseite stehen IN der Karte (AppCard `vorteile`). */}
-              {hasPending && heroCopy.frist && (
+              {hasPending && !lead?.vermittler && (
                 <p className="mt-3 inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-[14.5px] font-bold bg-pm-amber-tint text-pm-amber-ink">
                   <Clock className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
-                  {nochReserviertText(heroCopy.frist)}
+                  {SCHNELL_ZUSAGEN}
                 </p>
               )}
               {heroCopy.subtitle && (
@@ -4541,7 +4526,6 @@ const CustomerPortalPage: FC = () => {
                 // ENTWURF 14.11.2026 (Martin: „Frage an Maria stellen, ich glaube, die Funktion gibt es gar nicht richtig“): echte
                 // Kunden sahen den Knopf nie (CHAT_ENABLED nur in der Vorschau); auch in der Vorschau weg.
                 onChat={undefined}
-                reserviertBis={pendingApps.length > 1 ? reservierungFuer(app) : null}
                 vorteile={app.id === pendingApps[0].id ? { onBestpreis: () => setBestpreisOffen(true), sterne } : undefined}
               />
             ))}
