@@ -37,6 +37,12 @@ export interface PatientFormShape {
   einkaeufe?: string;        // Ja/Gelegentlich/Nein → wish.shopping
   einkaeufeWie?: string;     // fließt in die Job-Beschreibung ein
   raucherhaushalt?: string;  // → Customer.smoking_household
+  // New care form (12/2026): answers without a Mamamia field of their own travel as readable text.
+  fuerWen?: string; p2_fuerWen?: string; mitbewohner?: string; mbAndere?: string;
+  veraendert?: string; p2_veraendert?: string; entlassen?: string; p2_entlassen?: string;
+  transfer?: string; p2_transfer?: string; hilfe?: string; p2_hilfe?: string;
+  verhalten?: string; p2_verhalten?: string; besonderheiten?: string; p2_besonderheiten?: string;
+  p2_diagnosen?: string; einkaufWer?: string; ausstattung?: string; familieWo?: string;
 }
 
 // Mobility label → Mamamia mobility_id (SADASH docs + live-verified in K1).
@@ -94,7 +100,8 @@ function yesNoToBool(v: string): boolean | null {
 // Mamamia known: "yes" + "no" persist. Any non-"Nein" → "yes".
 function dementiaToApi(v: string): 'yes' | 'no' | null {
   if (!v) return null;
-  return v === 'Nein' ? 'no' : 'yes';
+  // "Vergesslich" is forgetful without a diagnosis: dementia stays "no", the nuance goes into the description.
+  return v === 'Nein' || v === 'Vergesslich' ? 'no' : 'yes';
 }
 
 // Incontinence string → triplet of booleans.
@@ -112,7 +119,7 @@ function incontinenceToApi(v: string): {
 }
 
 // Night operations enum — verified vs Mamamia prod DB (2026-04-27):
-//   "no" | "up_to_1_time" | "1_2_times" | "more_than_2" | "occasionally"
+//   "no" | "up_to_1_time" | "1_2_times" | "more_than_2" | "occasionally" (not in the panel dropdown)
 // PatientForm dropdown options ['Nein','Bis zu 1 Mal','1–2 Mal','Mehr als 2']
 // map 1:1; older 'Gelegentlich'/'Regelmäßig' values kept for legacy drafts.
 function nachtToApi(v: string): string | null {
@@ -121,8 +128,8 @@ function nachtToApi(v: string): string | null {
   if (v === 'Bis zu 1 Mal') return 'up_to_1_time';
   if (v === '1–2 Mal' || v === '1-2 Mal') return '1_2_times';
   if (v === 'Mehr als 2') return 'more_than_2';
-  // Legacy values from older drafts (still valid prod enum).
-  if (v === 'Gelegentlich') return 'occasionally';
+  // Legacy values from older drafts. 'occasionally' is stored but the panel cannot show it; same rule as onboard since 2026-05-12.
+  if (v === 'Gelegentlich') return 'up_to_1_time';
   if (v === 'Regelmäßig') return 'up_to_1_time';
   return null;
 }
@@ -238,10 +245,17 @@ function petsToApi(v: string): {
   is_pet_cat?: boolean;
   is_pet_other?: boolean;
 } {
-  if (!v || v === 'Keine') return { pets: 'no', is_pet_dog: false, is_pet_cat: false, is_pet_other: false };
+  // No answer is unknown, not "no pets" (Registry #196).
+  if (!v) return {};
+  if (v === 'Keine') return { pets: 'no', is_pet_dog: false, is_pet_cat: false, is_pet_other: false };
   if (v === 'Hund') return { pets: 'yes', is_pet_dog: true, is_pet_cat: false, is_pet_other: false };
   if (v === 'Katze') return { pets: 'yes', is_pet_dog: false, is_pet_cat: true, is_pet_other: false };
   if (v === 'Andere') return { pets: 'yes', is_pet_dog: false, is_pet_cat: false, is_pet_other: true };
+  // Several pets ("Hund, Katze"): Mamamia keeps one flag per kind.
+  const arten = v.split(',').map(s => s.trim()).filter(Boolean);
+  if (arten.length > 1 && arten.every(a => a === 'Hund' || a === 'Katze' || a === 'Andere')) {
+    return { pets: 'yes', is_pet_dog: arten.includes('Hund'), is_pet_cat: arten.includes('Katze'), is_pet_other: arten.includes('Andere') };
+  }
   return {};
 }
 
@@ -279,6 +293,13 @@ function dementiaDescriptionFromForm(v: string): {
       pl: 'Brak rozpoznania demencji.',
     };
   }
+  if (v === 'Vergesslich') {
+    return {
+      de: 'Keine Demenzdiagnose, aber etwas vergesslich.',
+      en: 'No dementia diagnosis, but somewhat forgetful.',
+      pl: 'Brak rozpoznania demencji, ale lekkie zapominanie.',
+    };
+  }
   const grad: Record<string, { de: string; en: string; pl: string }> = {
     Leichtgradig: { de: 'leichtgradig', en: 'mild', pl: 'łagodna' },
     Mittelgradig: { de: 'mittelgradig', en: 'moderate', pl: 'umiarkowana' },
@@ -306,9 +327,11 @@ function wishGenderToApi(v: string): 'female' | 'male' | 'not_important' | null 
 // means "smoking caregiver is OK"). Form question is "Darf die
 // Betreuungsperson rauchen?". Default to "yes_outside" for Ja since
 // that's the prod-most-common positive answer (5169 vs 142 plain "yes").
-function wishSmokingToApi(v: string): 'yes_outside' | 'no' | null {
+function wishSmokingToApi(v: string): 'yes_outside' | 'no' | 'not_important' | null {
   if (v === 'Ja' || v === 'Ja (nur Draußen)') return 'yes_outside';
   if (v === 'Nein') return 'no';
+  // Native Mamamia value (monolith CalculatorField::CaregiverSmoking, 1286 rows on beta 07.12.2026).
+  if (v === 'Egal') return 'not_important';
   return null;
 }
 
@@ -449,6 +472,22 @@ function toolIdsFromCsv(csv?: string): number[] {
     .filter((n): n is number => typeof n === 'number');
 }
 
+// Multi answers of the new form: "a; b" (tools, pets and room equipment use "a, b").
+const teile = (text: string | undefined, trenner: ',' | ';' = ';'): string[] =>
+  (text ?? '').split(trenner).map(s => s.trim()).filter(Boolean);
+const NICHTS_DAVON = 'Nichts davon';
+
+/** Tools the customer ticked that Mamamia has no list entry for (never mapped to id 7 "Others"). */
+export function toolsOhneMamamiaId(csv?: string): string[] {
+  return teile(csv, ',').filter(l => TOOL_ID_BY_LABEL[l] === undefined);
+}
+
+/** "Was kommt im Alltag vor?" as one sentence, empty without a real answer. */
+function alltagSatz(verhalten?: string): string {
+  const v = teile(verhalten).filter(x => x !== NICHTS_DAVON);
+  return v.length > 0 ? `Im Alltag: ${v.join('; ')}.` : '';
+}
+
 function buildPatient(
   gender: string,
   year: string,
@@ -463,6 +502,7 @@ function buildPatient(
   hilfsmittel: string,
   nachtDetail: string,
   patientId?: number,
+  neu: { transfer?: string; verhalten?: string } = {},
 ): Record<string, unknown> {
   const p: Record<string, unknown> = {};
   if (typeof patientId === 'number') p.id = patientId;
@@ -489,7 +529,10 @@ function buildPatient(
   // Explizite Hilfsmittel-Auswahl aus dem Formular gewinnt gegen die
   // Mobilitäts-Ableitung — der Nutzer weiß, was wirklich im Haus ist.
   const explicitTools = toolIdsFromCsv(hilfsmittel);
-  if (explicitTools.length > 0) p.tool_ids = explicitTools;
+  if (explicitTools.length > 0) {
+    // The new tool list no longer offers the walking stick; the mobility answer already says it.
+    p.tool_ids = mob === 2 && !explicitTools.includes(1) ? [1, ...explicitTools] : explicitTools;
+  }
 
   const na = nachtToApi(nacht);
   if (na) p.night_operations = na;
@@ -514,8 +557,11 @@ function buildPatient(
     // Base + _de matches what the Mamamia panel sends on manual agent save.
     const ldesc = standardLiftDescription(lift);
     if (ldesc) {
-      p.lift_description = ldesc.de;
-      p.lift_description_de = ldesc.de;
+      // The customer's own answer ("Wie kommt die Person aus dem Bett …?") beats the placeholder.
+      const transfer = neu.transfer?.trim();
+      const text = transfer ? `Beim Aufstehen aus dem Bett oder vom Stuhl: ${transfer}.` : ldesc.de;
+      p.lift_description = text;
+      p.lift_description_de = text;
     }
   }
 
@@ -524,8 +570,10 @@ function buildPatient(
   // doesn't carry on its own. See lift_description comment.
   const demDesc = dementiaDescriptionFromForm(demenz);
   if (demDesc) {
-    p.dementia_description = demDesc.de;
-    p.dementia_description_de = demDesc.de;
+    const alltag = demenz === 'Nein' ? '' : alltagSatz(neu.verhalten);
+    const text = alltag ? `${demDesc.de} ${alltag}` : demDesc.de;
+    p.dementia_description = text;
+    p.dementia_description_de = text;
   }
 
   // night_operations_description: base + _de only. Echter Nutzertext aus
@@ -544,7 +592,7 @@ function buildPatient(
 
 export interface CaregiverWishPatch {
   gender?: 'female' | 'male' | 'not_important';
-  smoking?: 'yes_outside' | 'no';
+  smoking?: 'yes_outside' | 'no' | 'not_important';
   shopping?: 'yes' | 'no' | 'occasionally';
   // Wish enum: "yes" = customer requires license, "not_important" = doesn't
   // care. Literal "no" is not a valid Mamamia value (would mean "I require
@@ -593,7 +641,9 @@ function buildJobDescriptionSummary(form: PatientFormShape): string {
   }
 
   // Demenz (gradation if available)
-  if (form.demenz && form.demenz !== 'Nein') {
+  if (form.demenz === 'Vergesslich') {
+    parts.push('Gedächtnis: etwas vergesslich, keine Demenzdiagnose.');
+  } else if (form.demenz && form.demenz !== 'Nein') {
     parts.push(`Demenzdiagnose: ${form.demenz.toLowerCase()}.`);
   }
 
@@ -615,6 +665,135 @@ function buildJobDescriptionSummary(form: PatientFormShape): string {
   }
 
   return parts.join(' ');
+}
+
+// ── New care form (12/2026): answers without a Mamamia field, as readable job_description segments ──
+// Who each cared-for person is to the contact person, one line per person.
+const FUER_WEN_TEXT: Record<string, string> = {
+  'Meine Mutter': 'Mutter der Kontaktperson',
+  'Mein Vater': 'Vater der Kontaktperson',
+  'Meine Partnerin / mein Partner': 'Partnerin oder Partner der Kontaktperson',
+  'Ich selbst': 'die Kontaktperson selbst',
+  'Eine andere Person': 'eine andere Person',
+};
+
+// Equipment ids verified on beta 07.12.2026 and hardcoded the same way in the monolith (HpMappingService::EQUIPMENT_MAP).
+const EQUIPMENT_ID_BY_LABEL: Record<string, number> = { Fernseher: 1, 'Eigenes Bad': 2, 'Eigene Küche': 6 };
+
+const klein = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
+const datumDe = (iso?: string): string => {
+  const m = (iso ?? '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : '';
+};
+
+function personSegmente(
+  titel: (t: string) => string,
+  a: {
+    veraendert?: string; entlassen?: string; transfer?: string; heben?: string; hilfe?: string;
+    demenz?: string; verhalten?: string; besonderheiten?: string; hilfsmittel?: string;
+  },
+): string[] {
+  const aus: string[] = [];
+  const anlass = teile(a.veraendert);
+  if (anlass.length > 0) {
+    const tag = anlass.includes('Nach einem Krankenhausaufenthalt') ? datumDe(a.entlassen) : '';
+    aus.push(`${titel('Anlass')}: ${anlass.join('; ')}${tag ? ` (Entlassung aus dem Krankenhaus am ${tag})` : ''}`);
+  }
+  // With "Heben erforderlich = Ja" the answer already sits in lift_description.
+  const transfer = a.transfer?.trim();
+  if (transfer && a.heben !== 'Ja') aus.push(`${titel('Aufstehen aus Bett oder Stuhl')}: ${klein(transfer)}`);
+  const hilfe = teile(a.hilfe).map(t => {
+    const i = t.lastIndexOf(': ');
+    return i > 0 ? `${t.slice(0, i)} (${klein(t.slice(i + 2))})` : t;
+  });
+  if (hilfe.length > 0) aus.push(`${titel('Hilfe im Alltag')}: ${hilfe.join(', ')}`);
+  // Without a dementia diagnosis the panel may hide dementia_description, so the everyday answers also go here.
+  const alltag = a.demenz === 'Vergesslich' ? alltagSatz(a.verhalten) : '';
+  if (alltag) aus.push(`${titel('Etwas vergesslich')}: ${alltag.slice('Im Alltag: '.length, -1)}`);
+  const besonder = teile(a.besonderheiten).filter(x => x !== NICHTS_DAVON);
+  if (besonder.length > 0) aus.push(`${titel('Medizinische Besonderheiten')}: ${besonder.join(', ')}`);
+  const tools = toolsOhneMamamiaId(a.hilfsmittel);
+  if (tools.length > 0) aus.push(`${titel('Weitere Hilfsmittel')}: ${tools.join(', ')}`);
+  return aus;
+}
+
+/** Segments for the new answers; an old form without them yields none. */
+export function neueAntwortenAlsText(form: PatientFormShape): string[] {
+  const zwei = form.anzahl === '2';
+  const aus: string[] = [];
+  // One line per cared-for person; an answer that is not on the list is not written.
+  [form.fuerWen, ...(zwei ? [form.p2_fuerWen] : [])].forEach((antwort, i) => {
+    const wen = antwort ? FUER_WEN_TEXT[antwort] : undefined;
+    if (wen) aus.push(`${zwei ? `Betreut wird (Person ${i + 1})` : 'Betreut wird'}: ${wen}`);
+  });
+  aus.push(...personSegmente(t => (zwei ? `${t} (Person 1)` : t), {
+    veraendert: form.veraendert, entlassen: form.entlassen, transfer: form.transfer, heben: form.heben, hilfe: form.hilfe,
+    demenz: form.demenz, verhalten: form.verhalten, besonderheiten: form.besonderheiten, hilfsmittel: form.hilfsmittel,
+  }));
+  if (zwei) {
+    aus.push(...personSegmente(t => `${t} (Person 2)`, {
+      veraendert: form.p2_veraendert, entlassen: form.p2_entlassen, transfer: form.p2_transfer, heben: form.p2_heben,
+      hilfe: form.p2_hilfe, demenz: form.p2_demenz, verhalten: form.p2_verhalten,
+      besonderheiten: form.p2_besonderheiten, hilfsmittel: form.p2_hilfsmittel,
+    }));
+  }
+  const mit = teile(form.mitbewohner).map(m => {
+    if (m === 'Ich selbst') return 'die Kontaktperson';
+    const wer = form.mbAndere?.trim();
+    return m === 'Andere' && wer ? `Andere (${wer})` : m;
+  });
+  if (mit.length > 0) aus.push(`Im Haushalt leben außerdem: ${mit.join(', ')}`);
+  if (form.einkaufWer === 'Die Familie') aus.push('Einkäufe: erledigt die Familie');
+  else if (form.einkaufWer === 'Lieferdienst') aus.push('Einkäufe: kommen per Lieferdienst');
+  const raum = teile(form.ausstattung, ',');
+  if (raum.length > 0) aus.push(`Für die Betreuungskraft vorhanden: ${raum.join(', ')}`);
+  if (form.familieWo?.trim()) aus.push(`Nächste Kontaktperson aus der Familie: ${klein(form.familieWo.trim())}`);
+  return aus;
+}
+
+/** Registry #196: what Mamamia holds when the customer saves. Derived values and placeholders of the
+ *  portal never replace what the advisor (SA portal or panel) entered there. */
+export interface MamamiaBestand {
+  equipmentIds: number[];
+  jobDescription: string;
+  /** Someone wrote into a patient's features_condition; the portal never does, the SA portal and the panel do. */
+  beraterinHatBearbeitet: boolean;
+  patients: Array<{
+    id: number;
+    mobilityId: number | null;
+    liftDescription: string;
+    /** Dementia answer as the form reads it back from Mamamia. */
+    demenz: string;
+    dementiaDescription: string;
+  }>;
+}
+
+/** Drops from the patch what the advisor entered and the customer did not change. */
+function bestandBehalten(patch: MappedCustomerPatch, form: PatientFormShape, bestand: MamamiaBestand): void {
+  if (bestand.equipmentIds.length > 0) delete patch.equipment_ids;
+  const jobDescriptionDerBeraterin = bestand.beraterinHatBearbeitet && bestand.jobDescription.trim() !== '';
+  if (jobDescriptionDerBeraterin) {
+    delete patch.job_description;
+    delete patch.job_description_de;
+  }
+  const antworten = [
+    { mobilitaet: form.mobilitaet, demenz: form.demenz },
+    { mobilitaet: form.p2_mobilitaet, demenz: form.p2_demenz },
+  ];
+  (patch.patients ?? []).forEach((p, i) => {
+    const alt = bestand.patients.find(b => b.id === p.id);
+    if (!alt) return;
+    // Without tool_ids the proxy keeps the aids in Mamamia; a new mobility still derives them (Bug #13b).
+    if (MOBILITY_BY_LABEL[antworten[i].mobilitaet] === alt.mobilityId) delete p.tool_ids;
+    if (alt.liftDescription.trim() !== '') {
+      delete p.lift_description;
+      delete p.lift_description_de;
+    }
+    if (alt.dementiaDescription.trim() !== '' && antworten[i].demenz === alt.demenz) {
+      delete p.dementia_description;
+      delete p.dementia_description_de;
+    }
+  });
 }
 
 export interface MappedCustomerPatch {
@@ -735,6 +914,8 @@ export function mapPatientFormToUpdateCustomerInput(
        und werden hier NICHT mehr mit der Kontaktperson ueberschrieben. Einsatzort
        (location_id, zip_code, city) schreibt der Bogen weiter. */
     vertragAusAnnahme?: boolean;
+    /** Registry #196: Mamamia state at save time; without it the patch is the same as before. */
+    bestand?: MamamiaBestand;
   } = {},
 ): MappedCustomerPatch {
   const patch: MappedCustomerPatch = {};
@@ -768,6 +949,7 @@ export function mapPatientFormToUpdateCustomerInput(
       form.hilfsmittel ?? '',
       form.nachtDetail ?? '',
       ids[0],
+      { transfer: form.transfer, verhalten: form.verhalten },
     ),
   ];
 
@@ -787,6 +969,7 @@ export function mapPatientFormToUpdateCustomerInput(
       form.p2_hilfsmittel ?? '',
       form.p2_nachtDetail ?? '',
       ids[1],
+      { transfer: form.p2_transfer, verhalten: form.p2_verhalten },
     ));
   }
 
@@ -911,12 +1094,10 @@ export function mapPatientFormToUpdateCustomerInput(
     wish.other_wishes = form.sonstigeWuensche;
     wish.other_wishes_de = form.sonstigeWuensche;
   }
-  // Einkäufe: seit dem SA-Abgleich (2026-07-08) fragt das Formular echt.
-  // Ohne Antwort bleibt der bisherige Default 'no' (häufigster Prod-Wert),
-  // damit das Panel-Dropdown nie leer aussieht.
+  // Einkäufe fragt seit 09.12.2026 die Beraterin: ohne Antwort geht nichts an mamamia (vorher stiller Default 'no').
   if (form.einkaeufe === 'Ja') wish.shopping = 'yes';
   else if (form.einkaeufe === 'Gelegentlich') wish.shopping = 'occasionally';
-  else wish.shopping = 'no';
+  else if (form.einkaeufe === 'Nein') wish.shopping = 'no';
   if (Object.keys(wish).length > 0) {
     patch.customer_caregiver_wish = wish;
   }
@@ -935,7 +1116,11 @@ export function mapPatientFormToUpdateCustomerInput(
   // equipment_ids is empty; TV ensures the field is never blank.
   const equipIds = [1]; // own TV always
   if (form.badezimmer === 'Ja') equipIds.push(2);
-  patch.equipment_ids = equipIds;
+  // New form asks "Was hat die Betreuungskraft für sich?": then only what was ticked, no assumed TV.
+  const raum = teile(form.ausstattung, ',');
+  patch.equipment_ids = raum.length > 0
+    ? Object.keys(EQUIPMENT_ID_BY_LABEL).filter(l => raum.includes(l)).map(l => EQUIPMENT_ID_BY_LABEL[l])
+    : equipIds;
 
   // ── Pflegedienst description — dedicated fields (Bug #13k) ────────────
   // Mamamia panel "Jak często i jakie zadania wykonuje Pflegedienst?" is
@@ -966,9 +1151,13 @@ export function mapPatientFormToUpdateCustomerInput(
   // tutaj — siedzą na dedykowanych polach (Bug #13k).
   const jobParts: string[] = [];
   jobParts.push(buildJobDescriptionSummary(form));
+  // Since 12/2026 `diagnosen` belongs to person 1; a couple with a second list gets both labelled.
+  const p2Diagnosen = form.anzahl === '2' ? form.p2_diagnosen?.trim() : '';
   if (form.diagnosen) {
-    jobParts.push(`Diagnosen: ${form.diagnosen}`);
+    jobParts.push(`${p2Diagnosen ? 'Diagnosen (Person 1)' : 'Diagnosen'}: ${form.diagnosen}`);
   }
+  if (p2Diagnosen) jobParts.push(`Diagnosen (Person 2): ${p2Diagnosen}`);
+  jobParts.push(...neueAntwortenAlsText(form));
   // Send to both base and _de — matches what the Mamamia panel sends
   // on a manual agent save (verified live on customer 8528, 2026-05-15).
   // Mamamia backend AI translator fills _en/_pl from the German source.
@@ -976,5 +1165,6 @@ export function mapPatientFormToUpdateCustomerInput(
   patch.job_description = jobDescription;
   patch.job_description_de = jobDescription;
 
+  if (opts.bestand) bestandBehalten(patch, form, opts.bestand);
   return patch;
 }

@@ -9,7 +9,7 @@ import type {
   MamamiaCustomer,
   MamamiaCustomerContract,
 } from './types';
-import { STANDARD_NIGHT_OPS_DE } from './patientFormMapper';
+import { STANDARD_NIGHT_OPS_DE, type MamamiaBestand } from './patientFormMapper';
 import { jahreErfahrung } from './badge';
 
 // Deterministic 20-color palette for avatar fallback (Salead pattern).
@@ -1035,11 +1035,14 @@ function mamamiaDementiaToForm(
   dementia: 'yes' | 'no' | null | undefined,
   description: string | null | undefined,
 ): string {
-  if (dementia === 'no') return 'Nein';
+  const desc = (description ?? '').toLowerCase();
+  // "Etwas vergesslich" is saved as dementia=no plus a description that says so.
+  if (dementia === 'no') return desc.includes('vergesslich') ? 'Vergesslich' : 'Nein';
   if (dementia !== 'yes') return '';
   // dementia=yes — try to recover gradation from description text.
   // Our backend onboard writes "Demenzdiagnose: leichtgradig|mittelgradig|schwer."
-  const desc = (description ?? '').toLowerCase();
+  const grad = desc.match(/demenzdiagnose:\s*(leichtgradig|mittelgradig|schwer)/)?.[1];
+  if (grad) return grad.charAt(0).toUpperCase() + grad.slice(1);
   if (desc.includes('leichtgradig')) return 'Leichtgradig';
   if (desc.includes('mittelgradig')) return 'Mittelgradig';
   if (desc.includes('schwer')) return 'Schwer';
@@ -1055,10 +1058,9 @@ function mamamiaPetsToForm(
 ): string {
   if (pets === 'no') return 'Keine';
   if (pets === 'yes') {
-    if (isDog) return 'Hund';
-    if (isCat) return 'Katze';
-    if (isOther) return 'Andere';
-    return 'Andere'; // fallback when pets=yes but no flag set
+    // Several flags → "Hund, Katze" (the form asks for all pets since 12/2026).
+    const arten = [isDog ? 'Hund' : '', isCat ? 'Katze' : '', isOther ? 'Andere' : ''].filter(Boolean);
+    return arten.length > 0 ? arten.join(', ') : 'Andere'; // fallback when pets=yes but no flag set
   }
   // 'no_information' / null / unknown → empty so user picks consciously.
   return '';
@@ -1134,7 +1136,9 @@ function mamamiaWishGenderToForm(g: string | null | undefined): string {
 // allowed to smoke), 'no' to 'Nein'.
 function mamamiaWishSmokingToForm(s: string | null | undefined): string {
   if (s === 'no') return 'Nein';
-  if (s === 'yes' || s === 'yes_outside' || s === 'not_important') return 'Ja (nur Draußen)';
+  // The form offers "Egal" since 12/2026 and writes it as not_important.
+  if (s === 'not_important') return 'Egal';
+  if (s === 'yes' || s === 'yes_outside') return 'Ja (nur Draußen)';
   return '';
 }
 
@@ -1209,6 +1213,36 @@ function mamamiaPatientToForm(
       p.night_operations_description_de ?? p.night_operations_description,
     ),
   };
+}
+
+/** Registry #196: the Mamamia state a customer save must not replace (patientFormMapper `bestand`). */
+export function bestandAusMamamia(cust: MamamiaCustomer): MamamiaBestand {
+  const patients = cust.patients ?? [];
+  return {
+    equipmentIds: (cust.equipments ?? []).map(e => e.id),
+    jobDescription: cust.job_description ?? '',
+    beraterinHatBearbeitet: patients.some(p => (p.features_condition ?? '').trim() !== ''),
+    patients: patients.map(p => ({
+      id: p.id,
+      mobilityId: p.mobility_id ?? null,
+      liftDescription: p.lift_description ?? '',
+      demenz: mamamiaDementiaToForm(p.dementia, p.dementia_description),
+      dementiaDescription: p.dementia_description ?? '',
+    })),
+  };
+}
+
+/** Registry #196: an answer the advisor changed in Mamamia after the page loaded wins where the form still holds the loaded value. */
+export function standDerBeraterin<T extends object>(form: T, geladen: Partial<T>, frisch: Partial<T>): T {
+  const out = { ...form } as Record<string, unknown>;
+  const g = geladen as Record<string, unknown>;
+  const f = frisch as Record<string, unknown>;
+  for (const k of new Set([...Object.keys(g), ...Object.keys(f)])) {
+    const vorher = g[k] ?? '';
+    const jetzt = f[k] ?? '';
+    if (jetzt !== vorher && (out[k] ?? '') === vorher) out[k] = jetzt;
+  }
+  return out as T;
 }
 
 // „Was ist in der Nacht zu machen?" — nur echten Nutzertext zurückspiegeln.
@@ -1389,9 +1423,9 @@ export function mapMamamiaCustomerToPatientForm(
   if (wish) {
     out.wunschGeschlecht = mamamiaWishGenderToForm(wish.gender);
     out.rauchen = mamamiaWishSmokingToForm(wish.smoking);
-    // Einkäufe (SA-Abgleich): 'no' NICHT als „Nein" zurückspiegeln — der
-    // Mapper schreibt 'no' auch als stillen Default für Unbeantwortet;
-    // das Formular soll dann weiterhin leer aussehen.
+    // Einkäufe: 'no' NICHT als „Nein" zurückspiegeln — bis 09.12.2026 schrieb
+    // der Mapper 'no' auch als stillen Default für Unbeantwortet, ein 'no' in
+    // mamamia ist deshalb keine sichere Antwort.
     if (wish.shopping === 'yes') out.einkaeufe = 'Ja';
     else if (wish.shopping === 'occasionally') out.einkaeufe = 'Gelegentlich';
     out.aufgaben = wish.tasks ?? '';

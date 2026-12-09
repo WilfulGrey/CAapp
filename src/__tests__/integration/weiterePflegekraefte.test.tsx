@@ -11,6 +11,7 @@ import { http, HttpResponse } from 'msw';
 import { defaultHandlers, defaultLead, sampleCaregiver, sampleCustomer, sampleMatching, bridgeHandler } from '../../../test/fixtures/mamamia-mocks';
 import { vormerkSchluessel } from '../../lib/vormerkungen';
 import { weitereText } from '../../components/portal/EinstiegMinimal';
+import { ENTWURF_EINE_PERSON, entwurfSpeichern, weiterBisZumLetztenSchritt } from '../helpers/pflegesituation';
 
 vi.mock('../../lib/supabase', async () => {
   const actual = await vi.importActual<typeof import('../../lib/supabase')>('../../lib/supabase');
@@ -62,11 +63,7 @@ const nebenlaeufer = http.post('https://test.supabase.co/functions/v1/mamamia-pr
   return undefined;
 });
 const ort = { searchLocations: () => ({ LocationsWithPagination: { data: [{ id: 4711, location: 'München', zip_code: '80331', country_code: 'DE' }] } }) };
-const vollerEntwurf = (token: string) => localStorage.setItem(`patient_${token}`, JSON.stringify({
-  _isDraft: true, anzahl: '1', geschlecht: 'Weiblich', mobilitaet: 'Rollatorfähig', heben: 'Nein', demenz: 'Nein', nacht: 'Nein',
-  plz: '80331', ort: 'München', wohnungstyp: 'Einfamilienhaus', urbanisierung: 'Großstadt', startDate: '2099-12-01',
-  wunschGeschlecht: 'Weiblich', fuehrerschein: 'Nein',
-}));
+const vollerEntwurf = (token: string) => entwurfSpeichern(token, ENTWURF_EINE_PERSON);
 const VORNAMEN = ['Ada', 'Bea', 'Cora', 'Dana', 'Eva', 'Fina', 'Gerda', 'Hanna', 'Ines', 'Jana', 'Karla', 'Lena', 'Mira', 'Nora', 'Olga', 'Paula', 'Rita'];
 const viele = () => ({ JobOfferMatchingsWithPagination: { total: VORNAMEN.length, data: VORNAMEN.map((vorname, i) => ({
   ...sampleMatching, id: 20001 + i, is_best_matching: i === 0,
@@ -185,7 +182,7 @@ describe('Einladen über die weiteren Zeilen und nach dem Speichern (Code-Prüfu
     render(<CustomerPortalPage />);
     // Beide Seiten öffnen sich beim Laden (Hanna steht auf Seite 2, Lena auf Seite 3).
     await waitFor(() => expect(zeilen()).toHaveLength(15), { timeout: 6000 });
-    for (let i = 0; i < 3; i++) await user.click(await screen.findByRole('button', { name: /^Weiter →$/ }, { timeout: 5000 }));
+    await weiterBisZumLetztenSchritt(user);
     await user.click(await screen.findByRole('button', { name: /^Speichern$/ }, { timeout: 5000 }));
     await waitFor(() => expect(eingeladen).toEqual([60008, 60013]), { timeout: 8000 });
     await waitFor(() => expect(meldungen.find((m) => m.event === 'einladung_nach_speichern')?.metadata).toEqual({ anzahl: 2, ok: 2 }));
@@ -240,7 +237,7 @@ describe('Einladen über die weiteren Zeilen und nach dem Speichern (Code-Prüfu
     const user = userEvent.setup();
     render(<CustomerPortalPage />);
     await waitFor(() => expect(zeilen()).toHaveLength(5), { timeout: 6000 });
-    for (let i = 0; i < 3; i++) await user.click(await screen.findByRole('button', { name: /^Weiter →$/ }, { timeout: 5000 }));
+    await weiterBisZumLetztenSchritt(user);
     await user.click(await screen.findByRole('button', { name: /^Speichern$/ }, { timeout: 5000 }));
     await waitFor(() => expect(document.querySelector('[data-zeile-einladen]')).not.toBeNull(), { timeout: 8000 });
     const ziel = zeilen()[2];

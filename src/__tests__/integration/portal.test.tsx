@@ -15,6 +15,9 @@ import {
   proxyHandler,
   sampleCustomer,
 } from '../../../test/fixtures/mamamia-mocks';
+import {
+  ENTWURF_EINE_PERSON, SCHRITTE, SCHRITTE_OHNE_NACHT, entwurfSpeichern, schrittName, weiterBisSchritt, weiterBisZumLetztenSchritt,
+} from '../helpers/pflegesituation';
 
 // Mock Supabase helpers — Supabase-js uses a fetch impl that doesn't route
 // through MSW under Node 18 / jsdom. Edge Function calls (onboard-to-mamamia,
@@ -280,6 +283,8 @@ describe('Portal integration: golden paths', () => {
     const kopf = await screen.findByRole('button', { name: /Ihre Pflegesituation.*Vollständig/ }, { timeout: 5000 });
     await user.click(kopf);
     await waitFor(() => expect(screen.getByRole('button', { name: /Ihre Pflegesituation.*Vollständig/ })).toHaveAttribute('aria-expanded', 'true'), { timeout: 5000 });
+    // Das Geschlecht steht auf der ersten Seite „Zur Person“.
+    await weiterBisSchritt('Zur Person', user);
     const chip = await screen.findByRole('button', { name: 'Männlich' }, { timeout: 5000 });
 
     // Jeden Text mitschreiben, den die Seite zeigt — auch kurz aufblitzende:
@@ -314,30 +319,20 @@ describe('Portal integration: golden paths', () => {
         },
       }),
     );
-    localStorage.setItem(
-      `patient_${TEST_LEAD_TOKEN}`,
-      JSON.stringify({
-        _isDraft: true,
-        anzahl: '1', geschlecht: 'Weiblich',
-        mobilitaet: 'Rollatorfähig', heben: 'Nein', demenz: 'Nein', nacht: 'Nein',
-        plz: '80331', ort: 'München',
-        wohnungstyp: 'Einfamilienhaus', urbanisierung: 'Großstadt', startDate: '2099-12-01',
-        wunschGeschlecht: 'Weiblich', fuehrerschein: 'Nein',
-      }),
-    );
+    entwurfSpeichern(TEST_LEAD_TOKEN, ENTWURF_EINE_PERSON);
     setLocation(`?token=${TEST_LEAD_TOKEN}`);
     const user = userEvent.setup();
     render(<CustomerPortalPage />);
 
     // Minimal-Einstieg (Registry #147): Knopf unter dem Formular, „Weiter →“ und im letzten Schritt „Speichern“ (Martin 10.11.2026).
-    for (let i = 0; i < 3; i++) {
-      await user.click(await screen.findByRole('button', { name: /^Weiter →$/ }, { timeout: 5000 }));
-    }
+    await weiterBisZumLetztenSchritt(user);
     await user.click(await screen.findByRole('button', { name: /^Speichern$/ }, { timeout: 5000 }));
     expect(await screen.findByText('Ihre Suche läuft', {}, { timeout: 5000 })).toBeInTheDocument();
 
-    // Fassung 33: Angaben im Bereich „Angebot und Pflegesituation" öffnen und eine Angabe ändern.
+    // Fassung 33: Angaben im Bereich „Angebot und Pflegesituation" öffnen und eine Angabe ändern (das Geschlecht auf der
+    // ersten Seite „Zur Person“).
     await user.click(await screen.findByRole('button', { name: /Ihre Pflegesituation/ }, { timeout: 5000 }));
+    await weiterBisSchritt('Zur Person', user);
     await user.click(await screen.findByRole('button', { name: 'Männlich' }, { timeout: 5000 }));
     expect(screen.getByText('Ihre Suche läuft')).toBeInTheDocument();
     expect(screen.queryByText('Ihr persönliches Angebot')).toBeNull();
@@ -345,9 +340,7 @@ describe('Portal integration: golden paths', () => {
     expect(screen.queryByRole('heading', { level: 1, name: 'Ihr Angebot zur 24-Stunden-Betreuung' })).toBeNull();
 
     // Letzter Schritt: nur noch „Änderungen speichern", kein zweites Anfragen (und nicht der Knopf von vor dem Speichern).
-    for (let i = 0; i < 3; i++) {
-      await user.click(await screen.findByRole('button', { name: /^Weiter →$/ }, { timeout: 5000 }));
-    }
+    await weiterBisZumLetztenSchritt(user);
     expect(screen.queryByRole('button', { name: /^Bewerbungen erhalten$/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Speichern$/ })).toBeNull();
     expect(screen.getByRole('button', { name: /^Änderungen speichern$/ })).toBeInTheDocument();
@@ -487,7 +480,7 @@ describe('Portal integration: golden paths', () => {
       // Titel „Pflegesituation vervollständigen“ über der Karte (Minimal-Einstieg; „Pflegesituation“ im Rückbau #122), das
       // Formular steht offen darunter.
       expect(screen.getByRole('heading', { level: 2, name: /^Pflegesituation( vervollständigen)?$/ })).toBeInTheDocument();
-      expect(await screen.findByText(/Schritt 1 von 4/, {}, { timeout: 5000 })).toBeInTheDocument();
+      expect(await screen.findByText(new RegExp(`Schritt 1 von ${SCHRITTE}`), {}, { timeout: 5000 })).toBeInTheDocument();
       // … und gesprungen wird genau einmal.
       await new Promise((r) => setTimeout(r, 300));
       expect(gescrollt().filter((id) => id === 'patientendaten')).toHaveLength(1);
@@ -507,7 +500,7 @@ describe('Portal integration: golden paths', () => {
     setLocation('?token=token-abgesendet&goto=anfragen');
     render(<CustomerPortalPage />);
     await waitFor(() => expect(gescrollt()).toContain('stand'), { timeout: 5000 });
-    expect(screen.queryByText(/Schritt 1 von 4/)).toBeNull();
+    expect(screen.queryByText(/Schritt \d+ von \d+/)).toBeNull();
   }, 15_000);
 
   // Text ohne geschütztes Leerzeichen (vor dem „·“ der Zeile 3 steht eins).
@@ -548,10 +541,10 @@ describe('Portal integration: golden paths', () => {
     expect(abschnitt.id).toBe('pflegekraefte');
     const hinweis = document.getElementById('patientendaten')!;
     expect(within(hinweis).getByText('Achtung: Es fehlen noch Angaben zur Pflegesituation')).toBeInTheDocument();
-    expect(screen.queryByText(/Schritt 1 von 4/)).toBeNull();
+    expect(screen.queryByText(/Schritt \d+ von \d+/)).toBeNull();
     // Der Knopf im Hinweis öffnet das Formular darin, ohne Sprung.
     await userEvent.click(within(hinweis).getByRole('button', { name: 'Jetzt vervollständigen' }));
-    expect(await within(hinweis).findByText(/Schritt 1 von 4/)).toBeInTheDocument();
+    expect(await within(hinweis).findByText(new RegExp(`Schritt 1 von ${SCHRITTE}`))).toBeInTheDocument();
     expect(within(hinweis).queryByRole('button', { name: 'Jetzt vervollständigen' })).toBeNull();
     expect(gescrollt()).not.toContain('patientendaten');
   }, 15_000);
@@ -586,7 +579,7 @@ describe('Portal integration: golden paths', () => {
     expect(screen.getByRole('button', { name: 'Nein danke' })).toBeInTheDocument();
     await userEvent.click(einladen);
     await waitFor(() => expect(gescrollt()).toContain('patientendaten'));
-    expect(await within(document.getElementById('patientendaten')!).findByText(/Schritt 1 von 4/)).toBeInTheDocument();
+    expect(await within(document.getElementById('patientendaten')!).findByText(new RegExp(`Schritt 1 von ${SCHRITTE}`))).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Nein danke' })).toBeNull();
     expect(einladungen).toBe(0);
   }, 15_000);
@@ -616,7 +609,7 @@ describe('Portal integration: golden paths', () => {
 
   // ─── Path 3: Einsatzort-Wall (Registry #65) ─────────────────────────────
 
-  it('einsatzort wall: unauflösbare PLZ → kein updateCustomer, zurück auf Schritt 3', async () => {
+  it('einsatzort wall: unauflösbare PLZ → kein updateCustomer, zurück auf die Seite „Wohnen & Haushalt“', async () => {
     // Der Entwurf-Fall: PLZ 5-stellig UND Ort gefüllt, also kommt
     // der Kunde durch das Formular bis „Speichern" — erst Mamamia sagt, dass es
     // die PLZ nicht gibt (Default-Mock: searchLocations → []). Ohne location_id
@@ -639,38 +632,28 @@ describe('Portal integration: golden paths', () => {
       }),
     );
 
-    localStorage.setItem(
-      `patient_${TEST_LEAD_TOKEN}`,
-      JSON.stringify({
-        _isDraft: true,
-        anzahl: '1', geschlecht: 'Weiblich',
-        mobilitaet: 'Rollatorfähig', heben: 'Nein', demenz: 'Nein', nacht: 'Nein',
-        plz: '50348', ort: 'Lüdinghausen',
-        wohnungstyp: 'Einfamilienhaus', urbanisierung: 'Dorf/Land', startDate: '2026-12-01',
-        wunschGeschlecht: 'Weiblich', fuehrerschein: 'Nein',
-      }),
-    );
+    entwurfSpeichern(TEST_LEAD_TOKEN, { ...ENTWURF_EINE_PERSON, plz: '50348', ort: 'Lüdinghausen', urbanisierung: 'Dorf/Land', startDate: '2026-12-01' });
     setLocation(`?token=${TEST_LEAD_TOKEN}`);
     const user = userEvent.setup();
     render(<CustomerPortalPage />);
 
-    // Durch die vier Schritte — der Entwurf ist vollständig, also lässt jeder
+    // Durch alle Schritte — der Entwurf ist vollständig, also lässt jeder
     // Tipp durch; der Einsatzort fällt erst beim Absenden auf.
     // Minimal-Einstieg (Registry #147): Knopf unter dem Formular, „Weiter →“ und im letzten Schritt „Speichern“ (Martin 10.11.2026).
-    for (let i = 0; i < 3; i++) {
-      await user.click(await screen.findByRole('button', { name: /^Weiter →$/ }, { timeout: 5000 }));
-    }
+    await weiterBisZumLetztenSchritt(user);
+    expect(schrittName()).toBe('Wünsche & Start');
     await user.click(await screen.findByRole('button', { name: /^Speichern$/ }, { timeout: 5000 }));
 
-    // Der Kunde bekommt den Satz zu sehen — und zwar auf Schritt 3, wo das Feld
-    // steht, nicht auf Schritt 4, wo er geklickt hat.
+    // Der Kunde bekommt den Satz zu sehen — und zwar auf der Seite „Wohnen & Haushalt“, wo das Feld
+    // steht, nicht im letzten Schritt, wo er geklickt hat.
     await waitFor(
       () => expect(screen.getAllByText(/kennen wir keinen Einsatzort/).length).toBeGreaterThan(0),
       { timeout: 5000 },
     );
     // Der Satz nennt die PLZ, um die es geht.
     expect(screen.getAllByText(/50348/).length).toBeGreaterThan(0);
-    // Und wir stehen wieder auf Schritt 3, wo das Feld ist — nicht auf 4.
+    // Und wir stehen wieder auf der Seite „Wohnen & Haushalt“, wo das Feld ist — nicht im letzten Schritt.
+    expect(schrittName()).toBe('Wohnen & Haushalt');
     expect(screen.getByPlaceholderText('PLZ oder Ort eingeben')).toBeTruthy();
     // Nichts ist nach Mamamia gegangen.
     expect(updateCustomerCalls).toBe(0);
@@ -751,7 +734,7 @@ describe('Einstieg vor dem ersten Speichern wie Stand 75b8df8 (Rückbau Registry
     expect(within(kopf).getByText('Für Ihre Bewerbungen')).toBeInTheDocument();
     expect(within(kopf).getByText('Unvollständig')).toBeInTheDocument();
     expect(within(kopf).getByText('Damit sich Pflegekräfte bewerben können. Vieles ist schon ausgefüllt.')).toBeInTheDocument();
-    const schritt = screen.getByText(/Schritt 1 von 4/);
+    const schritt = screen.getByText(new RegExp(`Schritt 1 von ${SCHRITTE}`));
     expect(kopf.compareDocumentPosition(schritt) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText('Ihre Eingaben bleiben auf diesem Gerät gespeichert.')).toBeInTheDocument();
     // „So geht es weiter“ wie damals, ohne Knopf.
@@ -794,32 +777,24 @@ describe('Einstieg vor dem ersten Speichern wie Stand 75b8df8 (Rückbau Registry
       }),
       ...ohneBewerbung({ searchLocations: () => ({ LocationsWithPagination: { data: [{ id: 4711, location: 'München', zip_code: '80331', country_code: 'DE' }] } }) }),
     );
-    localStorage.setItem('patient_token-rueckbau', JSON.stringify({
-      _isDraft: true,
-      anzahl: '1', geschlecht: 'Weiblich',
-      mobilitaet: 'Rollatorfähig', heben: 'Nein', demenz: 'Nein', nacht: 'Nein',
-      plz: '80331', ort: 'München',
-      wohnungstyp: 'Einfamilienhaus', urbanisierung: 'Großstadt', startDate: '2099-12-01',
-      wunschGeschlecht: 'Weiblich', fuehrerschein: 'Nein',
-    }));
+    entwurfSpeichern('token-rueckbau', ENTWURF_EINE_PERSON);
     // Stand 75b8df8 mit eigener Knopfleiste nur noch hinter `?einstieg=alt` (Standard ist seit #147 der Minimal-Einstieg).
     setLocation('?token=token-rueckbau&einstieg=alt');
     const user = userEvent.setup();
     render(<CustomerPortalPage />);
-    expect(await screen.findByText(/Schritt 1 von 4/, {}, { timeout: 5000 })).toBeInTheDocument();
-    for (let i = 0; i < 3; i++) {
-      await user.click(await screen.findByRole('button', { name: /^Weiter →$/ }, { timeout: 5000 }));
-    }
+    expect(await screen.findByText(new RegExp(`Schritt 1 von ${SCHRITTE_OHNE_NACHT}`), {}, { timeout: 5000 })).toBeInTheDocument();
+    await weiterBisZumLetztenSchritt(user);
     const speichern = await screen.findByRole('button', { name: /^Speichern$/ }, { timeout: 5000 });
     const zurueck = screen.getByRole('button', { name: /^Zurück$/ });
     expect(zurueck.parentElement).toBe(speichern.parentElement);
     expect(speichern.parentElement!.className).toContain('grid-cols-[auto_1fr]');
     expect(speichern.className).not.toContain('whitespace-nowrap');
     // Kein Textlink „Zurück zu Schritt 3“ (die Fortschrittsbalken heißen „Zurück zu Schritt 1: …“).
-    expect(screen.queryByRole('button', { name: /^Zurück zu Schritt \d$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Zurück zu Schritt \d+$/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Bewerbungen erhalten$/ })).toBeNull();
     expect(screen.queryByText(/^Kostenlos und unverbindlich/)).toBeNull();
-    // Messung (Registry #122): jeder erreichte Schritt einmal, nicht nur der erste.
+    // Messung (Registry #122): jeder erreichte Schritt einmal, nicht nur der erste. Gemeldet wird die Nummer der Seite
+    // (S_* in pflegesituation.ts, 0–3 wie im Bogen davor).
     await waitFor(() => expect(schritte).toEqual([1, 2, 3]));
 
     await user.click(speichern);

@@ -61,7 +61,7 @@ describe('isEmail (Registry #52)', () => {
 
 describe('einsatzortHinweis (Registry #65)', () => {
   const ok = { plz: '76229', ort: 'Karlsruhe', eingabe: '76229 Karlsruhe',
-               lookupFehler: false, keinTreffer: false, abgelehnt: false };
+               lookupFehler: false, keinTreffer: false, keinOrt: false, abgelehnt: false };
 
   it('gewähltes Paar aus der Liste ist in Ordnung', () => {
     expect(einsatzortHinweis(ok)).toBeNull();
@@ -78,6 +78,16 @@ describe('einsatzortHinweis (Registry #65)', () => {
     // Fix vom 12.08.2026: das Feld zeigt „Karlsruhe", „bitte PLZ eingeben" wäre gelogen.
     expect(einsatzortHinweis({ ...ok, plz: '', ort: 'Karlsruhe', eingabe: 'Karlsruhe' }))
       .toMatch(/Vorschlagsliste/);
+  });
+
+  it('getippter Name, den die Ortssuche nicht kennt (Stadtteil) → PLZ verlangen, nicht die Liste', () => {
+    // 08.12.2026: bei „Schwabing“ gibt es keine Vorschlagsliste, auf die der Satz verweisen könnte.
+    expect(einsatzortHinweis({ ...ok, plz: '', ort: 'Schwabing', eingabe: 'Schwabing', keinOrt: true }))
+      .toBe('Diesen Ort finden wir nicht. Bitte geben Sie die Postleitzahl ein.');
+  });
+
+  it('keinOrt gilt nicht mehr, sobald eine volle PLZ im Feld steht', () => {
+    expect(einsatzortHinweis({ ...ok, keinOrt: true })).toBeNull();
   });
 
   it('zu kurze Ziffernfolge verlangt 5 Stellen', () => {

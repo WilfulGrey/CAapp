@@ -64,6 +64,9 @@ export interface MamamiaPatient {
   incontinence_urine?: boolean | null;
   smoking?: boolean | null;
   lift_id?: number | null;
+  // Registry #196: selected by GET_CUSTOMER; written by the advisor, read to keep it on a customer save.
+  lift_description?: string | null;
+  features_condition?: string | null;
 }
 
 export interface MamamiaCaregiverWish {

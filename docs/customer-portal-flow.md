@@ -659,14 +659,25 @@ Content-Type: application/json
 
 ### B.4 Patientenbogen („Pflegesituation“) — UI i walidacja (Registry #86)
 
-`src/components/portal/AngebotCard.tsx`, 4 kroki (`STEP_LABELS` w `shared.ts`):
+`src/components/portal/AngebotCard.tsx`. **Od Registry #195 (12/2026, gałąź `try/pflegesituation-form`, NIE live bez „Ja“ Martina) nowe pytania na 4 stronach, jak w formularzu live** (`STEP_LABELS` w `shared.ts`; numery stron `S_PERSON`…`S_WUNSCH`, pytania, listy odpowiedzi i reguły bez wyglądu: `src/components/portal/pflegesituation.ts`). Pierwsza wersja z 07.12.2026 miała 8 kroków i nigdy nie wyszła live; decyzja Martina z 08.12.2026: formularz ma być dla klienta krótki i nie dłuższy niż dziś (odsetek wypełnień ok. 50 % nie może spaść), resztę pyta doradczyni SA. Wygląd bez zmian (te same klocki `Card`/`ProgressSteps`/`FormField`/`FormNav`/`ChipSelect`, nowy tylko `ChipMulti` = chipy wielokrotnego wyboru w tym samym stylu). Sekcja „Nacht“ na stronie „Pflegebedarf“ znika, gdy stałaby tam tylko stała odpowiedź z kalkulatora (jedna osoba, `nacht` = Nein) — `nachtOffen`.
 
-| Krok | Pflicht (`missingFields`) |
-|---|---|
-| 1 Zur Person | `geschlecht` (+ `p2_geschlecht` przy 2 osobach); `geburtsjahr` opcjonalny, ale jeśli wpisany: 4 cyfry 1920–2010 |
-| 2 Pflegebedarf | `mobilitaet`, `heben`, `demenz`, `nacht` (+ wszystkie `p2_*`); `mobilitaet`/`nacht` osoby 1 są stałe z kalkulatora |
-| 3 Einsatzort & Start | `plz` rozwiązywalny (`einsatzortHinweis`), `wohnungstyp`, `urbanisierung`, `startDate`, `phone` (8–15 cyfr) |
-| 4 Wünsche & Aufgaben | `wunschGeschlecht`, `fuehrerschein` |
+| Strona (indeks) | Pytania | Pflicht (`missingFields`) |
+|---|---|---|
+| Zur Person (0) | `anzahl` (stałe z kalkulatora); na osobę: `geschlecht`, `geburtsjahr`, `gewicht`, `pflegegrad` (wzrost `groesse` od trzeciej rundy 09.12.2026 pyta SA). W Minimal-Einstieg pierwsza połowa strony to samo `geschlecht` (dwie odpowiedzi, jak live; odpowiedź przechodzi sama do drugiej połowy, która płci nie pokazuje drugi raz) | `anzahl`, `geschlecht` na osobę; `geburtsjahr` opcjonalny — od 07.12.2026 lista wyboru 2010–1920 (`geburtsjahre()` w `pflegesituation.ts`): pusty wiersz „Bitte wählen“ stoi między rocznikami, tuż pod nim bieżący rok minus 75, więc otwarta lista zaczyna się tam bez zaznaczonego z góry rocznika; zapisany rok spoza zakresu zostaje widoczny i wstrzymuje stronę |
+| Pflegebedarf (1) | na osobę: `mobilitaet`, `heben` („Heben erforderlich?“ Ja/Nein jak live, tylko gdy osoba nie chodzi sama; inaczej „Nein“ przy zapisie — `mitAbgeleitetenFeldern`), `inkontinenz`, `demenz` (nowa odpowiedź „Vergesslich“), `nacht` (tylko gdy `nachtOffen`); `pflegedienst` od trzeciej rundy 09.12.2026 pyta SA. Przy dwóch osobach jeden przycisk „Wie bei Person 1 übernehmen“ (`mobilitaet`, `heben`, `inkontinenz`, `demenz`, `nacht`) | `mobilitaet`; `heben` gdy osoba nie chodzi sama; `demenz`; `nacht` gdy sekcja widoczna — wszystko na osobę |
+| Wohnen & Haushalt (2) | `plz`/`ort` (Einsatzort, pierwsze pole, logika bez zmian), `haushalt` (stałe), `urbanisierung`, `wohnungstyp`, `unterbringung`, `tiere` (wielokrotny wybór); `familieNahe`, `aufgaben` i `einkaeufe` od trzeciej rundy 09.12.2026 pyta SA | `plz` rozwiązywalny (`einsatzortHinweis`), `urbanisierung`, `wohnungstyp`, `unterbringung` |
+| Wünsche & Start (3) | `startDate`, `phone`, `wunschGeschlecht`, `sprache` (stałe), `fuehrerschein`, `wunschGetriebe` (tylko Automatik/Schaltung), `rauchen` (nowe „Egal“); `sonstigeWuensche` od trzeciej rundy 09.12.2026 pyta SA | `startDate`, `phone` (8–15 cyfr), `wunschGeschlecht`, `fuehrerschein` |
+
+- **Stare zapisy nie utykają:** jedyne nowe pole obowiązkowe (`unterbringung`) blokuje tylko przed pierwszym wysłaniem (`neuPflicht = !nurAenderung`). Kto wysłał formularz wcześniej i tylko coś zmienia, przechodzi dalej z dawnymi odpowiedziami.
+- **Jak najmniej pytań u klienta** (Martin 09.12.2026, druga runda: „erstmal so wenig wie möglich … dann Stück für Stück die Fragen erweitern. Aber nicht verschlechtern“). W formularzu klienta zostaje to, co potrzebne do publikacji zlecenia, i proste pytania, które miał już formularz live; resztę uzupełnia SA w rozmowie („wir sprechen immer mit allen Kunden und komplettieren das“). Formularz nie wpisuje niczego sam: bez `ergaenzeNeueAntworten`, bez „Demenz / Alzheimer“ w `diagnosen`, bez „Umlagern“ w `nachtDetail`, bez „Kochen“ w `aufgaben` przy parze. Odpowiedź SA, która przestaje pasować do odpowiedzi klienta, jest czyszczona (`ohneUeberholtes` w `AngebotCard`: `transfer` ↔ `heben`, `verhalten` ↔ `demenz`, `nachtDetail` ↔ `nacht`; tak samo `familieWo` ↔ `familieNahe`, `einkaufWer` ↔ `einkaeufe`), żeby do mamamii nie szedł opis do nieaktualnej odpowiedzi. Pomiar 360×640 (wysokość `#pflegesituation-formular`, puste strony): jedna osoba 5499 px wobec 6149 px live, 22 pytania do odpowiedzi wobec 26; para 7917 px wobec 8388 px live.
+- **Trzecia runda 09.12.2026: jeszcze sześć pytań do SA** (Martin: „Die 6 auch zur Beraterin“). Z formularza klienta wypadają pytania niepotrzebne do publikacji zlecenia: wzrost (`groesse`), Pflegedienst (`pflegedienst`), rodzina w pobliżu (`familieNahe`), zadania opiekunki (`aufgaben`, razem ze wskazówką „Spaziergänge“ przy osobie leżącej), zakupy (`einkaeufe`) i „Gibt es sonst noch etwas …?“ (`sonstigeWuensche`). Pola zostają w `PatientForm`: odpowiedź, która stoi już w mamamii (od SA albo z dawnego formularza), wraca do stanu formularza i idzie z zapisem klienta bez zmian. Zakupy: bez odpowiedzi mapper nie wysyła `wish.shopping` (dawniej zawsze `no`), a proxy dokłada wartość zapisaną w mamamii (§6 `updateCustomer`). Wskazówka „Die Betreuungskraft soll Auto fahren …“ zostaje i działa, gdy zadania wpisała SA. Formularz klienta pyta teraz: płeć, rok urodzenia, wagę, Pflegegrad, „Heben erforderlich?“, pęcherz/jelita, pamięć, (noc u drugiej osoby), miejsce, położenie, rodzaj mieszkania, zakwaterowanie opiekunki, zwierzęta, termin, (telefon, gdy brak), płeć opiekunki, prawo jazdy (+ skrzynia), palenie. Pomiar 360×640: jedna osoba 407 / 859 / 1092 / 1159 / 1055 = 4572 px wobec 6149 px live, 16 pytań do odpowiedzi wobec 26; para 636 / 1540 / 2337 / 1183 / 1055 = 6751 px wobec 8388 px live.
+- **Start formularza = jedno proste pytanie (płeć), jak live** (Martin 09.12.2026 po porównaniu obok siebie: „eine einzige simple Frage. Da klickt man drauf und kommt weiter“; kierunek „weniger, einfacher, ausfüllbar“). Strona startowa Minimal-Einstieg pyta o `geschlecht` (Männlich / Weiblich); przy dwóch osobach pytanie stoi dwa razy, pod nagłówkami „Person 1“ / „Person 2“, i strona idzie dalej dopiero po obu odpowiedziach. Druga połowa „Zur Person“ nie pokazuje płci drugi raz (zmiana przez „Zurück“).
+- **„Wer ist die zu betreuende Person?“ pyta SA, nie formularz klienta** (Martin 09.12.2026: „Das wäre auch absolut eine Frage, die man für die SA macht“). Wersja z 07.12.2026 (pytanie jako strona startowa, osobno dla każdej osoby, z zaznaczaniem płci z góry) istniała tylko lokalnie i nie wyszła live. Pola `fuerWen` / `p2_fuerWen` zostają w `PatientForm`: mapper pisze je do `job_description`, gdy stoją w formularzu (np. z `leads.patient_form`); odpowiedź spoza listy (stary szkic z „Meine Eltern“) nie jest zapisywana (`FUER_WEN_TEXT` w mapperze). Pytanie „Wer lebt außerdem im Haushalt?“ od drugiej rundy 09.12.2026 też zadaje SA; pomocnicze `mitbewohnerOptionen`/`mitbewohnerAnzeige`/`fuerWenPassend` są usunięte, lista neutralnych odpowiedzi zostaje jako `MITBEWOHNER`.
+- **Pytania tylko dla SA (nie w portalu klienta, decyzje Martina 12/2026):** rower/auto na miejscu, pieniądze na zakupy, język alternatywny, kto zastępuje w codziennej przerwie; od 08.12.2026 także powód opieki (`veraendert`/`entlassen`), pomoc na co dzień (`hilfe`), Hilfsmittel (`hilfsmittel`) i dom palących (`raucherhaushalt`) — dwa ostatnie nie były pytane także w formularzu live; od 09.12.2026 także kim jest osoba pod opieką (`fuerWen`/`p2_fuerWen`), kto jeszcze mieszka w domu (`mitbewohner`/`mbAndere`), jak dokładnie wygląda podnoszenie (`transfer`), codzienność przy demencji (`verhalten`), choroby (`diagnosen`/`p2_diagnosen`), szczególne potrzeby medyczne (`besonderheiten`), w czym pomaga się w nocy (`nachtDetail`), wyposażenie pokoju opiekunki (`ausstattung`, w tym własna łazienka i WLAN — formularz live pytał o oba), gdzie mieszka osoba kontaktowa z rodziny (`familieWo`) i kto robi zakupy (`einkaufWer`, `einkaeufeWie`). Listy odpowiedzi zostają w `pflegesituation.ts` (sekcja „Fragen der Beraterin“), mapper pisze te odpowiedzi do mamamii, gdy stoją w formularzu (np. z `leads.patient_form`). Wzrost (`groesse`) wrócił 08.12.2026 do formularza klienta i od trzeciej rundy 09.12.2026 znów pyta o niego SA, razem z `pflegedienst`, `familieNahe`, `aufgaben`, `einkaeufe` i `sonstigeWuensche`. Odpowiedzi cenotwórcze z kalkulatora zostają zablokowane (kłódka), jak dotąd.
+- **Odpowiedzi, których mamamia nie oddaje** (`AUS_LETZTEM_BOGEN` = nowe pytania + `hilfsmittel`, `diagnosen`, `einkaeufeWie`): bez lokalnego szkicu formularz bierze je z ostatnio wysłanego formularza `leads.patient_form` (`pick()` w `AngebotCard`), więc na drugim urządzeniu nie znikają.
+- **`patient_form_step`:** `metadata.step` to indeks strony z tabeli (0-based), wartości 1–3 jak w formularzu live — liczby porzuceń są porównywalne z danymi sprzed #195 (strony mają inne nazwy i częściowo inne pytania, numer znaczy „druga / trzecia / czwarta strona“). To samo dotyczy `schritt` w punktach pomiarowych.
+- **Odpowiedzi zaznaczone z góry: nie ma** (od 09.12.2026). Mechanizm `auto` z podpisem „Anhand Ihrer Angaben vorausgewählt. Bitte prüfen.“ (płeć z „Meine Mutter“, „Demenz / Alzheimer“ w `diagnosen`, „Umlagern“ w `nachtDetail`, „Kochen“ w `aufgaben` przy parze) istniał tylko lokalnie i jest usunięty razem z pytaniami, których dotyczył. Pomiar `feld_gewaehlt` znaczy „z pustego na wypełnione przez klienta“.
+- **Zapis nowych odpowiedzi do mamamii** → §6 `updateCustomer` („Pflegesituation 12/2026“).
 
 - Błędy pokazują się dopiero po „Weiter →“/„Speichern“ — przy polu (`FormField`, `data-invalid`) i skrótem nad przyciskiem („Geschlecht fehlt“), który przewija do pola. Znikają na żywo po uzupełnieniu.
 - **Kalendarz daty startu (krok 3, Registry #123, live z „1,2,3 ja“ Martina 14.10.2026):** `DateField` przy otwarciu wsuwa cały kalendarz w widok (dolna krawędź vs `visualViewport` minus przyklejony pasek przycisków minus 12 px, przewijany tylko jeden scroller, nigdy `scrollIntoView`, miejsce od razu na miesiąc z sześcioma tygodniami; przewijanie miesięcy nie przewija strony). Pasek `FormNav` jedzie w przepływie, dopóki pole jest rozwinięte (`pm:feld-aufgeklappt`). Zamknięcie poza kalendarzem tylko przy prawdziwym tapnięciu (≤ 10 px, bez `pointercancel`/scrolla) i dopiero przy `click`. Tapnięcia zaczęte w trakcie wsuwania nie liczą się (min. 450 ms, do 80 ms po ostatnim scrollu, maks. 1 s). Wcześniej (od #86) kalendarz na telefonie otwierał się za paskiem przycisków, tapnięcie w zasłonięty dzień trafiało „Zurück“/„Weiter“ i pole zostawało puste. Komunikat dla nieznanego PLZ (`einsatzortHinweis`, wariant A-R5.4): „Zu der Postleitzahl … kennen wir keinen Einsatzort. Unsere Pflegekräfte sind nur in Deutschland im Einsatz. Bitte prüfen Sie die Postleitzahl. Bei Fragen hilft Ihnen Marta Kapcio gern.“ (bez „vermitteln“).
@@ -711,8 +722,8 @@ Content-Type: application/json
 - Widok poniżej (Registry #109) zostaje tylko dla `?look=ruhig` i przypadku `lokalAbgesendet` bez potwierdzenia z serwera:
   Przed formularzem (od Registry #109 słownictwo jak do 24.09., wygląd nowy): nad opiekunkami zdanie „Gefällt Ihnen eine Pflegekraft, laden Sie sie ein, sich bei Ihnen zu bewerben. Das ist kostenlos und unverbindlich: …“ i karta „Noch 2 Minuten bis zum Einladen“ (bez linii statusu) z przyciskiem „Jetzt vervollständigen →“ (`zurPflegesituation`); na każdej karcie opiekunki koralowy przycisk na całą szerokość „Profil vervollständigen & einladen“, który przez `canInviteNurse` skacze prosto do formularza (okno „Warum erst die Pflegesituation?“ i link „Warum? Mehr“ usunięte); nagłówek formularza „Pflegesituation · Unvollständig — Jetzt konkrete Bewerbungen erhalten“; „So geht es weiter“ krok 1 z przyciskiem „Jetzt vervollständigen →“. Do tego pływające `AngebotsFeedback` („Was sagen Sie zum Angebot?“, event `angebots_feedback`, po 45 s i gdy #patientendaten w widoku, nie nad formularzem). `AngebotFrage` nie jest renderowane. Po wysłaniu: `SucheStand`. Przy otwartej aplikacji: odliczanie 72 h (`src/lib/reservierung.ts`, ta sama reguła co auto-reject w `detect-caregiver-events`; od Registry #136 per aplikacja: kotwica = pierwszy `application_received` z tym samym `application_id`, reakcja liczy się z tym samym `application_id` albo z pary (job, opiekunka) PO tej kotwicy; aplikacje z kotwicą przed `JE_BEWERBUNG_AB` = 13.10.2026 liczone dalej per para, jak serwer).
 - Chipy zapisują niezmienione wartości (`Pflegegrad 3`, `71-80 kg`); krótsze etykiety tylko w widoku (`ChipSelect labels`).
-- Szkic w `localStorage` pod `patient_<token>` (`_isDraft`), event `patient_form_step` (`metadata.step` = osiągnięty krok, 0-based: 1–3) raz na krok i sesję. Bridge `/api/lead-event` zapisuje od Registry #109 KAŻDY krok (`NON_DEDUPED_EVENTS`; wcześniej dedupe po (lead, typ) zostawiał tylko pierwszy krok na lead), bez maili. Od Registry #122 także klucz sesji w `reportLeadEvent` zawiera krok (`${token}:patient_form_step:${step}`) — wcześniej przeglądarka wysyłała na odsłonę tylko PIERWSZY krok. Brak eventu „formularz otwarty“: formularz stoi otwarty na stronie, a `step: 0` zafałszowałby „Formular begonnen“ w istniejących analizach (liczą każdy `patient_form_step`).
-- **Niewidoczne punkty pomiarowe (Registry #123):** tylko prawdziwe leady, nigdy w trybach podglądu (`IS_PREVIEW_ANY`), przez `reportLeadEvent` z `notify: false`; bridge przyjmuje je w `ALLOWED_EVENTS` i `NON_DEDUPED_EVENTS` z jednej listy `project 3/lib/messpunkte.ts` (lustro `MESSPUNKTE` w `src/lib/leadEvents.ts`), w ŻADNEJ liście maili, bez własnej gałęzi — czyli bez maila do zespołu, maila do klienta, remindera, Offline-Conversion i zmiany statusu. Zdarzenia: `profil_geoeffnet` {caregiver_id, quelle, vor_speichern}, `einladen_getippt` {caregiver_id, quelle, vor_speichern} (też tapnięcie w kłódkę przed zapisem), `warum_geoeffnet`, `bestpreis_geoeffnet`, `kosten_aufgeklappt`, `faq_geoeffnet` {frage: klucz z `FAQ_SCHLUESSEL`}, `kalender_geoeffnet`, `kalender_zu_ohne_datum` (żaden dzień nie wybrany i pole puste, także gdy pole znika otwarte). Od Registry #145 dodatkowo `einladung_vorgemerkt` {caregiver_id} (raz na opiekunkę i sesję) i `einladung_nach_speichern` {anzahl: próby, ok: udane}; `zur_pflegesituation` zna źródło `einladen_fenster` (od Registry #147 także `hauptknopf` — przycisk główny Minimal-Einstieg; od Registry #162 tego przycisku nie ma i źródło nie jest już wysyłane; od Registry #163 `hauptknopf` = zielony przycisk w ramce pod listą). Raz na sesję; profil i „Einladen“ raz na opiekunkę (osobno przed i po zapisie), FAQ raz na pytanie. Bez danych osobowych. Kalendarz: `DateField` ma ogólne callbacki `onGeoeffnet`/`onGeschlossen(gewaehlt)`, znaczenie nadaje `AngebotCard` (`onMesspunkt`). `freischaltung` celowo nie zbudowane — portal po zapisie nie wie bez nowego wywołania Mamamii, kiedy klient jest aktywny. **Pomiar pól (Registry #132)** tą samą drogą: `formular_sichtbar` {schritt, vor_speichern} (pierwsze pole formularza w połowie widoczne — IntersectionObserver w `AngebotCard`, raz na sesję), `feld_beruehrt` {schritt, feld, vor_speichern} (tap lub fokus na polu kroku 1 „Zur Person“ i 3 „Einsatzort & Start“; `feld` = klucz `data-field`, nigdy wartość; raz na pole), `weiter_blockiert` {schritt, offen, vor_speichern} („Weiter“ / „Bewerbungen erhalten“ przy brakujących polach obowiązkowych; `offen` = klucze z `missingFields`; raz na krok i zestaw pól), `zur_pflegesituation` {quelle, vor_speichern} (przycisk do formularza: `kasten` = ramka nad opiekunkami, `warum` = okno „Warum erst die Pflegesituation?“, `karte` = przycisk na karcie (od Registry #162 do #163 w Minimal-Einstieg: przycisk „Pflegesituation vervollständigen“ w oknie profilu; od #163 profil zaprasza, skok idzie przez okno „{Name} einladen“ = `einladen_fenster`), `schritte` = „So geht es weiter“, `frage` = pływające pytanie, `mail` = link `goto=anfragen`, `stand` = „Stand heute“ po zapisie; tylko kliknięcia klienta i link z maila, nigdy skok wywołany przez portal; raz na źródło). Krok 2 (diagnozy, demencja) i 4 celowo bez pomiaru pól.
+- Szkic w `localStorage` pod `patient_<token>` (`_isDraft`), event `patient_form_step` (`metadata.step` = osiągnięta strona, 0-based: 1–3, także po Registry #195) raz na krok i sesję. Bridge `/api/lead-event` zapisuje od Registry #109 KAŻDY krok (`NON_DEDUPED_EVENTS`; wcześniej dedupe po (lead, typ) zostawiał tylko pierwszy krok na lead), bez maili. Od Registry #122 także klucz sesji w `reportLeadEvent` zawiera krok (`${token}:patient_form_step:${step}`) — wcześniej przeglądarka wysyłała na odsłonę tylko PIERWSZY krok. Brak eventu „formularz otwarty“: formularz stoi otwarty na stronie, a `step: 0` zafałszowałby „Formular begonnen“ w istniejących analizach (liczą każdy `patient_form_step`).
+- **Niewidoczne punkty pomiarowe (Registry #123):** tylko prawdziwe leady, nigdy w trybach podglądu (`IS_PREVIEW_ANY`), przez `reportLeadEvent` z `notify: false`; bridge przyjmuje je w `ALLOWED_EVENTS` i `NON_DEDUPED_EVENTS` z jednej listy `project 3/lib/messpunkte.ts` (lustro `MESSPUNKTE` w `src/lib/leadEvents.ts`), w ŻADNEJ liście maili, bez własnej gałęzi — czyli bez maila do zespołu, maila do klienta, remindera, Offline-Conversion i zmiany statusu. Zdarzenia: `profil_geoeffnet` {caregiver_id, quelle, vor_speichern}, `einladen_getippt` {caregiver_id, quelle, vor_speichern} (też tapnięcie w kłódkę przed zapisem), `warum_geoeffnet`, `bestpreis_geoeffnet`, `kosten_aufgeklappt`, `faq_geoeffnet` {frage: klucz z `FAQ_SCHLUESSEL`}, `kalender_geoeffnet`, `kalender_zu_ohne_datum` (żaden dzień nie wybrany i pole puste, także gdy pole znika otwarte). Od Registry #145 dodatkowo `einladung_vorgemerkt` {caregiver_id} (raz na opiekunkę i sesję) i `einladung_nach_speichern` {anzahl: próby, ok: udane}; `zur_pflegesituation` zna źródło `einladen_fenster` (od Registry #147 także `hauptknopf` — przycisk główny Minimal-Einstieg; od Registry #162 tego przycisku nie ma i źródło nie jest już wysyłane; od Registry #163 `hauptknopf` = zielony przycisk w ramce pod listą). Raz na sesję; profil i „Einladen“ raz na opiekunkę (osobno przed i po zapisie), FAQ raz na pytanie. Bez danych osobowych. Kalendarz: `DateField` ma ogólne callbacki `onGeoeffnet`/`onGeschlossen(gewaehlt)`, znaczenie nadaje `AngebotCard` (`onMesspunkt`). `freischaltung` celowo nie zbudowane — portal po zapisie nie wie bez nowego wywołania Mamamii, kiedy klient jest aktywny. **Pomiar pól (Registry #132)** tą samą drogą: `formular_sichtbar` {schritt, vor_speichern} (pierwsze pole formularza w połowie widoczne — IntersectionObserver w `AngebotCard`, raz na sesję), `feld_beruehrt` {schritt, feld, vor_speichern} (tap lub fokus na polu stron z `FELD_MESSUNG`: 0 „Zur Person“, 2 „Wohnen & Haushalt“ z Einsatzort i 3 „Wünsche & Start“ — do Registry #195 kroki 1 „Zur Person“ i 3 „Einsatzort & Start“; `feld` = klucz `data-field`, nigdy wartość; raz na pole), `weiter_blockiert` {schritt, offen, vor_speichern} („Weiter“ / „Bewerbungen erhalten“ przy brakujących polach obowiązkowych; `offen` = klucze z `missingFields`; raz na krok i zestaw pól), `zur_pflegesituation` {quelle, vor_speichern} (przycisk do formularza: `kasten` = ramka nad opiekunkami, `warum` = okno „Warum erst die Pflegesituation?“, `karte` = przycisk na karcie (od Registry #162 do #163 w Minimal-Einstieg: przycisk „Pflegesituation vervollständigen“ w oknie profilu; od #163 profil zaprasza, skok idzie przez okno „{Name} einladen“ = `einladen_fenster`), `schritte` = „So geht es weiter“, `frage` = pływające pytanie, `mail` = link `goto=anfragen`, `stand` = „Stand heute“ po zapisie; tylko kliknięcia klienta i link z maila, nigdy skok wywołany przez portal; raz na źródło). Strona 1 „Pflegebedarf“ (diagnozy, demencja) celowo bez pomiaru pól.
 
 ---
 
@@ -1212,7 +1223,10 @@ autocomplete PLZ w patient form.
    aktualny `Customer.equipments` jeśli klient nie podał `equipment_ids`,
    i per-patient `tools` dla pacjentów bez explicit `tool_ids`. Bez tego
    pierwszy patient form save kasowałby Wyposażenie (TV/Bathroom) +
-   Pomoce (Rollator/Walking-stick).
+   Pomoce (Rollator/Walking-stick). Tak samo skalary życzeń
+   `germany_skill`, `driving_license` i od 09.12.2026 `shopping`: gdy patch
+   ich nie niesie, proxy dokłada wartość zapisaną w mamamii (formularz klienta
+   nie pyta już o zakupy, wpis SA ma przeżyć zapis klienta).
 
 Mutacja do mamamii:
 ```graphql
@@ -1234,6 +1248,51 @@ mutation UpdateCustomer(
 ```
 
 `$id` wymuszany z `session.customer_id`.
+
+**Pflegesituation 12/2026 (Registry #195) — gdzie lądują nowe odpowiedzi.**
+Etap 1 = sam frontend (`src/lib/mamamia/patientFormMapper.ts`), bez zmian w
+proxy, allowliście, mutacji i edge functions. Zasada: odpowiedź, która ma
+pole w mamamii, idzie do tego pola jak dotąd; reszta jako czytelny niemiecki
+tekst w istniejących polach opisowych; komplet odpowiedzi 1:1 w
+`leads.patient_form` (`portal_form_snapshot`, proxy zapisuje cały obiekt bez
+filtra). Formularz bez nowych kluczy daje patch identyczny co do bajtu jak
+przed zmianą (test „alter Bogen“ w `pflegesituationMapper.test.ts`).
+
+| Odpowiedź | Cel w mamamii |
+|---|---|
+| `demenz` = „Vergesslich“ | `patient.dementia = "no"` + `dementia_description{,_de,_en,_pl}` „Keine Demenzdiagnose, aber etwas vergesslich.“; z powrotem: `dementia = no` i opis zawiera „vergesslich“ ⇒ „Vergesslich“ |
+| `verhalten` | doklejone do `dementia_description` jako „Im Alltag: …“ (gdy `demenz` ≠ Nein); przy „Vergesslich“ dodatkowo segment `Etwas vergesslich: …` w `job_description` (panel może chować opis demencji bez diagnozy) |
+| `transfer` | `heben` (Ja/Nein) → `patient.lift_id` jak dotąd; przy `lift_id = 1` dokładna odpowiedź w `lift_description` („Beim Aufstehen aus dem Bett oder vom Stuhl: …“), inaczej segment `Aufstehen aus Bett oder Stuhl: …` |
+| `hilfsmittel` | `patient.tool_ids` dla etykiet z id (1–6); „Am Gehstock“ zawsze dokłada id 1; etykiety bez id (Toilettenstuhl, Duschstuhl, Hausnotruf …) jako segment `Weitere Hilfsmittel: …` — **nigdy id 7 „Others“**. Od 08.12.2026 pytanie zadaje tylko SA; bez odpowiedzi `tool_ids` wynikają z mobilności (`deriveToolIds`), jak w formularzu live |
+| `tiere` (kilka) | `pets = "yes"` + po jednej fladze `is_pet_dog/cat/other`; z powrotem lista z flag („Hund, Katze“) |
+| `rauchen` = „Egal“ | `wish.smoking = "not_important"` (natywna wartość mamamii) |
+| `ausstattung` | `equipment_ids`: Fernseher = 1, Eigenes Bad = 2, Eigene Küche = 6; reszta (Eigenes WC, WLAN, Waschmaschine) tylko w segmencie `Für die Betreuungskraft vorhanden: …`; `internet`/`badezimmer` wynikają z listy. Bez odpowiedzi na nowe pytanie zostaje dawne `[1]` + `2` przy `badezimmer = Ja`. |
+| `einkaufWer` | `einkaeufe` (Ja/Nein) → `wish.shopping` (od trzeciej rundy 09.12.2026 tylko przy odpowiedzi, bez cichego `no`); „Die Familie“ / „Lieferdienst“ jako segment `Einkäufe: …` |
+| `familieWo` | `familieNahe` (Ja/Nein) → `has_family_near_by` jak dotąd + segment `Nächste Kontaktperson aus der Familie: …` |
+| `fuerWen`, `mitbewohner`/`mbAndere`, `veraendert`/`entlassen`, `hilfe`, `besonderheiten`, `p2_diagnosen` | tylko segmenty `job_description` (`neueAntwortenAlsText`): `Betreut wird: …` (jedna osoba) albo po jednym segmencie na osobę `Betreut wird (Person 1): …` / `Betreut wird (Person 2): …` (dwie osoby, z `fuerWen` i `p2_fuerWen`; odpowiedź spoza listy nie jest zapisywana), `Anlass: …`, `Hilfe im Alltag: …`, `Medizinische Besonderheiten: …`, `Im Haushalt leben außerdem: …`, `Diagnosen (Person 2): …`; przy dwóch osobach tytuły z „(Person 1)“ / „(Person 2)“. `veraendert`/`entlassen` i `hilfe` od 08.12.2026 pyta tylko SA — segmenty `Anlass: …` i `Hilfe im Alltag: …` powstają, gdy odpowiedzi stoją w formularzu |
+
+Od 09.12.2026 (druga runda, §B.4) formularz klienta nie zadaje pytań `verhalten`,
+`transfer`, `ausstattung`, `einkaufWer`, `familieWo`, `mitbewohner`/`mbAndere`,
+`besonderheiten`, `diagnosen`/`p2_diagnosen` ani `nachtDetail` — zadaje je SA.
+Mapowanie z tabeli działa bez zmian, gdy pola stoją w formularzu (np. z
+`leads.patient_form`); klient odpowiada już tylko `heben` jako Ja/Nein. Od
+trzeciej rundy 09.12.2026 SA pyta też `familieNahe`, `einkaeufe`, `groesse`,
+`pflegedienst`, `aufgaben` i `sonstigeWuensche`; bez odpowiedzi mapper nie
+wysyła żadnego z tych pól (dla `einkaeufe` to zmiana: dawniej `wish.shopping = 'no'`).
+
+Segmenty stoją w `job_description` po dotychczasowych (` | ` jako separator),
+więc widzi je agencja i opiekunki, a mamamia tłumaczy je automatycznie.
+Mapper zwrotny (`mappers.ts`) nie czyta ich z powrotem — formularz bierze te
+odpowiedzi z `leads.patient_form` (`AUS_LETZTEM_BOGEN`, §B.4).
+
+Zweryfikowane 07.12.2026 (Święta zasada nr 1.5): `smoking = not_important`
+istnieje natywnie (beta, 1286 wierszy; monolit `CalculatorField::CaregiverSmoking`);
+`equipments` aktywne tylko 1 Own TV, 2 Own Bathroom, 6 Own kitchen, 8 Others
+(3, 4, 5, 7 soft-deleted) — id z bety i z kodu monolitu
+(`HpMappingService::EQUIPMENT_MAP`), **nie** sprawdzone bezpośrednio na prodzie.
+Natywne „Others“ (tool 7 + `other_tools`, equipment 8 + `other_equipments`)
+wymagałyby zmiany allowlisty proxy — to etap 2 (własne pola w monolicie,
+decyzja Marcina).
 
 **Registry #170 — zamknięty klient zapisuje formularz sam ⇒ znów otwarty.**
 Tylko gdy wołanie niesie `portal_form_snapshot` (= formularz pacjenta klienta,
@@ -1287,9 +1346,46 @@ zbiera ale Mamamia panel UI pokazuje jako puste / błędne):
   generowany z Pflegegrad/mobility/demenz/inkontinenz/nacht (DE only —
   Mamamia UpdateCustomer mutation nie ma `_de/_en/_pl` variants).
   Diagnosen + Pflegedienst segments dopisują się po summary.
-- **`wish.shopping = 'no'`**: zawsze ustawiane (form nie pyta). Prod-most-common 43%.
+- **`wish.shopping`**: do 09.12.2026 bez odpowiedzi zawsze `'no'` (prod-most-common 43%). Od trzeciej rundy formularza #195 (pytanie zadaje SA) mapper wysyła pole tylko przy odpowiedzi Ja/Gelegentlich/Nein; proxy dokłada wartość zapisaną w mamamii (`PRESERVE_QUERY`), żeby wpis SA przeżył zapis klienta.
 - **`equipment_ids = [1, 2]`** (TV + Bathroom): zawsze ustawiane (form nie pyta).
-  Najczęstszy zestaw w active prod.
+  Najczęstszy zestaw w active prod. **Od Registry #196 tylko, gdy mamamia nie ma jeszcze żadnego wyposażenia** (patrz niżej).
+
+**Registry #196 — zapis klienta nie nadpisuje wpisów doradczyni** (09.12.2026). Od trzeciej rundy #195
+doradczyni (SA-Portal albo panel) wpisuje w mamamii to, o co formularz klienta już nie pyta. Wartości
+wyliczane przez mapper (wyposażenie, Hilfsmittel z mobilności, placeholder podnoszenia, tekst demencji,
+`job_description`) zastępowały te wpisy przy każdym zapisie klienta. Teraz:
+
+- `CustomerPortalPage.onSaveToMamamia` czyta `getCustomer` tuż przed zapisem (rozmowa z doradczynią
+  bywa w trakcie otwartego formularza; błąd odczytu ⇒ stan załadowany z portalem) i podaje mapperowi
+  `bestand = bestandAusMamamia(stand)` (`src/lib/mamamia/mappers.ts`).
+- `mapPatientFormToUpdateCustomerInput(form, { bestand })` usuwa z patcha (`bestandBehalten`):
+  `equipment_ids`, gdy mamamia ma choć jedno wyposażenie (proxy dokłada stan przez `PRESERVE_QUERY`);
+  `tool_ids` pacjenta, którego `mobility_id` w mamamii równa się odpowiedzi klienta (zmiana mobilności
+  dalej wylicza Hilfsmittel, Bug #13b); `lift_description{,_de}`, gdy w mamamii jest tekst;
+  `dementia_description{,_de}`, gdy w mamamii jest tekst, a odpowiedź „Demenz“ się nie zmieniła;
+  `job_description{,_de}`, gdy ktoś pisał w `features_condition` któregoś pacjenta (portal tego pola nie
+  pisze, SA-Portal i panel tak) i `job_description` nie jest pusty. Bez `job_description` w patchu
+  portal nie woła też nakładki KI (`generateJobDescription` → `updateJobDescription`).
+- Pacjent bez `id` (nowa druga osoba) dostaje pełny patch jak dotąd. Bez `bestand` patch jest taki sam
+  jak przed #196.
+- `tiere` puste ⇒ mapper nie wysyła `pets`/`is_pet_*` (wcześniej puste = `pets: no`). Proxy przenosi
+  zapisaną wartość.
+- `AngebotCard.pick()`: przed mamamią stoi tylko niezapisany szkic (`_isDraft: true`), i to tylko w
+  odpowiedziach, które klient zmienił (`_geaendert` w szkicu, zbiera `updatePatient`; szkic sprzed tej
+  zmiany bez listy liczy się jako cały zmieniony). Lokalna kopia ostatniego zapisu (`_isDraft: false`)
+  ustępuje mamamii, także w scaleniu po `mmCustomer` (`isDefault` = `hasFinalSave`); wcześniej jej
+  ponowny zapis przywracał stare odpowiedzi.
+- Pytania tylko doradczyni, które mamamia przechowuje (`NUR_BERATERIN` w `pflegesituation.ts`: wzrost,
+  Pflegedienst, rodzina w pobliżu, zadania, życzenia, zakupy, Hilfsmittel): przy wczytanej mamamii tylko
+  z mamamii, nigdy ze szkicu, kopii ani `leads.patient_form`. Czego mamamia nie oddaje (np. `shopping: no`),
+  zostaje puste, a mapper go nie wysyła — np. doradczyni wpisała „Nein“ do zakupów, w przeglądarce stoi
+  stare „Ja“ ⇒ zapis klienta nie wysyła `wish.shopping`, w mamamii zostaje `no`.
+- Zapis przy otwartej stronie (`standDerBeraterin` w `mappers.ts`): odpowiedź, którą doradczyni zmieniła
+  w mamamii po załadowaniu strony, wygrywa tam, gdzie formularz ma jeszcze wartość z załadowania; id
+  pacjentów i liczba osób z `getCustomer` tuż przed zapisem. Bez tego druga osoba dodana przez
+  doradczynię w trakcie znikała (mamamia kasuje pacjentów spoza patcha), a usunięta wracała.
+- `nacht = 'Gelegentlich'` (tylko stare szkice) ⇒ `up_to_1_time`, jak onboard od 2026-05-12;
+  `occasionally` panel zapisuje, ale nie pokazuje.
 
 #### `rejectApplication`
 Najpierw proxy weryfikuje że `application_id` należy do `session.job_offer_id`:

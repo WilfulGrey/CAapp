@@ -9,6 +9,7 @@ import { server } from '../../../test/mocks/server';
 import { http, HttpResponse } from 'msw';
 import { defaultHandlers, defaultLead, sampleCustomer } from '../../../test/fixtures/mamamia-mocks';
 import { SCHRITT_2_NACH_SPEICHERN } from '../../components/portal/EinstiegMinimal';
+import { SCHRITTE } from '../helpers/pflegesituation';
 
 vi.hoisted(() => { window.history.replaceState({}, '', '/?look=angebot'); });
 
@@ -85,7 +86,7 @@ describe('Ansicht nach dem Absenden im Look „angebot" (Fassung 31)', () => {
     expect(pflege.textContent).toContain('Angaben ansehen');
     // Antippen klappt das Formular IN der Karte auf (eingebettet, Knopf „Änderungen speichern" erst im letzten Schritt).
     await userEvent.click(pflege);
-    expect(await screen.findByText(/Schritt 1 von 4/)).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(`Schritt 1 von ${SCHRITTE}`))).toBeInTheDocument();
     expect(pflege).toHaveAttribute('aria-expanded', 'true');
   }, 15_000);
 });

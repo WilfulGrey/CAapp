@@ -2,6 +2,10 @@ import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Lead } from '../../lib/supabase';
+import {
+  ENTWURF_EHEPAAR, ENTWURF_EINE_PERSON, SCHRITTE, SCHRITTE_OHNE_NACHT,
+  schrittName, weiterBisSchritt, weiterBisZumLetztenSchritt,
+} from '../helpers/pflegesituation';
 
 vi.mock('../../lib/leadEvents', () => ({ reportLeadEvent: vi.fn() }));
 vi.mock('../../lib/mamamia/client', () => ({ callMamamia: vi.fn(async () => ({ LocationsWithPagination: { data: [] } })) }));
@@ -12,8 +16,10 @@ import { reportLeadEvent } from '../../lib/leadEvents';
 const TOKEN = 'angebot-test';
 const lead = { token: TOKEN, telefon: '0170 1234567' } as unknown as Lead;
 
-// Vollständiger Entwurf: alle Pflichtfelder aller vier Schritte.
-const VOLL = {
+// Vollständiger Entwurf für eine Person: alle Pflichtfelder. Ohne Nachteinsätze entfällt auf „Pflegebedarf“ der Abschnitt „Nacht“.
+const VOLL = ENTWURF_EINE_PERSON;
+// Bogen im Stand vor Registry #195: ohne die neue Pflichtfrage `unterbringung`.
+const VOLL_ALT = {
   _isDraft: true,
   anzahl: '1', geschlecht: 'Weiblich',
   mobilitaet: 'Rollatorfähig', heben: 'Nein', demenz: 'Nein', nacht: 'Nein',
@@ -24,9 +30,11 @@ const VOLL = {
 
 const entwurf = (daten: Record<string, unknown>) =>
   localStorage.setItem(`patient_${TOKEN}`, JSON.stringify(daten));
+const gespeichert = () => JSON.parse(localStorage.getItem(`patient_${TOKEN}`)!);
 
 const weiter = () => userEvent.click(screen.getByRole('button', { name: 'Weiter →' }));
-const schritt = (n: number) => expect(screen.getByText(`Schritt ${n} von 4`)).toBeInTheDocument();
+const schritt = (n: number, von = SCHRITTE_OHNE_NACHT) => expect(screen.getByText(`Schritt ${n} von ${von}`)).toBeInTheDocument();
+const bisZumEnde = () => weiterBisZumLetztenSchritt();
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
@@ -39,7 +47,7 @@ beforeEach(() => {
 });
 
 describe('AngebotCard – Pflichtfelder', () => {
-  it('Schritt 1: Fehler erst nach „Weiter", mit Feldname über den Knöpfen', async () => {
+  it('Zur Person: Fehler erst nach „Weiter", mit Feldname über den Knöpfen', async () => {
     render(<AngebotCard lead={lead} />);
     schritt(1);
     expect(screen.queryByText('Bitte eine Antwort wählen')).toBeNull();
@@ -47,7 +55,7 @@ describe('AngebotCard – Pflichtfelder', () => {
     await weiter();
     schritt(1);
     expect(screen.getByRole('button', { name: 'Geschlecht fehlt' })).toBeInTheDocument();
-    expect(screen.getByText('Bitte eine Antwort wählen')).toBeInTheDocument();
+    expect(screen.getAllByText('Bitte eine Antwort wählen')).toHaveLength(1);
 
     // Ausfüllen lässt Hinweis und Feldfehler sofort verschwinden.
     await userEvent.click(screen.getByRole('button', { name: 'Weiblich' }));
@@ -57,78 +65,251 @@ describe('AngebotCard – Pflichtfelder', () => {
     schritt(2);
   });
 
-  it('Geburtsjahr und Pflegegrad bleiben optional', async () => {
+  it('Geburtsjahr, Gewicht, Größe und Pflegegrad bleiben optional', async () => {
     entwurf({ _isDraft: true, anzahl: '1', geschlecht: 'Männlich' });
     render(<AngebotCard lead={lead} />);
+    schritt(1);
     await weiter();
     schritt(2);
   });
 
-  it('Geburtsjahr ist ein Zahlenfeld: nur Ziffern, höchstens 4, 1920–2010', async () => {
-    entwurf({ _isDraft: true, anzahl: '1', geschlecht: 'Männlich' });
+  it('Geburtsjahr ist eine Auswahlliste: unter der leeren Zeile beginnt sie mit diesem Jahr minus 75; ein gespeichertes Jahr außerhalb 1920–2010 hält den Schritt auf', async () => {
+    entwurf({ _isDraft: true, anzahl: '1', geschlecht: 'Männlich', geburtsjahr: '1915' });
     render(<AngebotCard lead={lead} />);
-    const jahr = screen.getByPlaceholderText('z. B. 1948');
-    expect(jahr).toHaveAttribute('inputmode', 'numeric');
-
-    await userEvent.type(jahr, '19a4');
-    expect(jahr).toHaveValue('194');
+    schritt(1);
+    const jahr = screen.getByRole('combobox', { name: 'Geburtsjahr' }) as HTMLSelectElement;
+    expect(jahr).toHaveValue('1915');
     await weiter();
     schritt(1);
     expect(screen.getByRole('button', { name: 'Geburtsjahr prüfen' })).toBeInTheDocument();
-    expect(screen.getByText('Bitte ein Jahr zwischen 1920 und 2010 eintragen')).toBeInTheDocument();
+    expect(screen.getByText('Bitte ein Jahr zwischen 1920 und 2010 wählen')).toBeInTheDocument();
 
-    await userEvent.type(jahr, '8');
+    const start = new Date().getFullYear() - 75;
+    const zeilen = Array.from(jahr.options).map(o => o.value);
+    const leer = zeilen.indexOf('');
+    expect(jahr.options[leer].textContent).toBe('Bitte wählen');
+    expect(zeilen[leer + 1]).toBe(String(start));
+    expect(zeilen[leer - 1]).toBe(String(start + 1));
+    expect(zeilen[zeilen.length - 1]).toBe('1920');
+
+    await userEvent.selectOptions(jahr, '1948');
     expect(jahr).toHaveValue('1948');
+    expect(Array.from(jahr.options).map(o => o.value)).not.toContain('1915');
     await weiter();
     schritt(2);
-    expect(JSON.parse(localStorage.getItem(`patient_${TOKEN}`)!).geburtsjahr).toBe('1948');
+    expect(gespeichert().geburtsjahr).toBe('1948');
   });
 
-  it('zwei Personen: Geschlecht von Person 2 ist Pflicht', async () => {
+  it('zwei Personen: die Bänder heißen „Person 1“ und „Person 2“, das Geschlecht der zweiten Person ist Pflicht', async () => {
     entwurf({ _isDraft: true, anzahl: '2', geschlecht: 'Weiblich' });
     render(<AngebotCard lead={lead} />);
+    schritt(1, SCHRITTE);
+    expect(screen.getByText('Person 1')).toBeInTheDocument();
     expect(screen.getByText('Person 2')).toBeInTheDocument();
     await weiter();
     expect(screen.getByRole('button', { name: 'Geschlecht (Person 2) fehlt' })).toBeInTheDocument();
   });
 
-  it('Schritt 2: Heben und Demenz sind Pflicht, bei zwei Personen auch alle vier von Person 2', async () => {
-    entwurf({ _isDraft: true, anzahl: '2', geschlecht: 'Weiblich', p2_geschlecht: 'Männlich' });
+  // „Wer ist die zu betreuende Person?“ fragt die Beraterin (Martin 09.12.2026): im Kundenbogen steht die Frage nirgends.
+  it('zwei Personen: je Person nur das Geschlecht als Pflicht, keine Frage, wer die Person für den Kunden ist; eine mitgebrachte Antwort bleibt im Entwurf', async () => {
+    const feld = (name: string) => document.querySelector(`[data-field="${name}"]`) as HTMLElement;
+    const tippe = (name: string, antwort: string) => userEvent.click(within(feld(name)).getByRole('button', { name: antwort }));
+
+    entwurf({ _isDraft: true, anzahl: '2', fuerWen: 'Meine Mutter', p2_fuerWen: 'Mein Vater' });
     render(<AngebotCard lead={lead} />);
+    expect(screen.queryByText('Wer ist die zu betreuende Person?')).toBeNull();
+    expect(feld('fuerWen')).toBeNull();
+    expect(feld('p2_fuerWen')).toBeNull();
+    // Aus „Meine Mutter“ folgt kein Geschlecht mehr: beide sind offen.
+    for (const k of ['geschlecht', 'p2_geschlecht']) {
+      for (const b of within(feld(k)).getAllByRole('button')) expect(b).toHaveAttribute('aria-pressed', 'false');
+    }
     await weiter();
-    schritt(2);
+    schritt(1, SCHRITTE);
+    expect(screen.getByRole('button', {
+      name: '2 Angaben offen: Geschlecht (Person 1), Geschlecht (Person 2)',
+    })).toBeInTheDocument();
+    await tippe('geschlecht', 'Weiblich');
+    expect(screen.getByRole('button', { name: 'Geschlecht (Person 2) fehlt' })).toBeInTheDocument();
+    await tippe('p2_geschlecht', 'Männlich');
+    await weiter();
+    schritt(2, SCHRITTE);
+    expect(gespeichert()).toMatchObject({ fuerWen: 'Meine Mutter', geschlecht: 'Weiblich', p2_fuerWen: 'Mein Vater', p2_geschlecht: 'Männlich' });
+  });
+
+  it('zwei Personen, schon abgesendet: nur das Geschlecht von Person 2 ist Pflicht', async () => {
+    entwurf({ _isDraft: true, anzahl: '2', geschlecht: 'Weiblich' });
+    render(<AngebotCard lead={lead} schonAbgesendet />);
+    schritt(1, SCHRITTE);
+    expect(screen.getByText('Person 2')).toBeInTheDocument();
+    await weiter();
+    schritt(1, SCHRITTE);
+    expect(screen.getByRole('button', { name: 'Geschlecht (Person 2) fehlt' })).toBeInTheDocument();
+  });
+
+  it('Pflegebedarf: „Heben erforderlich?“ (Ja/Nein) ist Pflicht, wenn die Person nicht ohne Hilfe läuft; bei zwei Personen auch Mobilität und Heben der zweiten', async () => {
+    entwurf({ ...ENTWURF_EHEPAAR, heben: '', p2_mobilitaet: '', p2_heben: '' });
+    const { container } = render(<AngebotCard lead={lead} />);
+    const feld = (k: string) => within(container.querySelector(`[data-field="${k}"]`) as HTMLElement);
+    await weiterBisSchritt('Pflegebedarf');
+    // Wie genau geholfen wird, fragt die Beraterin (Martin 09.12.2026).
+    expect(container.querySelector('[data-field="transfer"]')).toBeNull();
     await weiter();
     expect(screen.getByRole('button', {
-      name: '6 Angaben offen: Heben erforderlich (Person 1), Demenz (Person 1), Mobilität (Person 2), Heben erforderlich (Person 2), Demenz (Person 2), Nachteinsätze (Person 2)',
+      name: '2 Angaben offen: Heben erforderlich (Person 1), Mobilität (Person 2)',
+    })).toBeInTheDocument();
+
+    // Läuft auch die zweite Person nicht ohne Hilfe, wird bei ihr ebenfalls nach dem Heben gefragt.
+    await userEvent.click(feld('p2_mobilitaet').getByRole('button', { name: 'Läuft mit Rollator' }));
+    expect(screen.getByRole('button', {
+      name: '2 Angaben offen: Heben erforderlich (Person 1), Heben erforderlich (Person 2)',
+    })).toBeInTheDocument();
+
+    await userEvent.click(feld('heben').getByRole('button', { name: 'Nein' }));
+    await userEvent.click(feld('p2_heben').getByRole('button', { name: 'Ja' }));
+    expect(gespeichert()).toMatchObject({ heben: 'Nein', p2_heben: 'Ja' });
+    await weiter();
+    expect(schrittName()).toBe('Wohnen & Haushalt');
+  });
+
+  it('Pflegebedarf: wer ohne Hilfe läuft, wird nicht nach dem Heben gefragt; gespeichert wird dann „Nein“', async () => {
+    entwurf({ ...VOLL, mobilitaet: 'Selbstständig mobil', heben: '' });
+    const onSave = vi.fn(async () => {});
+    const { container } = render(<AngebotCard lead={lead} mamamiaEnabled onSaveToMamamia={onSave} />);
+    await weiterBisSchritt('Pflegebedarf');
+    expect(container.querySelector('[data-field="heben"]')).toBeNull();
+    await bisZumEnde();
+    await userEvent.click(screen.getByRole('button', { name: 'Bewerbungen erhalten' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0]).toMatchObject({ mobilitaet: 'Selbstständig mobil', heben: 'Nein' });
+  });
+
+  // Martin 09.12.2026: so wenig wie möglich. Was der Kunde nicht antippen kann, ohne nachzudenken, fragt die Beraterin.
+  it('der Kundenbogen stellt die Fragen der Beraterin nicht: Haushalt, Größe, Erkrankungen, Besonderheiten, Alltag, Hilfe in der Nacht, Pflegedienst, Ausstattung, Familie, Aufgaben, Einkäufe, sonstige Wünsche', async () => {
+    entwurf({ ...VOLL, haushalt: 'Ja', mobilitaet: 'Bettlägerig', heben: 'Ja', demenz: 'Mittelgradig', nacht: 'Gelegentlich', tiere: 'Hund' });
+    const { container } = render(<AngebotCard lead={lead} />);
+    const feld = (k: string) => container.querySelector(`[data-field="${k}"]`);
+    const fehlen = (...felder: string[]) => { for (const k of felder) expect(feld(k), k).toBeNull(); };
+    fehlen('mitbewohner', 'mbAndere', 'fuerWen', 'groesse');
+    expect(screen.queryByText(/Wer lebt außerdem im Haushalt/)).toBeNull();
+    expect(screen.queryByText(/Läuft gerade ein Antrag/)).toBeNull();
+
+    await weiterBisSchritt('Pflegebedarf');
+    fehlen('transfer', 'verhalten', 'diagnosen', 'besonderheiten', 'nachtDetail', 'pflegedienst');
+    for (const k of ['mobilitaet', 'heben', 'inkontinenz', 'demenz', 'nacht']) expect(feld(k), k).not.toBeNull();
+
+    await weiterBisSchritt('Wohnen & Haushalt');
+    fehlen('ausstattung', 'familieWo', 'einkaufWer', 'einkaeufeWie', 'familieNahe', 'aufgaben', 'einkaeufe');
+    for (const k of ['plz', 'urbanisierung', 'wohnungstyp', 'unterbringung', 'tiere']) expect(feld(k), k).not.toBeNull();
+    // Nichts davon wird ohne Zutun des Kunden gesetzt (früher: „Demenz / Alzheimer“ bei den Erkrankungen, „Umlagern“ nachts).
+    const stand = gespeichert();
+    for (const k of [
+      'diagnosen', 'nachtDetail', 'verhalten', 'ausstattung', 'familieWo', 'einkaufWer', 'mitbewohner',
+      'groesse', 'pflegedienst', 'familieNahe', 'aufgaben', 'einkaeufe', 'sonstigeWuensche',
+    ]) {
+      expect(stand[k] ?? '', k).toBe('');
+    }
+
+    await weiterBisSchritt('Wünsche & Start');
+    fehlen('sonstigeWuensche');
+    for (const k of ['startDate', 'wunschGeschlecht', 'fuehrerschein', 'rauchen']) expect(feld(k), k).not.toBeNull();
+  });
+
+  it('Antworten der Beraterin bleiben stehen, solange sie zur Antwort des Kunden passen, und gehen sonst mit', async () => {
+    entwurf({
+      ...ENTWURF_EHEPAAR, mobilitaet: 'Rollstuhlfähig', heben: 'Ja', transfer: 'Muss vollständig gehoben werden',
+      demenz: 'Mittelgradig', verhalten: 'Möchte weglaufen', p2_nacht: 'Bis zu 1 Mal', p2_nachtDetail: 'Toilettengang',
+      familieNahe: 'Ja', familieWo: 'Im selben Ort', einkaeufe: 'Nein', einkaufWer: 'Die Familie',
+    });
+    const { container } = render(<AngebotCard lead={lead} />);
+    const tippe = (k: string, antwort: string) =>
+      userEvent.click(within(container.querySelector(`[data-field="${k}"]`) as HTMLElement).getByRole('button', { name: antwort }));
+    await weiterBisSchritt('Pflegebedarf');
+    // Eine andere Stufe der Demenz lässt alles stehen.
+    await tippe('demenz', 'Schwere Demenz');
+    expect(gespeichert()).toMatchObject({
+      transfer: 'Muss vollständig gehoben werden', verhalten: 'Möchte weglaufen', p2_nachtDetail: 'Toilettengang',
+    });
+    await tippe('heben', 'Nein');
+    expect(gespeichert()).toMatchObject({ heben: 'Nein', transfer: '', verhalten: 'Möchte weglaufen' });
+    await tippe('demenz', 'Keine Auffälligkeiten');
+    expect(gespeichert()).toMatchObject({ demenz: 'Nein', verhalten: '', p2_nachtDetail: 'Toilettengang' });
+    // Nacht steht bei Person 1 aus der Anfrage fest; antippen kann der Kunde sie bei Person 2.
+    await tippe('p2_nacht', 'Nie');
+    expect(gespeichert()).toMatchObject({ p2_nacht: 'Nein', p2_nachtDetail: '' });
+
+    // Familie und Einkäufe fragt nur noch die Beraterin: der Kunde kann daran nichts ändern, es bleibt stehen.
+    expect(gespeichert()).toMatchObject({ familieNahe: 'Ja', familieWo: 'Im selben Ort', einkaeufe: 'Nein', einkaufWer: 'Die Familie' });
+  });
+
+  it('Pflegebedarf: die Angabe zum Gedächtnis ist Pflicht, bei zwei Personen für beide', async () => {
+    entwurf({ ...ENTWURF_EHEPAAR, demenz: '', p2_demenz: '' });
+    render(<AngebotCard lead={lead} />);
+    await weiterBisSchritt('Pflegebedarf');
+    await weiter();
+    expect(schrittName()).toBe('Pflegebedarf');
+    expect(screen.getByRole('button', {
+      name: '2 Angaben offen: Angabe zum Gedächtnis (Person 1), Angabe zum Gedächtnis (Person 2)',
     })).toBeInTheDocument();
   });
 
-  it('Schritt 3: Einsatzort, Lage, Wohnungstyp, Startdatum und Telefon', async () => {
-    entwurf({ _isDraft: true, anzahl: '1', geschlecht: 'Weiblich', heben: 'Nein', demenz: 'Nein' });
-    render(<AngebotCard lead={{ token: TOKEN } as unknown as Lead} />);
+  it('Pflegebedarf, Nacht: bei zwei Personen ist die Angabe für die zweite Person Pflicht', async () => {
+    entwurf({ ...ENTWURF_EHEPAAR, p2_nacht: '' });
+    render(<AngebotCard lead={lead} />);
+    await weiterBisSchritt('Pflegebedarf');
     await weiter();
+    expect(schrittName()).toBe('Pflegebedarf');
+    expect(screen.getByRole('button', { name: 'Angabe zur Nacht (Person 2) fehlt' })).toBeInTheDocument();
+  });
+
+  it('Pflegebedarf, Nacht: eine Person ohne Nachteinsätze sieht den Abschnitt nicht, mit Nachteinsätzen steht er da', async () => {
+    const feld = (k: string) => document.querySelector(`[data-field="${k}"]`);
+    entwurf(VOLL);
+    const { unmount } = render(<AngebotCard lead={lead} />);
+    await weiterBisSchritt('Pflegebedarf');
+    expect(feld('demenz')).not.toBeNull();
+    expect(feld('nacht')).toBeNull();
+    unmount();
+
+    entwurf({ ...VOLL, nacht: 'Gelegentlich' });
+    render(<AngebotCard lead={lead} />);
+    await weiterBisSchritt('Pflegebedarf');
+    expect(feld('nacht')).not.toBeNull();
+  });
+
+  it('Wohnen & Haushalt: Einsatzort, Lage, Wohnform und Unterkunft', async () => {
+    entwurf({ ...VOLL, plz: '', ort: '', wohnungstyp: '', urbanisierung: '', unterbringung: '' });
+    render(<AngebotCard lead={lead} />);
+    const wohnen = await weiterBisSchritt('Wohnen & Haushalt');
     await weiter();
-    schritt(3);
-    await weiter();
-    schritt(3);
+    schritt(wohnen);
     expect(screen.getByRole('button', {
-      name: '5 Angaben offen: Einsatzort, Wohnungstyp, Lage, Startdatum, Telefonnummer',
+      name: '4 Angaben offen: Einsatzort, Lage, Wohnform, Unterkunft',
+    })).toBeInTheDocument();
+  });
+
+  it('Wünsche & Start: Startdatum, Telefon, gewünschtes Geschlecht und Führerschein', async () => {
+    entwurf({ ...VOLL, startDate: '', wunschGeschlecht: '', fuehrerschein: '' });
+    render(<AngebotCard lead={{ token: TOKEN } as unknown as Lead} />);
+    const letzter = await bisZumEnde();
+    await userEvent.click(screen.getByRole('button', { name: 'Bewerbungen erhalten' }));
+    schritt(letzter);
+    expect(screen.getByRole('button', {
+      name: '4 Angaben offen: Startdatum, Telefonnummer, Gewünschtes Geschlecht, Führerschein',
     })).toBeInTheDocument();
     expect(screen.getByText('Bitte eine Telefonnummer eintragen')).toBeInTheDocument();
   });
 });
 
 describe('AngebotCard – Startdatum beim Ändern', () => {
-  // Wie auf einem anderen Gerät: kein lokaler Startdatum-Wert.
+  // Wie auf einem anderen Gerät: kein lokaler Startdatum-Wert. Das Datum steht im letzten Schritt.
   const OHNE_START = { ...VOLL, startDate: '' };
-  const bisAbsenden = async () => { for (let i = 0; i < 3; i++) await weiter(); };
 
   it('übernimmt das Datum aus dem zuletzt abgesendeten Formular', async () => {
     entwurf(OHNE_START);
     const onSave = vi.fn(async () => {});
     render(<AngebotCard lead={lead} mamamiaEnabled onSaveToMamamia={onSave} gewaehlterStart="2099-11-15" />);
-    await bisAbsenden();
-    schritt(4);
+    schritt(await bisZumEnde());
     await userEvent.click(screen.getByRole('button', { name: 'Bewerbungen erhalten' }));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(onSave.mock.calls[0][0]).toMatchObject({ startDate: '2099-11-15' });
@@ -137,16 +318,18 @@ describe('AngebotCard – Startdatum beim Ändern', () => {
   it('ohne gewähltes Datum (noch nicht abgesendet) bleibt das Feld leer', async () => {
     entwurf(OHNE_START);
     render(<AngebotCard lead={lead} />);
-    await bisAbsenden();
-    schritt(3);
+    const letzter = await bisZumEnde();
+    await userEvent.click(screen.getByRole('button', { name: 'Bewerbungen erhalten' }));
+    schritt(letzter);
     expect(screen.getByText('Bitte ein Datum wählen. Eine Schätzung reicht.')).toBeInTheDocument();
   });
 
   it('ein vergangenes Datum wird nicht vorbelegt', async () => {
     entwurf(OHNE_START);
     render(<AngebotCard lead={lead} gewaehlterStart="2020-01-15" />);
-    await bisAbsenden();
-    schritt(3);
+    const letzter = await bisZumEnde();
+    await userEvent.click(screen.getByRole('button', { name: 'Bewerbungen erhalten' }));
+    schritt(letzter);
     expect(screen.getByText('Bitte ein Datum wählen. Eine Schätzung reicht.')).toBeInTheDocument();
   });
 
@@ -154,7 +337,7 @@ describe('AngebotCard – Startdatum beim Ändern', () => {
     entwurf(VOLL);
     const onSave = vi.fn(async () => {});
     render(<AngebotCard lead={lead} mamamiaEnabled onSaveToMamamia={onSave} gewaehlterStart="2099-11-15" />);
-    await bisAbsenden();
+    await bisZumEnde();
     await userEvent.click(screen.getByRole('button', { name: 'Bewerbungen erhalten' }));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(onSave.mock.calls[0][0]).toMatchObject({ startDate: '2099-12-01' });
@@ -165,19 +348,102 @@ describe('AngebotCard – Auswahl-Beschriftungen', () => {
   it('Pflegegrad-Chip „3" speichert „Pflegegrad 3", Gewicht „71–80" speichert „71-80 kg"', async () => {
     entwurf({ _isDraft: true, anzahl: '1', geschlecht: 'Weiblich' });
     render(<AngebotCard lead={lead} />);
+    await weiterBisSchritt('Zur Person');
     await userEvent.click(screen.getByRole('button', { name: '3' }));
     await userEvent.click(screen.getByRole('button', { name: '71–80' }));
-    const gespeichert = JSON.parse(localStorage.getItem(`patient_${TOKEN}`)!);
-    expect(gespeichert.pflegegrad).toBe('Pflegegrad 3');
-    expect(gespeichert.gewicht).toBe('71-80 kg');
+    expect(gespeichert().pflegegrad).toBe('Pflegegrad 3');
+    expect(gespeichert().gewicht).toBe('71-80 kg');
   });
 
-  it('stellt einen Entwurf wieder her', () => {
+  // Größe, Pflegedienst, Familie, Aufgaben, Einkäufe und sonstige Wünsche fragt die Beraterin (Martin 09.12.2026).
+  // Stehen ihre Antworten schon im Bogen, gehen sie beim Speichern des Kunden unverändert mit.
+  it('Antworten der Beraterin zu Größe, Pflegedienst, Familie, Aufgaben, Einkäufen und Wünschen gehen beim Speichern mit', async () => {
+    const beraterin = {
+      groesse: '161-170 cm', pflegedienst: 'Ja', familieNahe: 'Ja', aufgaben: 'Kochen, Wäsche',
+      einkaeufe: 'Gelegentlich', sonstigeWuensche: 'ruhige Person',
+    };
+    entwurf({ ...VOLL, phone: '0170 1234567', ...beraterin });
+    const onSave = vi.fn(async () => {});
+    render(<AngebotCard lead={lead} mamamiaEnabled onSaveToMamamia={onSave} />);
+    await bisZumEnde();
+    await userEvent.click(screen.getByRole('button', { name: 'Bewerbungen erhalten' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0]).toMatchObject(beraterin);
+  });
+
+  // Registry #196: the advisor's answers live in Mamamia; nothing older in the browser may replace them.
+  describe('Stand der Beraterin in mamamia (Registry #196)', () => {
+    const KUNDE_HAT = [...Object.keys(VOLL).filter(k => !k.startsWith('_')), 'phone'];
+    const kundeMitBeraterin = (patient: Record<string, unknown> = {}) => ({
+      id: 7, patients: [{ id: 501, ...patient }],
+      customer_caregiver_wish: { shopping: 'no', tasks: 'Kochen, Wäsche' },
+    }) as never;
+    const absenden = async (mm: never) => {
+      const onSave = vi.fn(async () => {});
+      render(<AngebotCard lead={lead} mmCustomer={mm} mamamiaEnabled onSaveToMamamia={onSave} />);
+      await bisZumEnde();
+      await userEvent.click(screen.getByRole('button', { name: 'Bewerbungen erhalten' }));
+      await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+      return onSave.mock.calls[0][0] as Record<string, string>;
+    };
+
+    it('Fragen der Beraterin kommen nur aus mamamia, nicht aus einer älteren Kopie im Browser', async () => {
+      entwurf({ ...VOLL, phone: '0170 1234567', einkaeufe: 'Ja', aufgaben: 'Alt', groesse: '161-170 cm', _geaendert: KUNDE_HAT });
+      const form = await absenden(kundeMitBeraterin());
+      // „Nein“ zu Einkäufen liest der Bogen nicht zurück: leer, der Mapper schickt dann nichts.
+      expect(form).toMatchObject({ einkaeufe: '', aufgaben: 'Kochen, Wäsche', groesse: '' });
+    });
+
+    it('ein Entwurf gewinnt nur bei Antworten, die der Kunde geändert hat', async () => {
+      entwurf({ ...VOLL, phone: '0170 1234567', demenz: 'Nein', _geaendert: KUNDE_HAT.filter(k => k !== 'demenz') });
+      const form = await absenden(kundeMitBeraterin({ dementia: 'yes', dementia_description: 'Demenzdiagnose: mittelgradig.' }));
+      expect(form.demenz).toBe('Mittelgradig');
+    });
+
+    it('ein Entwurf von vor dieser Regel gilt als ganz vom Kunden', async () => {
+      entwurf({ ...VOLL, phone: '0170 1234567', demenz: 'Nein' });
+      const form = await absenden(kundeMitBeraterin({ dementia: 'yes', dementia_description: 'Demenzdiagnose: mittelgradig.' }));
+      expect(form.demenz).toBe('Nein');
+    });
+
+    it('merkt sich im Entwurf, welche Antworten der Kunde geändert hat', async () => {
+      entwurf({ _isDraft: true, anzahl: '1', geschlecht: 'Weiblich', _geaendert: ['geschlecht'] });
+      render(<AngebotCard lead={lead} />);
+      await weiterBisSchritt('Zur Person');
+      await userEvent.click(screen.getByRole('button', { name: '3' }));
+      expect(gespeichert()._geaendert).toEqual(expect.arrayContaining(['geschlecht', 'pflegegrad']));
+      expect(gespeichert()._geaendert).not.toContain('anzahl');
+    });
+  });
+
+  // Anlass, Hilfe im Alltag, Hilfsmittel und Raucherhaushalt fragt die Beraterin, nicht der Kundenbogen (Martin 08.12.2026).
+  it('vier Seiten beim Ehepaar: keine der Fragen der Beraterin', async () => {
+    entwurf(ENTWURF_EHEPAAR);
+    render(<AngebotCard lead={lead} />);
+    const felder = new Set<string>();
+    const sammle = () => document.querySelectorAll('[data-field]').forEach(f => felder.add(f.getAttribute('data-field')!));
+    const namen: string[] = [];
+    for (const seite of ['Zur Person', 'Pflegebedarf', 'Wohnen & Haushalt', 'Wünsche & Start']) {
+      namen.push(String(await weiterBisSchritt(seite)));
+      sammle();
+    }
+    expect(namen).toEqual(['1', '2', '3', '4']);
+    expect([...felder]).toEqual(expect.arrayContaining(['gewicht', 'p2_gewicht', 'plz', 'startDate']));
+    for (const k of [
+      'veraendert', 'entlassen', 'hilfe', 'hilfsmittel', 'p2_hilfsmittel', 'raucherhaushalt',
+      'groesse', 'p2_groesse', 'pflegedienst', 'familieNahe', 'aufgaben', 'einkaeufe', 'sonstigeWuensche',
+    ]) {
+      expect(felder.has(k), k).toBe(false);
+    }
+  });
+
+  it('stellt einen Entwurf wieder her', async () => {
     entwurf({ _isDraft: true, anzahl: '1', geschlecht: 'Weiblich', pflegegrad: 'Pflegegrad 2', geburtsjahr: '1939' });
     render(<AngebotCard lead={lead} />);
+    await weiterBisSchritt('Zur Person');
     expect(screen.getByRole('button', { name: 'Weiblich' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: '2' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByPlaceholderText('z. B. 1948')).toHaveValue('1939');
+    expect(screen.getByRole('combobox', { name: 'Geburtsjahr' })).toHaveValue('1939');
   });
 });
 
@@ -185,22 +451,36 @@ describe('AngebotCard – Schritte und Speichern', () => {
   it('meldet patient_form_step je Schritt genau einmal', async () => {
     entwurf(VOLL);
     render(<AngebotCard lead={lead} />);
+    const gemeldet = () => vi.mocked(reportLeadEvent).mock.calls
+      .filter(c => c[1] === 'patient_form_step')
+      .map(c => (c[2] as { step: number }).step);
     await weiter();
     await userEvent.click(screen.getByRole('button', { name: 'Zurück' }));
     await weiter();
     await weiter();
-    const schritte = vi.mocked(reportLeadEvent).mock.calls
-      .filter(c => c[1] === 'patient_form_step')
-      .map(c => (c[2] as { step: number }).step);
-    expect(schritte).toEqual([1, 2]);
+    expect(gemeldet()).toEqual([1, 2]);
+    // Gemeldet wird die Nummer der Seite (0–3), wie im Bogen davor.
+    await bisZumEnde();
+    expect(gemeldet()).toEqual([1, 2, 3]);
+  });
+
+  it.each([
+    ['eine Person ohne Nachteinsätze', ENTWURF_EINE_PERSON, SCHRITTE_OHNE_NACHT],
+    ['ein Ehepaar (mit dem Abschnitt „Nacht“)', ENTWURF_EHEPAAR, SCHRITTE],
+  ])('vollständiger Entwurf, %s: %i Seiten bis zum Absenden', async (_wer, daten, anzahl) => {
+    entwurf(daten);
+    const onSave = vi.fn(async () => {});
+    render(<AngebotCard lead={lead} mamamiaEnabled onSaveToMamamia={onSave} />);
+    expect(await bisZumEnde()).toBe(anzahl);
+    await userEvent.click(screen.getByRole('button', { name: 'Bewerbungen erhalten' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
   });
 
   it('„Bewerbungen erhalten" ist immer aktiv und zeigt, was fehlt, statt abzusenden', async () => {
     entwurf({ ...VOLL, wunschGeschlecht: '' });
     const onSave = vi.fn(async () => {});
     render(<AngebotCard lead={lead} mamamiaEnabled onSaveToMamamia={onSave} />);
-    for (let i = 0; i < 3; i++) await weiter();
-    schritt(4);
+    schritt(await bisZumEnde());
     const speichern = screen.getByRole('button', { name: 'Bewerbungen erhalten' });
     expect(speichern).toBeEnabled();
     await userEvent.click(speichern);
@@ -213,13 +493,15 @@ describe('AngebotCard – Schritte und Speichern', () => {
     const onSave = vi.fn(async () => {});
     const onPatientSaved = vi.fn();
     render(<AngebotCard lead={lead} mamamiaEnabled onSaveToMamamia={onSave} onPatientSaved={onPatientSaved} />);
-    for (let i = 0; i < 3; i++) await weiter();
+    await bisZumEnde();
     await userEvent.click(screen.getByRole('button', { name: 'Bewerbungen erhalten' }));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
-    expect(onSave.mock.calls[0][0]).toMatchObject({ geschlecht: 'Weiblich', plz: '80331', phone: '0170 1234567' });
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      geschlecht: 'Weiblich', heben: 'Nein', plz: '80331', phone: '0170 1234567',
+    });
     expect(onPatientSaved).toHaveBeenLastCalledWith(true);
     // Nach Erfolg ist der Entwurf als fertig markiert.
-    await waitFor(() => expect(JSON.parse(localStorage.getItem(`patient_${TOKEN}`)!)._isDraft).toBe(false));
+    await waitFor(() => expect(gespeichert()._isDraft).toBe(false));
   });
 
   it('Registry #131: Einsatzort aus dem zuletzt abgesendeten Bogen, nicht aus der Zeile des Auftraggebers', async () => {
@@ -230,7 +512,7 @@ describe('AngebotCard – Schritte und Speichern', () => {
     const agZeile = { id: 1, patients: [], customer_contract: { contact_type: 'contract_contact', zip_code: '80331', city: 'München' } };
     const onSave = vi.fn(async () => {});
     render(<AngebotCard lead={mitBogen} mmCustomer={agZeile as never} mamamiaEnabled onSaveToMamamia={onSave} />);
-    for (let i = 0; i < 3; i++) await weiter();
+    await bisZumEnde();
     await userEvent.click(screen.getByRole('button', { name: 'Bewerbungen erhalten' }));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(onSave.mock.calls[0][0]).toMatchObject({ plz: '94428', ort: 'Eichendorf' });
@@ -242,7 +524,7 @@ describe('AngebotCard – Schritte und Speichern', () => {
     const scrollTo = vi.mocked(window.scrollTo);
     scrollTo.mockClear();
     render(<AngebotCard lead={lead} mamamiaEnabled onSaveToMamamia={onSave} />);
-    for (let i = 0; i < 3; i++) await weiter();
+    await bisZumEnde();
     await userEvent.click(screen.getByRole('button', { name: 'Bewerbungen erhalten' }));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     // Martin 28.09.: „wenn ich das speichere, dann lande ich unten“ — weiches Scrollen brach in WebKit ab,
@@ -261,7 +543,7 @@ describe('AngebotCard – letzter Schritt', () => {
   it('sagt, was das Absenden bedeutet, und führt „Zurück" als Link', async () => {
     entwurf(VOLL);
     render(<AngebotCard lead={lead} />);
-    for (let i = 0; i < 3; i++) await weiter();
+    const letzter = await bisZumEnde();
     // Wortlaut seit Registry #109 (Martin 02.10.), direkt über „Bewerbungen erhalten“.
     expect(screen.getByText(
       'Kostenlos und unverbindlich. Ein Vertrag entsteht erst, wenn Sie eine Bewerbung annehmen und im Portal unterschreiben.',
@@ -269,20 +551,30 @@ describe('AngebotCard – letzter Schritt', () => {
     expect(screen.queryByText(/72 Stunden/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Bewerbungen erhalten' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Zurück' })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Zurück zu Schritt 3' }));
-    schritt(3);
+    await userEvent.click(screen.getByRole('button', { name: `Zurück zu Schritt ${letzter - 1}` }));
+    schritt(letzter - 1);
   });
 });
 
 describe('AngebotCard – Angaben ändern nach dem Absenden', () => {
   it('schon abgeschickt: „Änderungen speichern“ statt „Bewerbungen erhalten“, kein Satz über dem Knopf', async () => {
-    localStorage.setItem(`patient_${TOKEN}`, JSON.stringify({ ...VOLL, _isDraft: false }));
+    entwurf({ ...VOLL, _isDraft: false });
     const onAbgesendet = vi.fn();
     render(<AngebotCard lead={lead} onAbgesendet={onAbgesendet} />);
-    for (let i = 0; i < 3; i++) await weiter();
+    await bisZumEnde();
     expect(screen.queryByRole('button', { name: 'Bewerbungen erhalten' })).toBeNull();
     expect(screen.queryByText(/Kostenlos und unverbindlich/)).toBeNull();
     expect(screen.queryByText(/Vertrag entsteht/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Änderungen speichern' }));
+    expect(onAbgesendet).toHaveBeenCalledWith(true);
+  });
+
+  // Die neuen Pflichtfragen (Registry #195) gelten vor dem ersten Absenden; wer vorher abgesendet hat, bleibt an ihnen nicht hängen.
+  it('schon abgeschickt mit einem Bogen von vor Registry #195: die neuen Pflichtfragen halten nicht auf', async () => {
+    entwurf({ ...VOLL_ALT, _isDraft: false });
+    const onAbgesendet = vi.fn();
+    render(<AngebotCard lead={lead} onAbgesendet={onAbgesendet} />);
+    await bisZumEnde();
     await userEvent.click(screen.getByRole('button', { name: 'Änderungen speichern' }));
     expect(onAbgesendet).toHaveBeenCalledWith(true);
   });
@@ -295,14 +587,14 @@ describe('AngebotCard – Stand 75b8df8 (stand75b8df8)', () => {
     let fertig: () => void = () => {};
     const onSave = vi.fn(() => new Promise<void>((r) => { fertig = r; }));
     render(<AngebotCard lead={lead} stand75b8df8 mamamiaEnabled onSaveToMamamia={onSave} />);
-    for (let i = 0; i < 3; i++) await weiter();
-    schritt(4);
+    const letzter = await bisZumEnde();
+    schritt(letzter);
     const speichern = screen.getByRole('button', { name: 'Speichern' });
     const zurueck = screen.getByRole('button', { name: 'Zurück' });
     expect(zurueck.parentElement).toBe(speichern.parentElement);
     expect(speichern.className).not.toMatch(/whitespace-nowrap|\bpx-2\b/);
     expect(screen.queryByRole('button', { name: 'Bewerbungen erhalten' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Zurück zu Schritt 3' })).toBeNull();
+    expect(screen.queryByRole('button', { name: `Zurück zu Schritt ${letzter - 1}` })).toBeNull();
     expect(screen.queryByText(/Kostenlos und unverbindlich/)).toBeNull();
     await userEvent.click(speichern);
     expect(await screen.findByRole('button', { name: 'Speichern…' })).toBeDisabled();
@@ -321,13 +613,13 @@ describe('AngebotCard – Stand 75b8df8 (stand75b8df8)', () => {
 });
 
 // Messpunkte des Kalenders (Registry #123): AngebotCard macht aus Öffnen/Schließen des DateField die zwei Meldungen.
+// Das Startdatum steht seit Registry #195 im letzten Schritt („Wünsche & Start“).
 describe('AngebotCard – Kalender-Messpunkte', () => {
   const zumKalender = async (start: string) => {
     entwurf({ ...VOLL, startDate: start });
     const onMesspunkt = vi.fn();
     render(<AngebotCard lead={lead} onMesspunkt={onMesspunkt} />);
-    for (let i = 0; i < 2; i++) await weiter();
-    schritt(3);
+    await weiterBisSchritt('Wünsche & Start');
     return onMesspunkt;
   };
   const feld = () => screen.getByRole('button', { name: /Datum wählen|\d{2}\.\d{2}\.\d{4}/ });
@@ -361,46 +653,47 @@ describe('AngebotCard – Kalender-Messpunkte', () => {
   it('Kalender offen, Schritt verlassen („Zurück“), Feld leer → „kalender_zu_ohne_datum“', async () => {
     const onMesspunkt = await zumKalender('');
     await userEvent.click(feld());
-    await userEvent.click(screen.getByRole('button', { name: 'Zurück' }));
-    schritt(2);
+    // Im letzten Schritt ist „Zurück“ der Textlink unter dem Knopf.
+    await userEvent.click(screen.getByRole('button', { name: /^Zurück zu Schritt \d+$/ }));
+    expect(schrittName()).toBe('Wohnen & Haushalt');
     expect(kalender(onMesspunkt)).toEqual([['kalender_geoeffnet'], ['kalender_zu_ohne_datum']]);
   });
 
   it('ohne Rückruf passiert nichts (und reportLeadEvent bekommt keine Kalender-Meldung)', async () => {
     entwurf({ ...VOLL, startDate: '' });
     render(<AngebotCard lead={lead} />);
-    for (let i = 0; i < 2; i++) await weiter();
+    await weiterBisSchritt('Wünsche & Start');
     await userEvent.click(feld());
     await userEvent.click(feld());
     expect(vi.mocked(reportLeadEvent).mock.calls.map((c) => c[1])).not.toContain('kalender_geoeffnet');
   });
 });
 
-// Feld-Messung (Registry #132): erstes Feld im Bild, angetippte Felder auf Seite 1 und 3, „Weiter“ mit offenen Pflichtfeldern.
+// Feld-Messung (Registry #132): erstes Feld im Bild, angetippte Felder in „Zur Person“, „Wohnen & Haushalt“ und
+// „Wünsche & Start“, „Weiter“ mit offenen Pflichtfeldern. `schritt` ist die Nummer der Seite (0–3), wie im Bogen davor.
 // Gemeldet werden nur Schlüssel (`data-field`, Pflichtfeld-Namen), nie ein eingegebener Wert.
 describe('AngebotCard – Feld-Messung', () => {
   const meldungen = (m: ReturnType<typeof vi.fn>, punkt: string) => m.mock.calls.filter(([p]) => p === punkt);
 
-  it('Tipp auf ein Feld auf Seite 1 → „feld_beruehrt“ mit Schritt und Feldschlüssel', async () => {
+  it('Tipp auf ein Feld in „Zur Person“ → „feld_beruehrt“ mit Seite und Feldschlüssel', async () => {
     const onMesspunkt = vi.fn();
     render(<AngebotCard lead={lead} onMesspunkt={onMesspunkt} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Weiblich' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Männlich' }));
     expect(meldungen(onMesspunkt, 'feld_beruehrt')).toContainEqual(
       ['feld_beruehrt', { schritt: 0, feld: 'geschlecht', vor_speichern: true }],
     );
   });
 
-  it('Seite 3 meldet, Seite 2 nicht', async () => {
+  it('„Wohnen & Haushalt“ meldet, „Pflegebedarf“ nicht', async () => {
     entwurf(VOLL);
     const onMesspunkt = vi.fn();
     const { container } = render(<AngebotCard lead={lead} onMesspunkt={onMesspunkt} />);
-    await weiter();
-    schritt(2);
+    await weiterBisSchritt('Pflegebedarf');
+    // Jeweils eine noch nicht gewählte Antwort: ein Tipp auf die gewählte würde sie abwählen.
     await userEvent.click(within(container.querySelector('[data-field="heben"]') as HTMLElement).getAllByRole('button')[0]);
     expect(meldungen(onMesspunkt, 'feld_beruehrt')).toEqual([]);
-    await weiter();
-    schritt(3);
-    await userEvent.click(within(container.querySelector('[data-field="wohnungstyp"]') as HTMLElement).getAllByRole('button')[0]);
+    await weiterBisSchritt('Wohnen & Haushalt');
+    await userEvent.click(within(container.querySelector('[data-field="wohnungstyp"]') as HTMLElement).getAllByRole('button')[1]);
     expect(meldungen(onMesspunkt, 'feld_beruehrt').map(([, m]) => m)).toContainEqual(
       { schritt: 2, feld: 'wohnungstyp', vor_speichern: true },
     );
@@ -420,7 +713,7 @@ describe('AngebotCard – Feld-Messung', () => {
     const onMesspunkt = vi.fn();
     const onSave = vi.fn(async () => {});
     render(<AngebotCard lead={lead} mamamiaEnabled onSaveToMamamia={onSave} onMesspunkt={onMesspunkt} />);
-    for (let i = 0; i < 3; i++) await weiter();
+    await bisZumEnde();
     await userEvent.click(screen.getByRole('button', { name: 'Bewerbungen erhalten' }));
     expect(onSave).not.toHaveBeenCalled();
     expect(meldungen(onMesspunkt, 'weiter_blockiert')).toEqual([
@@ -524,12 +817,14 @@ describe('AngebotCard – Kernmessung', () => {
   it('kein Messpunkt enthält einen eingegebenen Wert', async () => {
     const onMesspunkt = vi.fn();
     render(<AngebotCard lead={lead} onMesspunkt={onMesspunkt} />);
-    const geburtsjahr = document.querySelector('[data-field="geburtsjahr"] input') as HTMLInputElement;
-    await userEvent.type(geburtsjahr, '1944');
+    const geburtsjahr = document.querySelector('[data-field="geburtsjahr"] select') as HTMLSelectElement;
+    await userEvent.selectOptions(geburtsjahr, '1944');
     await userEvent.click(screen.getByRole('button', { name: 'Weiblich' }));
     await userEvent.click(knopf());
     const alles = JSON.stringify(onMesspunkt.mock.calls);
-    expect(meldungen(onMesspunkt, 'feld_gewaehlt').map((d) => (d as { feld: string }).feld)).toContain('geburtsjahr');
+    expect(meldungen(onMesspunkt, 'feld_gewaehlt').map((d) => (d as { feld: string }).feld)).toEqual(
+      expect.arrayContaining(['geburtsjahr', 'geschlecht']),
+    );
     for (const wert of ['1944', 'Weiblich']) expect(alles).not.toContain(wert);
   });
 
@@ -537,7 +832,7 @@ describe('AngebotCard – Kernmessung', () => {
     entwurf(VOLL);
     const onMesspunkt = vi.fn();
     render(<AngebotCard lead={lead} mamamiaEnabled onSaveToMamamia={vi.fn(async () => {})} onMesspunkt={onMesspunkt} />);
-    for (let i = 0; i < 3; i++) await weiter();
+    await bisZumEnde();
     await userEvent.click(screen.getByRole('button', { name: 'Bewerbungen erhalten' }));
     await waitFor(() => expect(meldungen(onMesspunkt, 'speichern_antwort')).toHaveLength(1));
     expect(meldungen(onMesspunkt, 'speichern_gestartet')).toEqual([{ versuch: 1, vor_speichern: true }]);
@@ -555,7 +850,7 @@ describe('AngebotCard – Kernmessung', () => {
     const onMesspunkt = vi.fn();
     const onSave = vi.fn(async () => { throw new Error(text); });
     render(<AngebotCard lead={lead} mamamiaEnabled onSaveToMamamia={onSave} onMesspunkt={onMesspunkt} />);
-    for (let i = 0; i < 3; i++) await weiter();
+    await bisZumEnde();
     await userEvent.click(screen.getByRole('button', { name: 'Bewerbungen erhalten' }));
     await waitFor(() => expect(meldungen(onMesspunkt, 'speichern_antwort')).toHaveLength(1));
     const antwort = meldungen(onMesspunkt, 'speichern_antwort')[0] as Record<string, unknown>;
@@ -568,7 +863,7 @@ describe('AngebotCard – Kernmessung', () => {
     entwurf(VOLL);
     const onMesspunkt = vi.fn();
     render(<AngebotCard lead={lead} onMesspunkt={onMesspunkt} />);
-    for (let i = 0; i < 3; i++) await weiter();
+    await bisZumEnde();
     await userEvent.click(screen.getByRole('button', { name: 'Bewerbungen erhalten' }));
     expect(meldungen(onMesspunkt, 'speichern_antwort')[0]).toMatchObject({ ergebnis: 'ohne_verbindung' });
   });

@@ -41,7 +41,10 @@ import {
   mapMamamiaCustomerToPatientForm,
   resolveDeutschWishLevel,
   pickFinalConfirmedJob,
+  bestandAusMamamia,
+  standDerBeraterin,
 } from '../lib/mamamia/mappers';
+import type { MamamiaCustomer } from '../lib/mamamia/types';
 import { mapPatientFormToUpdateCustomerInput, splitCustomerName } from '../lib/mamamia/patientFormMapper';
 import { customerSalutation } from '../lib/names';
 import { callMamamia, MamamiaError } from '../lib/mamamia/client';
@@ -147,6 +150,15 @@ const IS_PREVIEW_PATIENT = PREVIEW_PARAM === 'patient';
 const PREVIEW_OHNE_TELEFON =
   typeof window !== 'undefined'
     ? new URLSearchParams(window.location.search).get('telefon') === '0'
+    : false;
+// Dev-only: ?preview=patient&personen=1 (one person) and &mitbewohner=1 (other people in the household).
+const PREVIEW_EINE_PERSON =
+  typeof window !== 'undefined'
+    ? new URLSearchParams(window.location.search).get('personen') === '1'
+    : false;
+const PREVIEW_MITBEWOHNER =
+  typeof window !== 'undefined'
+    ? new URLSearchParams(window.location.search).get('mitbewohner') === '1'
     : false;
 // Dev-only preview: Profil erfasst, 0 Bewerbungen, 0 Interest → der
 // "ready"-State ("Profil vollständig. Bewerbungen werden für Sie
@@ -314,7 +326,8 @@ const PREVIEW_LEAD: Lead = {
     // PG4 (pflegegrad-hoch), Rollstuhl (mobility), Demenz, Nachteinsätze,
     // gutes Deutsch + Deutsch-Confirmation Chip.
     formularDaten: {
-      betreuung_fuer: 'ehepaar',
+      betreuung_fuer: PREVIEW_EINE_PERSON ? '1-person' : 'ehepaar',
+      ...(PREVIEW_MITBEWOHNER ? { weitere_personen: 'ja' } : {}),
       pflegegrad: 4,
       mobilitaet: 'rollstuhl',
       nachteinsaetze: 'taeglich',
@@ -3107,8 +3120,6 @@ const CustomerPortalPage: FC = () => {
           gewaehlterStart={formularStart}
           mamamiaEnabled={mmReady}
           onSaveToMamamia={async (form) => {
-            const existingPatientIds = mmCustomer?.patients?.map(p => p.id) ?? [];
-
             // ── Save flow ──────────────────────────────────────────────────
             //
             // One write to land the full patient profile, then a separate
@@ -3191,9 +3202,24 @@ const CustomerPortalPage: FC = () => {
               throw new Error(lookupDown ? 'EINSATZORT_LOOKUP' : 'EINSATZORT:' + plz);
             }
 
-            const patch = mapPatientFormToUpdateCustomerInput(form, {
+            // Registry #196: read Mamamia right before the write, so a save during the advisor's call keeps
+            // what she just entered. If the read fails, the state loaded with the page decides.
+            let stand: MamamiaCustomer | null = mmCustomer ?? null;
+            try {
+              stand = (await callMamamia<{ Customer: MamamiaCustomer | null }>('getCustomer', {})).Customer ?? stand;
+            } catch (e) {
+              console.warn('getCustomer before save failed, using the state loaded with the page:', e);
+            }
+            // Patient ids and person count from the fresh state: a stale count would delete or recreate a person.
+            const existingPatientIds = stand?.patients?.map(p => p.id) ?? [];
+            const zuSpeichern = stand && stand !== mmCustomer
+              ? standDerBeraterin(form, mapMamamiaCustomerToPatientForm(mmCustomer ?? null), mapMamamiaCustomerToPatientForm(stand))
+              : form;
+
+            const patch = mapPatientFormToUpdateCustomerInput(zuSpeichern, {
               existingPatientIds,
               locationId,
+              ...(stand ? { bestand: bestandAusMamamia(stand) } : {}),
               // Registry #131: Nach einer Annahme stehen Name/Anrede/Telefon der
               // betreuten Person aus dem Vertragsformular in Mamamia — der Bogen
               // überschreibt sie nicht mehr mit der Kontaktperson aus dem Lead.
@@ -3331,24 +3357,25 @@ const CustomerPortalPage: FC = () => {
             // German text. The proxy's `updateJobDescription` action
             // preserves patients + equipments by re-fetching their ids,
             // so nothing else in the customer state is touched.
-            void (async () => {
+            // Registry #196: no AI text when the advisor's job description stays.
+            if (patch.job_description) void (async () => {
               try {
                 const aiResult = await callMamamia<{ description: string | null }>(
                   'generateJobDescription',
                   {
-                    anzahl: form.anzahl,
-                    geschlecht: form.geschlecht, geburtsjahr: form.geburtsjahr,
-                    pflegegrad: form.pflegegrad, mobilitaet: form.mobilitaet,
-                    heben: form.heben, demenz: form.demenz,
-                    inkontinenz: form.inkontinenz, nacht: form.nacht,
-                    diagnosen: form.diagnosen,
-                    p2_geschlecht: form.p2_geschlecht, p2_geburtsjahr: form.p2_geburtsjahr,
-                    p2_pflegegrad: form.p2_pflegegrad, p2_mobilitaet: form.p2_mobilitaet,
-                    p2_demenz: form.p2_demenz,
-                    ort: form.ort, wohnungstyp: form.wohnungstyp,
-                    urbanisierung: form.urbanisierung, familieNahe: form.familieNahe,
-                    haushalt: form.haushalt, pflegedienst: form.pflegedienst,
-                    aufgaben: form.aufgaben, sonstigeWuensche: form.sonstigeWuensche,
+                    anzahl: zuSpeichern.anzahl,
+                    geschlecht: zuSpeichern.geschlecht, geburtsjahr: zuSpeichern.geburtsjahr,
+                    pflegegrad: zuSpeichern.pflegegrad, mobilitaet: zuSpeichern.mobilitaet,
+                    heben: zuSpeichern.heben, demenz: zuSpeichern.demenz,
+                    inkontinenz: zuSpeichern.inkontinenz, nacht: zuSpeichern.nacht,
+                    diagnosen: zuSpeichern.diagnosen,
+                    p2_geschlecht: zuSpeichern.p2_geschlecht, p2_geburtsjahr: zuSpeichern.p2_geburtsjahr,
+                    p2_pflegegrad: zuSpeichern.p2_pflegegrad, p2_mobilitaet: zuSpeichern.p2_mobilitaet,
+                    p2_demenz: zuSpeichern.p2_demenz,
+                    ort: zuSpeichern.ort, wohnungstyp: zuSpeichern.wohnungstyp,
+                    urbanisierung: zuSpeichern.urbanisierung, familieNahe: zuSpeichern.familieNahe,
+                    haushalt: zuSpeichern.haushalt, pflegedienst: zuSpeichern.pflegedienst,
+                    aufgaben: zuSpeichern.aufgaben, sonstigeWuensche: zuSpeichern.sonstigeWuensche,
                   },
                 );
                 if (aiResult.description) {

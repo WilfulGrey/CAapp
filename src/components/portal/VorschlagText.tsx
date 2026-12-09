@@ -68,9 +68,9 @@ export function VorschlagText({ wert, onWert, vorschlaege, name, feldKlasse, wei
     return () => window.removeEventListener('resize', messen);
   }, [wert, zeigen]);
   // Ohne Symbol in der Zeile und in beiden Zuständen gleich breit: drei kurze Vorschläge passen in eine Zeile, und eine Auswahl
-  // schiebt nichts in die nächste. Gewählt wie die Auswahl-Chips: dunkler Rahmen, getönte Fläche, Haken als Abzeichen an der
+  // schiebt nichts in die nächste. Gewählt wie die Auswahl-Chips: brauner Rahmen, getönte Fläche, Haken als Abzeichen an der
   // Ecke. Hover nur mit Maus (sonst bleibt der Rahmen nach dem Tipp auf dem Handy halb markiert).
-  const pille = 'relative inline-flex min-h-[44px] items-center gap-1.5 rounded-full border-2 px-2.5 py-1.5 text-left text-[15px] font-medium leading-[1.25] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pm-taupe';
+  const pille = 'relative inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-left text-[15px] font-medium leading-[1.25] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pm-taupe';
   const hover = '[@media(hover:hover)]:hover:border-pm-taupe-light';
   return (
     <div data-vorschlag-text>
@@ -83,7 +83,7 @@ export function VorschlagText({ wert, onWert, vorschlaege, name, feldKlasse, wei
               type="button"
               aria-pressed={an}
               onClick={() => { setOffen(true); onWert(schalteVorschlag(wert, v)); }}
-              className={`${pille} ${an ? 'border-pm-taupe-ink bg-pm-taupe/[0.18] text-pm-ink' : `border-pm-chip bg-white text-pm-body ${hover}`}`}
+              className={`${pille} ${an ? 'border-pm-taupe bg-pm-taupe/[0.18] text-pm-ink' : `border-pm-chip bg-white text-pm-body ${hover}`}`}
             >
               {v}
               {an && (
@@ -129,6 +129,7 @@ export function VorschlagText({ wert, onWert, vorschlaege, name, feldKlasse, wei
  *  nichts aus der Behandlungspflege (Medikamente geben, Spritzen, Katheter): das übernimmt ein Pflegedienst
  *  (primundus.de/leistungen, Mustervertrag Anlage 2). In Klammern: Nennungen. */
 export const VORSCHLAEGE = {
+  // `nacht` und `diagnosen`: seit 09.12.2026 keine Fragen im Kundenbogen mehr (fragt die Beraterin); Listen wie zuletzt live.
   // 75 Antworten: Toilette 59, Beruhigen 5, Umlagern 5, Windel/Einlagen 3 (Trinken 3 → „Weiteres“).
   nacht: ['Toilettengang', 'Beruhigen', 'Umlagern', 'Einlagen wechseln'],
   // 91 Antworten: Herz 20 (davon Herzschwäche/-insuffizienz 14), Parkinson 14, Diabetes 14, Schlaganfall 5 (Bluthochdruck 6,

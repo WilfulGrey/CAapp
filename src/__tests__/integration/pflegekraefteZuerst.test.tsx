@@ -18,6 +18,7 @@ import { server } from '../../../test/mocks/server';
 import { http, HttpResponse } from 'msw';
 import { defaultHandlers, defaultLead, sampleCaregiver, sampleMatching, bridgeHandler } from '../../../test/fixtures/mamamia-mocks';
 import { vormerkSchluessel } from '../../lib/vormerkungen';
+import { ENTWURF_EINE_PERSON, SCHRITTE, entwurfSpeichern, weiterBisZumLetztenSchritt } from '../helpers/pflegesituation';
 
 vi.mock('../../lib/supabase', async () => {
   const actual = await vi.importActual<typeof import('../../lib/supabase')>('../../lib/supabase');
@@ -77,15 +78,8 @@ const NBSP = '\u00A0';
 const toastRahmen = () => document.querySelector('[data-toast]') as HTMLElement;
 const davor = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 const gescrollt = () => (Element.prototype.scrollIntoView as unknown as { mock: { contexts: Element[] } }).mock.contexts.map((e) => e.id);
-// Vollständiger Entwurf, damit „Weiter“ dreimal durchlässt und „Speichern“ speichert (wie „letzter Schritt“ in portal.test).
-const vollerEntwurf = (token: string) => localStorage.setItem(`patient_${token}`, JSON.stringify({
-  _isDraft: true,
-  anzahl: '1', geschlecht: 'Weiblich',
-  mobilitaet: 'Rollatorfähig', heben: 'Nein', demenz: 'Nein', nacht: 'Nein',
-  plz: '80331', ort: 'München',
-  wohnungstyp: 'Einfamilienhaus', urbanisierung: 'Großstadt', startDate: '2099-12-01',
-  wunschGeschlecht: 'Weiblich', fuehrerschein: 'Nein',
-}));
+// Vollständiger Entwurf, damit „Weiter“ in jedem Schritt durchlässt und „Speichern“ speichert (wie „letzter Schritt“ in portal.test).
+const vollerEntwurf = (token: string) => entwurfSpeichern(token, ENTWURF_EINE_PERSON);
 // Nebenläufer des Speicherns (Startdatum, KI-Text) wie in Produktion erfolgreich — sonst überschreibt ihre Fehlermeldung
 // („Startdatum konnte nicht aktualisiert werden …“) den Hinweis, um den es hier geht. Andere Aktionen fallen durch.
 const nebenlaeufer = http.post('https://test.supabase.co/functions/v1/mamamia-proxy', async ({ request }) => {
@@ -112,7 +106,7 @@ const einladungsStand = (used: number, used24h: number) => http.post('https://te
   return HttpResponse.json({ data: { used, used_24h: used24h, limit: 5, window_minutes: 60, oldest_at: null, retry_after_seconds: 0, blocked: used >= 5 } });
 });
 const speichernBisZumEnde = async (user: ReturnType<typeof userEvent.setup>) => {
-  for (let i = 0; i < 3; i++) await user.click(await screen.findByRole('button', { name: /^Weiter →$/ }, { timeout: 5000 }));
+  await weiterBisZumLetztenSchritt(user);
   await user.click(await screen.findByRole('button', { name: /^Speichern$/ }, { timeout: 5000 }));
 };
 const zeilenText = () => document.querySelector('[data-vormerk-zeile]')?.textContent ?? null;
@@ -202,7 +196,7 @@ describe('Pflegekräfte zuerst vor dem ersten Speichern (Registry #145, ?einstie
     // Nachbesserung 2: Martins Satz wörtlich angehängt.
     expect(within(kopf).getByText(`Danach können Sie Pflegekräfte einladen und bekommen Bewerbungen. ${SECHZIG}`)).toBeInTheDocument();
     expect(screen.queryByText('Damit sich Pflegekräfte bewerben können. Vieles ist schon ausgefüllt.')).toBeNull();
-    const schritt = screen.getByText(/Schritt 1 von 4/);
+    const schritt = screen.getByText(new RegExp(`Schritt 1 von ${SCHRITTE}`));
     // Ohne Vormerkung keine Zeile über dem Formular.
     expect(document.querySelector('[data-vormerk-zeile]')).toBeNull();
 
@@ -250,7 +244,7 @@ describe('Pflegekräfte zuerst vor dem ersten Speichern (Registry #145, ?einstie
     // Nachbesserung 2: der Name bricht nie mitten um (geschütztes Leerzeichen in „Emilia W.“).
     expect(zeile.textContent).toBe(`Nach dem Speichern laden wir Emilia${NBSP}W. für Sie ein.`);
     expect(davor(document.getElementById('patientendaten')!, zeile)).toBe(true);
-    expect(davor(zeile, screen.getByText(/Schritt 1 von 4/))).toBe(true);
+    expect(davor(zeile, screen.getByText(new RegExp(`Schritt 1 von ${SCHRITTE}`)))).toBe(true);
 
     // „Vorgemerkt ✓“ bleibt tippbar und öffnet das Fenster erneut; der Knopf darin springt zum Formular.
     await user.click(vorgemerkt);
@@ -333,8 +327,7 @@ describe('Pflegekräfte zuerst vor dem ersten Speichern (Registry #145, ?einstie
       await user.click(within(await screen.findByRole('dialog', { name: `${name} einladen` })).getByRole('button', { name: 'Später' }));
     }
     expect(eingeladen).toEqual([]);
-    for (let i = 0; i < 3; i++) await user.click(await screen.findByRole('button', { name: /^Weiter →$/ }, { timeout: 5000 }));
-    await user.click(await screen.findByRole('button', { name: /^Speichern$/ }, { timeout: 5000 }));
+    await speichernBisZumEnde(user);
 
     const hinweis = await screen.findByText('Emilia W. und Helena K. sind eingeladen.', {}, { timeout: 8000 });
     // Nachbesserung 2: Namen im Toast mit geschütztem Leerzeichen, der Toast im Rahmen role="status".
@@ -370,8 +363,7 @@ describe('Pflegekräfte zuerst vor dem ersten Speichern (Registry #145, ?einstie
     const user = userEvent.setup();
     render(<CustomerPortalPage />);
     await screen.findByText('Nach dem Speichern laden wir Helena K. für Sie ein.', {}, { timeout: 5000 });
-    for (let i = 0; i < 3; i++) await user.click(await screen.findByRole('button', { name: /^Weiter →$/ }, { timeout: 5000 }));
-    await user.click(await screen.findByRole('button', { name: /^Speichern$/ }, { timeout: 5000 }));
+    await speichernBisZumEnde(user);
     expect(await screen.findByText('Helena K. ist eingeladen.', {}, { timeout: 8000 })).toBeInTheDocument();
     expect(eingeladen).toEqual([50002]);
   }, 30_000);
@@ -397,8 +389,7 @@ describe('Pflegekräfte zuerst vor dem ersten Speichern (Registry #145, ?einstie
     const user = userEvent.setup();
     render(<CustomerPortalPage />);
     await screen.findByText('Emilia W.', {}, { timeout: 5000 });
-    for (let i = 0; i < 3; i++) await user.click(await screen.findByRole('button', { name: /^Weiter →$/ }, { timeout: 5000 }));
-    await user.click(await screen.findByRole('button', { name: /^Speichern$/ }, { timeout: 5000 }));
+    await speichernBisZumEnde(user);
     expect(await screen.findByText('Einladung konnte nicht gesendet werden. Bitte kontaktieren Sie uns.', {}, { timeout: 8000 })).toBeInTheDocument();
     await waitFor(() => expect(meldungen.find((m) => m.event === 'einladung_nach_speichern')?.metadata).toEqual({ anzahl: 1, ok: 0 }));
     expect(screen.queryByText(/ist eingeladen\.$/)).toBeNull();
@@ -427,8 +418,7 @@ describe('Pflegekräfte zuerst vor dem ersten Speichern (Registry #145, ?einstie
     const user = userEvent.setup();
     render(<CustomerPortalPage />);
     await screen.findByText('Nach dem Speichern laden wir Emilia W. für Sie ein.', {}, { timeout: 5000 });
-    for (let i = 0; i < 3; i++) await user.click(await screen.findByRole('button', { name: /^Weiter →$/ }, { timeout: 5000 }));
-    await user.click(await screen.findByRole('button', { name: /^Speichern$/ }, { timeout: 5000 }));
+    await speichernBisZumEnde(user);
     expect(await screen.findByText('Emilia W. ist eingeladen.', {}, { timeout: 8000 })).toBeInTheDocument();
     expect(zaehler.versuche).toBe(5);
     expect(screen.queryByText('Einladung konnte nicht gesendet werden. Bitte kontaktieren Sie uns.')).toBeNull();
@@ -446,8 +436,7 @@ describe('Pflegekräfte zuerst vor dem ersten Speichern (Registry #145, ?einstie
     const user = userEvent.setup();
     render(<CustomerPortalPage />);
     await screen.findByText('Nach dem Speichern laden wir Emilia W. für Sie ein.', {}, { timeout: 5000 });
-    for (let i = 0; i < 3; i++) await user.click(await screen.findByRole('button', { name: /^Weiter →$/ }, { timeout: 5000 }));
-    await user.click(await screen.findByRole('button', { name: /^Speichern$/ }, { timeout: 5000 }));
+    await speichernBisZumEnde(user);
     expect(await screen.findByText('Einladung konnte nicht gesendet werden. Bitte kontaktieren Sie uns.', {}, { timeout: 8000 })).toBeInTheDocument();
     expect(zaehler.versuche).toBe(6);
     expect(screen.queryByText(/ist eingeladen\.$/)).toBeNull();
@@ -642,7 +631,7 @@ describe('Pflegekräfte zuerst vor dem ersten Speichern (Registry #145, ?einstie
     render(<CustomerPortalPage />);
     const hinweis = await waitFor(() => { const h = document.getElementById('patientendaten'); if (!h) throw new Error('kein Hinweis'); return h; }, { timeout: 5000 });
     await user.click(await within(hinweis).findByRole('button', { name: 'Jetzt vervollständigen' }, { timeout: 5000 }));
-    for (let i = 0; i < 3; i++) await user.click(await screen.findByRole('button', { name: /^Weiter →$/ }, { timeout: 5000 }));
+    await weiterBisZumLetztenSchritt(user);
     await user.click(await screen.findByRole('button', { name: /^(Speichern|Bewerbungen erhalten)$/ }, { timeout: 5000 }));
     await waitFor(() => expect(toastRahmen().textContent).toBe(DANK), { timeout: 5000 });
     await new Promise((r) => setTimeout(r, 400));

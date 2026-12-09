@@ -9,6 +9,7 @@ import { server } from '../../../test/mocks/server';
 import { http, HttpResponse } from 'msw';
 import { defaultHandlers, defaultLead, bridgeHandler } from '../../../test/fixtures/mamamia-mocks';
 import { MESSPUNKTE } from '../../lib/leadEvents';
+import { ENTWURF_EINE_PERSON, SCHRITTE_OHNE_NACHT, entwurfSpeichern, weiterBisSchritt } from '../helpers/pflegesituation';
 
 const TOKEN = 'token-messpunkte';
 
@@ -147,19 +148,13 @@ describe('Messpunkte vor dem ersten Speichern (Rückbau, Registry #122/#123, ?ei
       ...lesen,
       ...defaultHandlers({ proxy: { listApplications: () => ({ JobOfferApplicationsWithPagination: { total: 0, data: [] } }) } }),
     );
-    // Entwurf mit Schritt 1 und 2 ausgefüllt, ohne Startdatum — damit der Kalender in Schritt 3 erreichbar ist.
-    localStorage.setItem(`patient_${TOKEN}`, JSON.stringify({
-      _isDraft: true, anzahl: '1', geschlecht: 'Weiblich',
-      mobilitaet: 'Rollatorfähig', heben: 'Nein', demenz: 'Nein', nacht: 'Nein',
-      plz: '80331', ort: 'München', wohnungstyp: 'Einfamilienhaus', urbanisierung: 'Großstadt', startDate: '',
-    }));
+    // Entwurf mit allen Schritten davor ausgefüllt, ohne Startdatum — damit der Kalender im letzten Schritt erreichbar ist.
+    entwurfSpeichern(TOKEN, { ...ENTWURF_EINE_PERSON, startDate: '' });
     window.history.replaceState({}, '', `/?token=${TOKEN}`);
     const user = userEvent.setup();
     render(<CustomerPortalPage />);
-    await screen.findByText(/Schritt 1 von 4/, {}, { timeout: 5000 });
-    await user.click(screen.getByRole('button', { name: 'Weiter →' }));
-    await user.click(screen.getByRole('button', { name: 'Weiter →' }));
-    await screen.findByText(/Schritt 3 von 4/);
+    await screen.findByText(new RegExp(`Schritt 1 von ${SCHRITTE_OHNE_NACHT}`), {}, { timeout: 5000 });
+    expect(await weiterBisSchritt('Wünsche & Start', user)).toBe(SCHRITTE_OHNE_NACHT);
     // Minimal-Einstieg: Startwahl als Liste, der Kalender erscheint erst unter „Ab einem Datum“ (kalender_geoeffnet zählt
     // seitdem nur noch Kunden, die ein festes Datum wollen).
     await user.click(screen.getByRole('radio', { name: /Ab einem Datum/ }));

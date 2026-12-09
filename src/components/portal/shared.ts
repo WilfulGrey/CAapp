@@ -362,12 +362,37 @@ export interface PatientForm {
   einkaeufeWie: string;
   // Raucherhaushalt → Customer.smoking_household.
   raucherhaushalt: string;
+  // ── Pflegesituation neu (12/2026) ─────────────────────────────────────
+  // Neue Fragen, optional (alte Entwürfe und Tests kennen sie nicht). Mehrfachantworten als lesbarer Text mit „; “
+  // (`ausstattung` mit „, “). Listen und Regeln: pflegesituation.ts.
+  /** Wer die betreute Person für den Kunden ist (`FUER_WEN`), je Person. Fragt die Beraterin, nicht der Kundenbogen. */
+  fuerWen?: string; p2_fuerWen?: string;
+  /** „Wer lebt außerdem im Haushalt?“ (neutrale Werte, z. B. „Tochter; Andere“) + „Wer genau?“ */
+  mitbewohner?: string;
+  mbAndere?: string;
+  /** „Warum wird jetzt eine Betreuung gebraucht?“ + Entlassung aus dem Krankenhaus (ISO-Datum). */
+  veraendert?: string; p2_veraendert?: string;
+  entlassen?: string; p2_entlassen?: string;
+  /** „Wie kommt die Person aus dem Bett oder vom Stuhl hoch?“ — `heben` (Ja/Nein) folgt daraus. */
+  transfer?: string; p2_transfer?: string;
+  /** „Wobei braucht die Person Hilfe?“ als „Waschen / Duschen: Etwas Hilfe; Essen: Selbst“. */
+  hilfe?: string; p2_hilfe?: string;
+  /** „Was kommt im Alltag vor?“ (bei Vergesslichkeit oder Demenz). */
+  verhalten?: string; p2_verhalten?: string;
+  /** „Gibt es medizinische Besonderheiten?“ */
+  besonderheiten?: string; p2_besonderheiten?: string;
+  /** Erkrankungen der zweiten Person (`diagnosen` gehört seitdem zu Person 1). */
+  p2_diagnosen?: string;
+  /** „Wer erledigt die Einkäufe?“ — `einkaeufe` (Ja/Nein) folgt daraus. */
+  einkaufWer?: string;
+  /** „Was hat die Betreuungskraft für sich?“ — `badezimmer` und `internet` folgen daraus. */
+  ausstattung?: string;
+  /** „Wo wohnt die nächste Kontaktperson aus der Familie?“ — `familieNahe` folgt daraus. */
+  familieWo?: string;
 }
 
-// Step 5 hieß "Kontakt" als dort noch Name + Telefon abgefragt wurden.
-// Seit Rückrollung 14.06.2026 fragt Step 5 nur noch das Startdatum ab —
-// Label entsprechend geändert.
-export const STEP_LABELS = ['Zur Person', 'Pflegebedarf', 'Einsatzort & Start', 'Wünsche & Aufgaben'];
+// Seiten des Bogens (Fassung 12/2026, vier wie davor). Nummern: `SEITEN` in pflegesituation.ts.
+export const STEP_LABELS = ['Zur Person', 'Pflegebedarf', 'Wohnen & Haushalt', 'Wünsche & Start'];
 
 // Grobes E-Mail-Format (ein @, Domain mit Punkt, keine Leerzeichen). Spiegel von
 // cleanEmail() in supabase/functions/_shared/acceptanceSync.ts — Registry #52.
@@ -395,6 +420,8 @@ export interface EinsatzortStand {
   lookupFehler: boolean;
   /** 5-stellige PLZ, Mamamia antwortete mit []. */
   keinTreffer: boolean;
+  /** Ortsname getippt (ohne volle PLZ), die Ortssuche kennt ihn nicht — z. B. ein Stadtteil. */
+  keinOrt: boolean;
   /** Diese PLZ hat der Save-Wall bereits abgelehnt. */
   abgelehnt: boolean;
 }
@@ -418,6 +445,10 @@ export function einsatzortHinweis(s: EinsatzortStand): string | null {
   if (!/^\d{5}$/.test(plz)) {
     // Wer den Ortsnamen tippt, hat ein sichtbar volles Feld — „bitte PLZ
     // eingeben" wäre dort eine Falschaussage (Fix vom 12.08.2026).
+    // Kennt die Suche den Namen nicht, gibt es keine Liste zum Wählen (08.12.2026).
+    if (s.keinOrt && HAT_BUCHSTABEN.test(s.eingabe)) {
+      return 'Diesen Ort finden wir nicht. Bitte geben Sie die Postleitzahl ein.';
+    }
     return HAT_BUCHSTABEN.test(s.eingabe)
       ? 'Bitte wählen Sie Ihren Ort aus der Vorschlagsliste — wir brauchen die Postleitzahl.'
       : 'Bitte geben Sie eine 5-stellige Postleitzahl ein.';

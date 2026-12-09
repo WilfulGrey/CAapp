@@ -28,6 +28,9 @@ import {
 } from '../../components/portal/EinstiegMinimal';
 import { FAQ_MINIMAL } from '../../components/portal/FaqListe';
 import type { Nurse } from '../../types';
+import {
+  ENTWURF_EINE_PERSON, SCHRITTE, SCHRITTE_OHNE_NACHT, entwurfSpeichern, schrittName, weiterBisSchritt, weiterBisZumLetztenSchritt,
+} from '../helpers/pflegesituation';
 
 vi.mock('../../lib/supabase', async () => {
   const actual = await vi.importActual<typeof import('../../lib/supabase')>('../../lib/supabase');
@@ -40,7 +43,11 @@ vi.mock('../../lib/supabase', async () => {
     fetchLeadByToken: vi.fn(async (token: string) => token.startsWith('token-mi-')
       ? { lead: {
         ...defaultLead, token, telefon: token.includes('ohnetel') ? null : defaultLead.telefon,
-        kalkulation: { ...defaultLead.kalkulation, formularDaten: { ...defaultLead.kalkulation.formularDaten, betreuung_fuer: token.includes('ehepaar') ? 'ehepaar' : '1-person' } },
+        // Token mit „haushalt“: im Rechner „weitere Personen im Haushalt: ja“ (Schritt 1 bekommt die Frage nach ihnen).
+        kalkulation: { ...defaultLead.kalkulation, formularDaten: {
+          ...defaultLead.kalkulation.formularDaten, betreuung_fuer: token.includes('ehepaar') ? 'ehepaar' : '1-person',
+          ...(token.includes('haushalt') ? { weitere_personen: 'ja' } : {}),
+        } },
         ...(token.includes('gespeichert') ? { patient_form_at: '2026-09-24T10:00:00Z', patient_form: { startDate: '2099-11-15', anzahl: '1', mobilitaet: 'Selbstständig mobil', demenz: 'Nein', inkontinenz: 'Stuhlinkontinenz', nacht: 'Nein' } } : {}),
       } as unknown as import('../../lib/supabase').Lead, error: null }
       : { lead: null, error: 'Token nicht gefunden' }),
@@ -94,14 +101,11 @@ const nebenlaeufer = http.post('https://test.supabase.co/functions/v1/mamamia-pr
   return undefined;
 });
 const ort = { searchLocations: () => ({ LocationsWithPagination: { data: [{ id: 4711, location: 'München', zip_code: '80331', country_code: 'DE' }] } }) };
-const vollerEntwurf = (token: string) => localStorage.setItem(`patient_${token}`, JSON.stringify({
-  _isDraft: true,
-  anzahl: '1', geschlecht: 'Weiblich',
-  mobilitaet: 'Rollatorfähig', heben: 'Nein', demenz: 'Nein', nacht: 'Nein',
-  plz: '80331', ort: 'München',
-  wohnungstyp: 'Einfamilienhaus', urbanisierung: 'Großstadt', startDate: '2099-12-01',
-  wunschGeschlecht: 'Weiblich', fuehrerschein: 'Nein',
-}));
+const vollerEntwurf = (token: string) => entwurfSpeichern(token, ENTWURF_EINE_PERSON);
+/** Die eine Frage der Einstiegsseite: das Geschlecht, zwei Antworten. */
+const EINSTIEG_FRAGE = 'Geschlecht';
+/** Fragt die Beraterin, nicht der Kundenbogen (Martin 09.12.2026). */
+const FRAGE_DER_BERATERIN = 'Wer ist die zu betreuende Person?';
 type Meldung = { token?: string; event?: string; metadata?: Record<string, unknown>; notify?: boolean };
 /** Der frühere feste Knopf (bis 13.11.2026). Vor dem Speichern darf es ihn nirgends mehr geben. */
 const HAUPTKNOPF = /^Bewerbungen erhalten/;
@@ -314,22 +318,26 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
     const personen = within(formKarte).getByRole('button', { name: 'Betreuung für 1\u00a0Person' });
     expect(personen.closest('[data-personenzahl]')).not.toBeNull();
     expect(personen.querySelector('.lucide-lock')).toHaveAttribute('aria-hidden', 'true');
-    const schritt = within(formKarte).getByText(/Schritt 1 von 4/);
-    expect(schritt.parentElement!.textContent).toBe('Schritt 1 von 4 · Zur Person');
+    const schritt = within(formKarte).getByText(new RegExp(`Schritt 1 von ${SCHRITTE}`));
+    expect(schritt.parentElement!.textContent).toBe(`Schritt 1 von ${SCHRITTE} · Zur Person`);
     const balken = within(formKarte).getByRole('progressbar');
     expect(balken).toHaveAttribute('aria-valuenow', '1');
-    expect((balken.firstElementChild as HTMLElement).style.width).toBe('12.5%');
+    expect((balken.firstElementChild as HTMLElement).style.width).toBe(`${50 / SCHRITTE}%`);
     // Der Knopf steht fest UNTER dem Formular, er klebt nicht (Martin 08.11.: „nicht mehr Flugding“); bis zum letzten
     // Schritt heißt er „Weiter →“.
     const formKnopf = within(formKarte).getByRole('button', { name: /^Weiter →$/ });
     expect(formKnopf).toHaveAttribute('data-mess', 'weiter');
     expect(formKnopf.closest('[data-knopfleiste]')!.className).not.toContain('sticky');
-    // Erste Formularseite kurz: nur das Geschlecht im bisherigen Wortlaut; das Feld „Anzahl zu betreuender Personen“ gibt es
-    // nicht mehr (die Anzahl steht oben in der Karte), Geburtsjahr usw. erst auf der zweiten Seite.
+    // Erste Formularseite kurz: nur das Geschlecht mit zwei Antworten; das Feld „Anzahl zu betreuender Personen“ gibt es
+    // nicht mehr (die Anzahl steht oben in der Karte), Geburtsjahr usw. erst in der zweiten Hälfte von „Zur Person“.
     expect(within(pflegesituation).queryByText('Anzahl zu betreuender Personen')).toBeNull();
-    expect(within(pflegesituation).getByText('Geschlecht')).toBeInTheDocument();
-    expect(within(pflegesituation).getByRole('button', { name: 'Weiblich' })).toBeInTheDocument();
+    expect(within(pflegesituation).getByText(EINSTIEG_FRAGE)).toBeInTheDocument();
+    expect(within(formKarte.querySelector('[data-field="geschlecht"]') as HTMLElement).getAllByRole('button').map((b) => b.textContent))
+      .toEqual(['Männlich', 'Weiblich']);
+    expect(within(pflegesituation).queryByText(FRAGE_DER_BERATERIN)).toBeNull();
     expect(within(pflegesituation).queryByText('Geburtsjahr')).toBeNull();
+    // „Zur Person“ steht nur als Name des Schritts in der Schrittzeile, nicht noch einmal als Überschrift.
+    expect(within(pflegesituation).getAllByText('Zur Person')).toEqual([schritt.parentElement!.querySelector('b')]);
     expect(within(pflegesituation).queryByText('Wer wird betreut?')).toBeNull();
     expect(screen.queryByText('Ihre Betreuungskosten')).toBeNull();
     // Keine Trennstriche zwischen den Feldern (Martin 13.11.: „das mit den Strichen wirkt so, als wäre das Formular noch
@@ -476,7 +484,7 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
     const vormerkZeile = document.querySelector('[data-vormerk-zeile]') as HTMLElement;
     expect(vormerkZeile.textContent).toBe(`Nach dem Speichern laden wir Emilia${NBSP}W. für Sie ein.`);
     expect(davor(document.getElementById('patientendaten')!, vormerkZeile)).toBe(true);
-    expect(davor(vormerkZeile, screen.getByText(/Schritt 1 von 4/))).toBe(true);
+    expect(davor(vormerkZeile, screen.getByText(new RegExp(`Schritt 1 von ${SCHRITTE}`)))).toBe(true);
 
     // Noch einmal über das Profil: dasselbe Fenster, sein Knopf springt zum Formular (Quelle einladen_fenster); keine zweite
     // Vormerkung, keine zweite Meldung.
@@ -626,7 +634,7 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
     expect(window.location.search).toBe('?token=token-mi-bestpreis');
   }, 20_000);
 
-  it('Einstiegsseite: „Betreuung für 1 Person“ oben in der Karte statt Feld Anzahl, dazu das Geschlecht; ohne Antwort hält der Knopf mit Hinweis, die Antwort führt von selbst zur zweiten Hälfte von Schritt 1, „Zurück“ wieder zurück', async () => {
+  it('Einstiegsseite: „Betreuung für 1 Person“ oben in der Karte statt Feld Anzahl, dazu das Geschlecht; ohne Antwort hält der Knopf mit Hinweis, die Antwort führt von selbst zur zweiten Hälfte von „Zur Person“, „Zurück“ wieder zurück', async () => {
     server.use(...lesen, ...defaultHandlers({ proxy: { ...ohneBewerbung, listMatchings: zweiVorschlaege } }));
     window.history.replaceState({}, '', '/?token=token-mi-einstieg');
     const user = userEvent.setup();
@@ -634,25 +642,35 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
     await waitFor(() => expect(document.getElementById('pflegesituation-formular')).not.toBeNull(), { timeout: 5000 });
     const formular = document.getElementById('patientendaten')!;
     await within(formular).findByRole('button', { name: 'Betreuung für 1\u00a0Person' }, { timeout: 5000 });
+    const balkenBreite = () => (within(formular).getByRole('progressbar').firstElementChild as HTMLElement).style.width;
     expect(within(formular).queryByText('Anzahl zu betreuender Personen')).toBeNull();
-    expect(within(formular).getByText('Geschlecht')).toBeInTheDocument();
+    expect(within(formular).getByText(EINSTIEG_FRAGE)).toBeInTheDocument();
+    expect(within(formular).queryByText(FRAGE_DER_BERATERIN)).toBeNull();
     // „Weiter →“ unter dem Formular ohne Antwort: Hinweis über dem Knopf, die Seite bleibt.
     await user.click(within(formular).getByRole('button', { name: /^Weiter →$/ }));
     expect(await screen.findByRole('button', { name: 'Geschlecht fehlt' })).toBeInTheDocument();
+    expect(within(formular).getByText(EINSTIEG_FRAGE)).toBeInTheDocument();
     expect(within(formular).queryByText('Geburtsjahr')).toBeNull();
-    // Antwort antippen: kurz die Auswahl, dann von selbst die zweite Hälfte von Schritt 1, ohne Geschlecht; die Personenzahl
-    // bleibt oben in der Karte stehen, ein Feld „Anzahl“ kommt auch hier nicht.
+    // Antwort antippen: kurz die Auswahl, dann von selbst weiter zur zweiten Hälfte von Schritt 1 (Geburtsjahr, Gewicht,
+    // Pflegegrad, ohne das Geschlecht; die Größe fragt die Beraterin) mit ganzem Balken; die Personenzahl bleibt oben in der
+    // Karte stehen, ein Feld „Anzahl“ kommt auch hier nicht.
     await user.click(within(formular).getByRole('button', { name: 'Weiblich' }));
     expect(await within(formular).findByText('Geburtsjahr', {}, { timeout: 2000 })).toBeInTheDocument();
-    expect(within(formular).getByText(/Schritt 1 von 4/)).toBeInTheDocument();
-    expect((within(formular).getByRole('progressbar').firstElementChild as HTMLElement).style.width).toBe('25%');
+    expect(within(formular).getByText(`Schritt 1 von ${SCHRITTE}`)).toBeInTheDocument();
+    expect(schrittName()).toBe('Zur Person');
+    expect(balkenBreite()).toBe(`${100 / SCHRITTE}%`);
+    expect(within(formular).getByText('Ungefähres Gewicht in kg')).toBeInTheDocument();
+    expect(within(formular).queryByText('Ungefähre Größe in cm')).toBeNull();
     expect(within(formular).getByRole('button', { name: 'Betreuung für 1\u00a0Person' })).toBeInTheDocument();
     expect(within(formular).queryByText('Anzahl zu betreuender Personen')).toBeNull();
-    expect(within(formular).queryByText('Geschlecht')).toBeNull();
+    expect(within(formular).queryByText(EINSTIEG_FRAGE)).toBeNull();
+    expect(within(formular).queryByText(FRAGE_DER_BERATERIN)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Geschlecht fehlt' })).toBeNull();
     // „Zurück“ in der Schrittzeile führt zur ersten Seite, die Antwort ist noch gewählt.
     await user.click(within(formular).getByRole('button', { name: 'Zurück' }));
-    expect(await within(formular).findByText('Geschlecht')).toBeInTheDocument();
+    expect(await within(formular).findByText(EINSTIEG_FRAGE)).toBeInTheDocument();
+    expect(within(formular).getByText(`Schritt 1 von ${SCHRITTE}`)).toBeInTheDocument();
+    expect(balkenBreite()).toBe(`${50 / SCHRITTE}%`);
     expect(within(formular).queryByText('Anzahl zu betreuender Personen')).toBeNull();
     expect(within(formular).getByRole('button', { name: 'Weiblich' })).toHaveAttribute('aria-pressed', 'true');
     // Mit Antwort geht der Knopf weiter.
@@ -660,14 +678,54 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
     expect(await within(formular).findByText('Geburtsjahr')).toBeInTheDocument();
   }, 20_000);
 
-  it('Formularkopf: „Betreuung für 1 Person“ bzw. beim Ehepaar „Betreuung für 2 Personen“ mit Schloss oben in der Karte; Tipp zeigt den Preis-Satz, zweiter Tipp schließt ihn', async () => {
+  // „Wer lebt außerdem im Haushalt?“ fragt die Beraterin (Martin 09.12.2026): auch mit weiteren Personen im Haushalt steht
+  // die Frage nicht im Kundenbogen und hält nicht auf.
+  it('Einstiegsseite mit weiteren Personen im Haushalt: die zweite Hälfte von Schritt 1 fragt nur die Angaben zur Person, keine Frage zum Haushalt; „Zurück“ führt wieder zur Einstiegsfrage, „Weiter“ zu Schritt 2', async () => {
+    server.use(...lesen, ...defaultHandlers({ proxy: { ...ohneBewerbung, listMatchings: zweiVorschlaege } }));
+    window.history.replaceState({}, '', '/?token=token-mi-haushalt');
+    const user = userEvent.setup();
+    render(<CustomerPortalPage />);
+    await waitFor(() => expect(document.getElementById('pflegesituation-formular')).not.toBeNull(), { timeout: 5000 });
+    const formular = document.getElementById('patientendaten')!;
+    const balkenBreite = () => (within(formular).getByRole('progressbar').firstElementChild as HTMLElement).style.width;
+    await within(formular).findByText(EINSTIEG_FRAGE, {}, { timeout: 5000 });
+    expect(balkenBreite()).toBe(`${50 / SCHRITTE}%`);
+    // Antwort antippen: Schritt 1 bleibt, jetzt mit den Angaben zur Person und ganzem Balken; die Einstiegsfrage steht nicht
+    // noch einmal da.
+    await user.click(within(formular).getByRole('button', { name: 'Weiblich' }));
+    expect(await within(formular).findByText('Geburtsjahr', {}, { timeout: 2000 })).toBeInTheDocument();
+    expect(within(formular).getByText(`Schritt 1 von ${SCHRITTE}`)).toBeInTheDocument();
+    expect(schrittName()).toBe('Zur Person');
+    expect(balkenBreite()).toBe(`${100 / SCHRITTE}%`);
+    expect(within(formular).queryByText(EINSTIEG_FRAGE)).toBeNull();
+    expect(within(formular).queryByText(/Wer lebt außerdem im Haushalt/)).toBeNull();
+    expect(formular.querySelector('[data-field="mitbewohner"]')).toBeNull();
+    // „Zurück“ in der Schrittzeile führt zur Einstiegsfrage, die Antwort ist noch gewählt.
+    await user.click(within(formular).getByRole('button', { name: 'Zurück' }));
+    expect(await within(formular).findByText(EINSTIEG_FRAGE)).toBeInTheDocument();
+    expect(balkenBreite()).toBe(`${50 / SCHRITTE}%`);
+    expect(within(formular).getByRole('button', { name: 'Weiblich' })).toHaveAttribute('aria-pressed', 'true');
+    // Ohne Angabe zum Haushalt geht es weiter zu Schritt 2.
+    await user.click(within(formular).getByRole('button', { name: /^Weiter →$/ }));
+    expect(await within(formular).findByText('Geburtsjahr')).toBeInTheDocument();
+    await user.click(within(formular).getByRole('button', { name: /^Weiter →$/ }));
+    await waitFor(() => expect(schrittName()).toBe('Pflegebedarf'));
+    expect(screen.queryByRole('button', { name: /fehlt$/ })).toBeNull();
+  }, 20_000);
+
+  it('Formularkopf: „Betreuung für 1 Person“ bzw. beim Ehepaar „Betreuung für 2 Personen“ mit Schloss oben in der Karte; Tipp zeigt den Preis-Satz, zweiter Tipp schließt ihn; beim Ehepaar je Person ein Band mit dem Geschlecht', async () => {
     server.use(...lesen, ...defaultHandlers({ proxy: { ...ohneBewerbung, listMatchings: zweiVorschlaege } }));
     const user = userEvent.setup();
     const faelle = [
-      { token: 'token-mi-personen', wortlaut: 'Betreuung für 1\u00a0Person', baender: [] as string[] },
-      { token: 'token-mi-ehepaar', wortlaut: 'Betreuung für 2\u00a0Personen', baender: ['Person 1', 'Person 2'] },
+      { token: 'token-mi-personen', wortlaut: 'Betreuung für 1\u00a0Person', antworten: [['geschlecht', 'Weiblich']], baender: [] as string[] },
+      {
+        token: 'token-mi-ehepaar', wortlaut: 'Betreuung für 2\u00a0Personen', baender: ['Person 1', 'Person 2'],
+        antworten: [['geschlecht', 'Weiblich'], ['p2_geschlecht', 'Männlich']],
+      },
     ];
-    for (const { token, wortlaut, baender } of faelle) {
+    const baenderVon = (karte: HTMLElement) =>
+      ([...karte.querySelectorAll('[data-person-kopf]')] as HTMLElement[]).map((b) => b.querySelector('p')!.textContent);
+    for (const { token, wortlaut, antworten, baender } of faelle) {
       window.history.replaceState({}, '', `/?token=${token}`);
       const { unmount } = render(<CustomerPortalPage />);
       const formKarte = await waitFor(() => formularKarte(), { timeout: 5000 });
@@ -680,17 +738,16 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
       expect(knopf.textContent).toMatch(/\d\u00a0Person(en)?$/);
       expect(knopf.querySelector('.lucide-lock')).toHaveAttribute('aria-hidden', 'true');
       expect(knopf.querySelector('.lucide-users')).toHaveAttribute('aria-hidden', 'true');
-      // Oben in der Karte, über „Schritt 1 von 4“ und dem Balken.
-      expect(davor(kopf, within(formKarte).getByText(/Schritt 1 von 4/))).toBe(true);
+      // Oben in der Karte, über der Schrittzeile und dem Balken.
+      expect(davor(kopf, within(formKarte).getByText(new RegExp(`Schritt 1 von ${SCHRITTE}`)))).toBe(true);
       expect(davor(kopf, within(formKarte).getByRole('progressbar'))).toBe(true);
       // Kein Feld „Anzahl zu betreuender Personen“ und kein fester Wert „1 Person“ / „2 Personen“ als Feld.
       expect(within(formKarte).queryByText('Anzahl zu betreuender Personen')).toBeNull();
       expect(within(formKarte).queryByText(/^[12]\sPerson(en)?$/)).toBeNull();
-      // Beim Ehepaar je Person ein Band „Person 1“ / „Person 2“ mit dem Geschlecht, ohne Trennlinien.
-      const baenderIst = [...formKarte.querySelectorAll('[data-person-kopf]')] as HTMLElement[];
-      expect(baenderIst.map((b) => b.querySelector('p')!.textContent)).toEqual(baender);
-      for (const b of baenderIst) expect(b.className).not.toMatch(/border/);
-      expect(within(formKarte).getAllByText('Geschlecht')).toHaveLength(Math.max(baender.length, 1));
+      // Die Einstiegsseite fragt je Person nach dem Geschlecht: beim Ehepaar zweimal, je unter einem Band.
+      expect(within(formKarte).getAllByText(EINSTIEG_FRAGE)).toHaveLength(antworten.length);
+      expect(within(formKarte).queryByText(FRAGE_DER_BERATERIN)).toBeNull();
+      expect(baenderVon(formKarte)).toEqual(baender);
       // Tipp erklärt, warum die Angabe fest ist; zweiter Tipp schließt den Satz.
       expect(knopf).toHaveAttribute('aria-expanded', 'false');
       expect(within(kopf).queryByText(PREIS_SATZ)).toBeNull();
@@ -700,6 +757,25 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
       await user.click(knopf);
       expect(knopf).toHaveAttribute('aria-expanded', 'false');
       expect(within(kopf).queryByText(PREIS_SATZ)).toBeNull();
+      // Weiter geht es erst, wenn jede Person beantwortet ist: nach der ersten Antwort bleibt beim Ehepaar die Einstiegsseite.
+      for (const [feld, antwort] of antworten) {
+        expect(within(formularKarte()).getAllByText(EINSTIEG_FRAGE)).toHaveLength(antworten.length);
+        await user.click(within(formularKarte().querySelector(`[data-field="${feld}"]`) as HTMLElement).getByRole('button', { name: antwort }));
+        if (feld === 'geschlecht' && antworten.length > 1) {
+          await new Promise((fertig) => setTimeout(fertig, 500));
+          expect(within(formularKarte()).queryByText('Geburtsjahr')).toBeNull();
+        }
+      }
+      // Die zweite Hälfte von „Zur Person“ folgt von selbst, das Geschlecht steht dort nicht noch einmal. Beim Ehepaar je
+      // Person ein Band („Person 1“ / „Person 2“), ohne Trennlinien. Die Personenzahl bleibt oben in der Karte.
+      await within(formularKarte()).findAllByText('Geburtsjahr', {}, { timeout: 2000 });
+      expect(schrittName()).toBe('Zur Person');
+      expect(within(formularKarte()).queryByText(EINSTIEG_FRAGE)).toBeNull();
+      expect(within(formularKarte().querySelector('[data-personenzahl]') as HTMLElement).getByRole('button').textContent).toBe(wortlaut);
+      const baenderIst = [...formularKarte().querySelectorAll('[data-person-kopf]')] as HTMLElement[];
+      expect(baenderIst.map((b) => b.querySelector('p')!.textContent)).toEqual(baender);
+      for (const b of baenderIst) expect(b.className).not.toMatch(/border/);
+      expect(within(formularKarte()).getAllByText('Geburtsjahr')).toHaveLength(Math.max(baender.length, 1));
       unmount();
     }
   }, 30_000);
@@ -811,18 +887,20 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
     expect(eingeladen).toEqual([]);
     // Knopf unter dem Formular: „Weiter →“ (mit „Zurück“ klein in der Schrittzeile), im letzten Schritt „Speichern“
     // (Martin 10.11.2026: „letzter Schritt Button nur: Speichern“; vorher „Bewerbungen erhalten“).
-    expect(screen.getByText(/Schritt 1 von 4/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`Schritt 1 von ${SCHRITTE_OHNE_NACHT}`))).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Zurück' })).toBeNull();
     await user.click(screen.getByRole('button', { name: /^Weiter →$/ }));
-    expect(await screen.findByText(/Schritt 2 von 4/)).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(`Schritt 2 von ${SCHRITTE_OHNE_NACHT}`))).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Zurück' }));
+    expect(await screen.findByText(new RegExp(`Schritt 1 von ${SCHRITTE_OHNE_NACHT}`))).toBeInTheDocument();
     // Feste Werte mit der grauen Zeile „Aus Ihren bisherigen Angaben übernommen“ (Martin 13.11.: „Kein Mensch weiß, was ein
-    // Kostenrechner ist … vorherigen Angaben übernommen“).
+    // Kostenrechner ist … vorherigen Angaben übernommen“). Der erste feste Wert, die Mobilität, steht auf der Seite
+    // „Pflegebedarf“.
+    await weiterBisSchritt('Pflegebedarf', user);
     expect(screen.getAllByText('Aus Ihren bisherigen Angaben übernommen').length).toBeGreaterThan(0);
     expect(screen.queryByText(/Kostenrechner/)).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Zurück' }));
-    expect(await screen.findByText(/Schritt 1 von 4/)).toBeInTheDocument();
-    for (let i = 0; i < 3; i++) await user.click(await screen.findByRole('button', { name: /^Weiter →$/ }));
-    expect(await screen.findByText(/Schritt 4 von 4/)).toBeInTheDocument();
+    expect(await weiterBisZumLetztenSchritt(user)).toBe(SCHRITTE_OHNE_NACHT);
+    expect(screen.getByText(new RegExp(`Schritt ${SCHRITTE_OHNE_NACHT} von ${SCHRITTE_OHNE_NACHT}`))).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Weiter →/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: /^Speichern$/ }));
 

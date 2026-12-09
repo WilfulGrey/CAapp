@@ -583,6 +583,40 @@ Deno.test("updateCustomer: strips unexpected fields (allowlist)", async () => {
   assertEquals(sent.variables.service_agency_id, undefined);
 });
 
+// The customer form no longer asks about shopping (09.12.2026); the advisor's stored answer must survive a customer save.
+const preserved = (shopping: string | null) => ({
+  body: {
+    data: {
+      Customer: {
+        equipments: [{ id: 2 }],
+        patients: [],
+        customer_caregiver_wish: { germany_skill: "level_2", driving_license: "yes", shopping },
+      },
+    },
+  },
+});
+const updated = { body: { data: { UpdateCustomer: { id: 7570, customer_id: "ts-18-7570" } } } };
+const sentWish = (state: { bodies: unknown[] }) =>
+  (state.bodies[1] as { variables: { customer_caregiver_wish: Record<string, unknown> } }).variables.customer_caregiver_wish;
+
+Deno.test("updateCustomer: wish without shopping keeps the stored shopping answer", async () => {
+  const { state, fetchFn } = multiFetch(preserved("occasionally"), updated);
+  await ACTIONS.updateCustomer(SESSION, { customer_caregiver_wish: { gender: "female" } }, makeDeps(fetchFn));
+  assertEquals(sentWish(state), { gender: "female", germany_skill: "level_2", driving_license: "yes", shopping: "occasionally" });
+});
+
+Deno.test("updateCustomer: an explicit shopping answer wins over the stored one", async () => {
+  const { state, fetchFn } = multiFetch(preserved("no"), updated);
+  await ACTIONS.updateCustomer(SESSION, { customer_caregiver_wish: { gender: "female", shopping: "yes" } }, makeDeps(fetchFn));
+  assertEquals(sentWish(state).shopping, "yes");
+});
+
+Deno.test("updateCustomer: no stored shopping answer → none is sent", async () => {
+  const { state, fetchFn } = multiFetch(preserved(null), updated);
+  await ACTIONS.updateCustomer(SESSION, { customer_caregiver_wish: { gender: "female" } }, makeDeps(fetchFn));
+  assertEquals("shopping" in sentWish(state), false);
+});
+
 // ─── updateJobOfferDates ────────────────────────────────────────────────
 
 Deno.test("updateJobOfferDates: forces session.job_offer_id + session.customer_id, ignores user override", async () => {

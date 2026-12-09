@@ -18,6 +18,7 @@ import {
   proxyHandler,
   sampleCustomer,
 } from '../../../test/fixtures/mamamia-mocks';
+import { SCHRITTE } from '../helpers/pflegesituation';
 
 // Mock Supabase helpers — Supabase-js uses a fetch impl that doesn't route
 // through MSW under Node 18 / jsdom. Edge Function calls (onboard-to-mamamia,
@@ -137,10 +138,10 @@ describe('Kompakt-Einstieg, älterer Entwurf „ruhig“ (`?look=ruhig`)', () =>
     expect(screen.queryByText(/Vor dem Einladen/)).toBeNull();
     expect(screen.queryByText('Passt Ihnen das Angebot?')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Jetzt konkrete Bewerbungen erhalten' })).toBeNull();
-    expect(screen.queryByText(/Schritt 1 von 4/)).toBeNull();
+    expect(screen.queryByText(/Schritt \d+ von \d+/)).toBeNull();
 
     await userEvent.click(within(hinweis).getByRole('button', { name: 'Pflegesituation vervollständigen →' }));
-    expect(await within(hinweis).findByText(/Schritt 1 von 4/)).toBeInTheDocument();
+    expect(await within(hinweis).findByText(new RegExp(`Schritt 1 von ${SCHRITTE}`))).toBeInTheDocument();
     expect(within(hinweis).queryByRole('button', { name: 'Pflegesituation vervollständigen →' })).toBeNull();
     // Kein Sprung: Der Knopf steht im Hinweis, das Formular klappt darunter auf.
     expect(gescrollt()).not.toContain('patientendaten');

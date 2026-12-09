@@ -16,6 +16,7 @@ import { FormLesbar } from '../ui/FormField';
  * Look seit dem Portal-Redesign (24.09.2026) wie im Kostenrechner: 1,5-px-Rahmen,
  * mindestens 48 px hoch, Auswahl wie dort mit Taupe-Rahmen, Tönung und Ring, dazu
  * fette Schrift und Haken (GPT-5-Prüfung: nur Tönung war für Ältere zu schwach).
+ * Im Bogen (`FormLesbar`) seit 08.12.2026 ohne fette Schrift (Martin: Haken und Füllfarbe reichen).
  * Der Haken sitzt als kleines Abzeichen an der Ecke statt vor dem Wort — vor dem
  * Wort ließ er bei 360 px in drei Spalten „Männlich" umbrechen.
  *
@@ -60,10 +61,12 @@ export const ChipSelect: FC<{
   invalid?: boolean;
   /** Kürzere Anzeige je Wert, z. B. { 'Pflegegrad 1': '1' }. */
   labels?: Record<string, string>;
-}> = ({ value, onChange, options, invalid = false, labels }) => {
+  /** Feste Spaltenzahl statt der Regel aus den Beschriftungen (bei 360 px nachgemessen, Antworten brechen im Knopf um). */
+  spalten?: 1 | 2 | 3;
+}> = ({ value, onChange, options, invalid = false, labels, spalten: fest }) => {
   const lesbar = useContext(FormLesbar);
   const anzeige = (o: string) => labels?.[o] ?? o;
-  const spalten = (lesbar ? chipSpaltenLesbar : chipSpalten)(options.map(anzeige));
+  const spalten = fest ?? (lesbar ? chipSpaltenLesbar : chipSpalten)(options.map(anzeige));
   // Unvollständige letzte Zeile: der letzte Chip füllt sie auf (7 Gewichte = 3 + 3 + 1 breit).
   const rest = options.length % spalten;
   return (
@@ -90,12 +93,12 @@ export const ChipSelect: FC<{
             }}
             style={letzter && rest ? { gridColumn: `span ${spalten - rest + 1}` } : undefined}
             className={
-              (lesbar ? 'relative min-h-[52px] rounded-[14px] border-2 px-2 py-2 text-[16.5px] leading-[1.25] text-center ' : 'relative min-h-[48px] rounded-[14px] border-[1.5px] px-2 py-1.5 text-[15.5px] leading-tight text-center ') +
+              (lesbar ? 'relative min-h-[52px] rounded-[14px] border px-2 py-2 text-[16.5px] leading-[1.25] text-center ' : 'relative min-h-[48px] rounded-[14px] border-[1.5px] px-2 py-1.5 text-[15.5px] leading-tight text-center ') +
               'flex items-center justify-center transition-colors ' +
               'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pm-taupe ' +
               (selected
-                ? (lesbar ? 'border-pm-taupe-ink bg-pm-taupe/[0.18] text-pm-ink font-bold' : 'border-pm-taupe bg-pm-taupe/10 ring-2 ring-pm-taupe/25 text-pm-ink font-bold')
-                : `bg-white text-pm-body hover:border-pm-taupe-light ${invalid ? 'border-pm-error' : 'border-pm-chip'}`)
+                ? (lesbar ? 'border-pm-taupe bg-pm-taupe/[0.18] text-pm-ink' : 'border-pm-taupe bg-pm-taupe/10 ring-2 ring-pm-taupe/25 text-pm-ink font-bold')
+                : `bg-white text-pm-body hover:border-pm-taupe-light ${invalid ? (lesbar ? 'border-pm-error ring-1 ring-pm-error' : 'border-pm-error') : 'border-pm-chip'}`)
             }
           >
             {anzeige(o)}

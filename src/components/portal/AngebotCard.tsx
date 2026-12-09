@@ -6,13 +6,14 @@ import {
   prefillPatientFromLead,
 } from '../../lib/supabase';
 import { ChipSelect } from './ChipSelect';
+import { ChipMulti } from './ChipMulti';
 import { Card } from '../ui/Card';
 import { FormField, FormLesbar } from '../ui/FormField';
 import { FormNav } from '../ui/FormNav';
 import { ProgressSteps } from '../ui/ProgressSteps';
 import { EYEBROW } from '../ui/SectionHeader';
 import { DateField, kalenderTag, localTodayIso } from './DateField';
-import { VorschlagText, VORSCHLAEGE, passendeVorschlaege } from './VorschlagText';
+import { enthaeltVorschlag } from './VorschlagText';
 import { StartWahl, startDatumAus, type StartWahlSchluessel } from './StartWahl';
 import { callMamamia } from '../../lib/mamamia/client';
 import { reportLeadEvent } from '../../lib/leadEvents';
@@ -22,6 +23,15 @@ import type { PatientForm } from './shared';
 import { STEP_LABELS, einsatzortHinweis } from './shared';
 import type { MamamiaCustomer } from '../../lib/mamamia/types';
 import { mapMamamiaCustomerToPatientForm, germanySkillLabel } from '../../lib/mamamia/mappers';
+import {
+  S_PERSON, S_PFLEGE, S_ZUHAUSE, S_WUNSCH, SEITEN, nachtOffen, KRAFT, liste, alsText, personName,
+  MOBILITAET, MOBILITAET_ANZEIGE, nichtMobil, hebenAus, INKONTINENZ, INKONTINENZ_ANZEIGE,
+  DEMENZ, DEMENZ_ANZEIGE, istAuffaellig, NACHT, NACHT_ANZEIGE, TIERE, AUFGABE_AUTO,
+  LAGE, WOHNFORM, WOHNFORM_ANZEIGE, UNTERBRINGUNG,
+  UNTERBRINGUNG_ANZEIGE, FUEHRERSCHEIN_ANZEIGE, GETRIEBE, RAUCHEN_PK, RAUCHEN_PK_ANZEIGE,
+  mitAbgeleitetenFeldern, AUS_LETZTEM_BOGEN, NUR_BERATERIN,
+  geburtsjahre, GEBURTSJAHR_MIN, GEBURTSJAHR_MAX,
+} from './pflegesituation';
 
 // Plausibilitäts-Check für Telefonnummern — bewusst lax, dieselbe Regel wie
 // im Kostenrechner (project 3/lib/telefon.ts): 8–15 Ziffern, führendes „+"
@@ -37,13 +47,12 @@ function isPlausibleGermanPhone(raw: string): boolean {
   return /^\d{8,15}$/.test(ziffern);
 }
 
-// Geburtsjahr ist optional; wenn eingetragen, dann ein plausibles Jahr.
-// Bis 24.09. eine Liste 1931–2000, jetzt ein Zahlenfeld (Martin: „Zahlenfeld").
+// Birth year is optional; a stored year outside the list has to be corrected.
 function geburtsjahrGueltig(jahr: string): boolean {
   if (jahr === '') return true;
   if (!/^\d{4}$/.test(jahr)) return false;
   const n = Number(jahr);
-  return n >= 1920 && n <= 2010;
+  return n >= GEBURTSJAHR_MIN && n <= GEBURTSJAHR_MAX;
 }
 
 // Auswahl-Werte bleiben, wie mamamia und der Mapper sie kennen; die Chips zeigen
@@ -53,19 +62,26 @@ const GEWICHT_KURZ: Record<string, string> = {
   'Unter 50 kg': 'bis 50', '51-60 kg': '51–60', '61-70 kg': '61–70', '71-80 kg': '71–80',
   '81-90 kg': '81–90', '91-100 kg': '91–100', 'Über 100 kg': 'über 100',
 };
-const GROESSE = ['Unter 151 cm','151-160 cm','161-170 cm','171-180 cm','181-190 cm','Über 190 cm'];
-const GROESSE_KURZ: Record<string, string> = {
-  'Unter 151 cm': 'bis 150', '151-160 cm': '151–160', '161-170 cm': '161–170',
-  '171-180 cm': '171–180', '181-190 cm': '181–190', 'Über 190 cm': 'über 190',
-};
 const PFLEGEGRAD = ['Kein/e','Pflegegrad 1','Pflegegrad 2','Pflegegrad 3','Pflegegrad 4','Pflegegrad 5'];
 const PFLEGEGRAD_KURZ: Record<string, string> = {
   'Kein/e': 'Keiner', 'Pflegegrad 1': '1', 'Pflegegrad 2': '2', 'Pflegegrad 3': '3', 'Pflegegrad 4': '4', 'Pflegegrad 5': '5',
 };
-const DEMENZ = ['Nein','Leichtgradig','Mittelgradig','Schwer'];
-// Felder, die es pro Person gibt (Person 2 mit Präfix p2_).
-const PERSON_FELDER = ['geschlecht', 'geburtsjahr', 'mobilitaet', 'heben', 'demenz', 'nacht'];
-const INKONTINENZ = ['Nein','Harninkontinenz','Stuhlinkontinenz','Beides'];
+
+// ── Pflegesituation 12/2026 (Fragen, Listen und Regeln: pflegesituation.ts) ──
+// Antworten je betreuter Person; Person 2 trägt das Präfix p2_.
+type PersonFeld = 'fuerWen' | 'geschlecht' | 'geburtsjahr' | 'gewicht' | 'groesse' | 'pflegegrad' | 'mobilitaet' | 'transfer'
+  | 'heben' | 'inkontinenz' | 'demenz' | 'verhalten' | 'diagnosen' | 'besonderheiten' | 'nacht' | 'nachtDetail';
+const feldVon = (i: number, k: PersonFeld) => (i === 0 ? k : `p2_${k}`) as keyof PatientForm;
+type Werte = Partial<Record<keyof PatientForm, string>>;
+const mit = (p: PatientForm, werte: Werte) => ({ ...p, ...werte }) as PatientForm;
+// Pflichtfragen je Person: im Hinweis über dem Knopf steht beim Ehepaar dabei, wen sie betreffen.
+const JE_PERSON = new Set(['geschlecht', 'geburtsjahr', 'mobilitaet', 'heben', 'demenz', 'nacht']);
+// Was „Wie bei Person 1 übernehmen“ auf der Seite „Pflegebedarf“ kopiert.
+const UEBERNEHMEN: PersonFeld[] = ['mobilitaet', 'heben', 'inkontinenz', 'demenz', 'nacht'];
+// Seiten mit Feld-Messung (Registry #132): Zur Person (mit Einstieg), Wohnen mit Einsatzort, Start.
+const FELD_MESSUNG = [S_PERSON, S_ZUHAUSE, S_WUNSCH];
+// Gespeicherter Wert außerhalb der Liste (alter Entwurf, SA-Portal) bleibt als Antwort sichtbar.
+const mitWert = (optionen: string[], wert: string) => (!wert || optionen.includes(wert) ? optionen : [...optionen, wert]);
 
 export const AngebotCard: FC<{
   lead?: Lead | null;
@@ -154,7 +170,7 @@ export const AngebotCard: FC<{
   // Mamamia returns null until patient form save → reverse mapper outputs
   // '' for gender so dropdown stays empty. No more patientGenderKnown opt.
   const mmPrefill = mapMamamiaCustomerToPatientForm(mmCustomer ?? null);
-  const savedData: Partial<PatientForm> & { _isDraft?: boolean } = storageKey
+  const savedData: Partial<PatientForm> & { _isDraft?: boolean; _geaendert?: string[] } = storageKey
     ? (() => { try { return JSON.parse(localStorage.getItem(storageKey) || '{}'); } catch { return {}; } })()
     : {};
   const hasFinalSave = storageKey
@@ -165,13 +181,25 @@ export const AngebotCard: FC<{
   // sources. Empty strings are treated as "missing" so a partial draft
   // doesn't black-hole a Mamamia value for a field the user hasn't
   // touched yet.
+  // Registry #196: only an unsaved draft beats Mamamia. A copy of an earlier save sits below it, since the
+  // advisor may have changed Mamamia since (SA portal); saving that copy again overwrote her answers.
+  const entwurf = savedData._isDraft === true;
+  // A draft wins only for answers the customer changed; a draft from before this list counts as all changed.
+  const geaendert = useRef<Set<string>>(new Set(!entwurf ? [] : Array.isArray(savedData._geaendert) ? savedData._geaendert
+    : Object.keys(savedData).filter(k => !k.startsWith('_') && (savedData as Record<string, unknown>)[k] !== '')));
   const pick = <K extends keyof PatientForm>(field: K): string => {
-    const fromDraft = savedData[field] as string | undefined;
-    if (fromDraft != null && fromDraft !== '') return fromDraft;
     const fromMm = (mmPrefill as Record<string, string | undefined>)[field as string];
+    if (mmCustomer && NUR_BERATERIN.includes(field as string)) return fromMm ?? '';
+    const fromLocal = savedData[field] as string | undefined;
+    const lokal = fromLocal != null && fromLocal !== '';
+    if (entwurf && lokal && geaendert.current.has(field as string)) return fromLocal;
     if (fromMm != null && fromMm !== '') return fromMm;
+    if (lokal) return fromLocal;
     const fromCalc = (prefill as Record<string, string | undefined>)[field as string];
     if (fromCalc != null && fromCalc !== '') return fromCalc;
+    // Die neuen Fragen (12/2026) kennt mamamia nicht: ohne lokalen Entwurf kommen sie aus dem zuletzt abgesendeten Bogen.
+    const ausBogen = AUS_LETZTEM_BOGEN.includes(field as string) ? zuletzt[field as string] : undefined;
+    if (typeof ausBogen === 'string' && ausBogen !== '') return ausBogen;
     return '';
   };
 
@@ -215,7 +243,7 @@ export const AngebotCard: FC<{
       onTriggerHandled?.();
     }
   }, [triggerOpenPatient]);
-  const [patient, setPatient] = useState<PatientForm>({
+  const [patient, setPatient] = useState<PatientForm>(() => ({
     anzahl: (pick('anzahl') as '1' | '2' | '') || '1',
     geschlecht: pick('geschlecht'), geburtsjahr: pick('geburtsjahr'),
     pflegegrad: pick('pflegegrad'), gewicht: pick('gewicht'), groesse: pick('groesse'),
@@ -245,7 +273,16 @@ export const AngebotCard: FC<{
     nachtDetail: pick('nachtDetail'), p2_nachtDetail: pick('p2_nachtDetail'),
     einkaeufe: pick('einkaeufe'), einkaeufeWie: pick('einkaeufeWie'),
     raucherhaushalt: pick('raucherhaushalt'),
-  });
+    fuerWen: pick('fuerWen'), p2_fuerWen: pick('p2_fuerWen'), mitbewohner: pick('mitbewohner'), mbAndere: pick('mbAndere'),
+    veraendert: pick('veraendert'), p2_veraendert: pick('p2_veraendert'),
+    entlassen: pick('entlassen'), p2_entlassen: pick('p2_entlassen'),
+    transfer: pick('transfer'), p2_transfer: pick('p2_transfer'),
+    hilfe: pick('hilfe'), p2_hilfe: pick('p2_hilfe'),
+    verhalten: pick('verhalten'), p2_verhalten: pick('p2_verhalten'),
+    besonderheiten: pick('besonderheiten'), p2_besonderheiten: pick('p2_besonderheiten'),
+    p2_diagnosen: pick('p2_diagnosen'),
+    einkaufWer: pick('einkaufWer'), ausstattung: pick('ausstattung'), familieWo: pick('familieWo'),
+  }));
 
   // Startdatum beim Ändern (Martin 25.09.): Auf einem anderen Gerät (kein
   // lokaler Entwurf) war das Feld leer und musste neu gewählt werden. Einmal
@@ -261,17 +298,32 @@ export const AngebotCard: FC<{
   }, [gewaehlterStart]);
 
   const zwei = patient.anzahl === '2';
+  // Schon abgeschickt (lokal oder laut mamamia aktiv) → nur Angaben ändern: kein erneutes
+  // „Bewerbungen erhalten", kein Satz über dem Knopf (Review 25.09.).
+  // `hasFinalSave` allein reicht nicht: Die erste Änderung überschreibt den
+  // lokalen Vermerk mit `_isDraft: true` (Review 25.09.).
+  const nurAenderung = hasFinalSave || !!schonAbgesendet || (mmCustomer?.status != null && mmCustomer.status !== 'draft');
+  // Antwort als Text; die neuen Fragen (12/2026) fehlen in alten Entwürfen.
+  const a = (k: keyof PatientForm): string => (patient[k] as string | undefined) ?? '';
+  const personen = zwei ? [0, 1] : [0];
+  const geschlechtOffen = personen.some(i => !a(feldVon(i, 'geschlecht')));
+  const nameVon = personName;
+  // „Nacht“ hat auf der Seite „Pflegebedarf“ nur dann einen Abschnitt, wenn dort etwas zu beantworten ist.
+  const nachtZeigen = nachtOffen(patient);
+  const letzterSchritt = step === S_WUNSCH;
   // 13.11.2026: Formularkopf über der Karte, Personenzahl oben in der Karte, weniger Linien (Martin: „das mit den Strichen wirkt
   // so, als wäre das Formular noch unterteilt“). „Weiter“ und Fortschrittsbalken grün wie der Knopf in „So geht es weiter“
   // (Martin auf „Soll der Button auch grün sein?“: „gefühlt würde ich das quasi gleich machen“), die Spur des Balkens beige.
   const personenImKopf = schlicht && !!kopf?.aussen;
   // Minimal-Einstieg (Registry #147, Martin 08.11.: „beim ersten … deutlich kleiner machen, damit man sofort den Button sieht und
   // sieht, dass das jetzt weitergeht … vielleicht nur eine Frage dort. Und dann geht es halt eben zur nächsten und dann kommt
-  // der Fragebogen“): erste Seite mit EINER Frage zum Antippen (Geschlecht der Person 1), ohne Schrittzeile; nach der Antwort
-  // geht es von selbst zum Rest von Schritt 1. Grund: 22 von 34 echten Anfragen fingen das Formular nie an, wer anfing, wurde zu
-  // 83 % fertig (Auswertung 03.09.2026). Schon beantwortet → keine Seite.
-  const einstiegSeite = useRef(schlicht && (!patient.geschlecht || (patient.anzahl === '2' && !patient.p2_geschlecht))).current;
+  // der Fragebogen“): erste Seite mit EINER Frage zum Antippen, ohne Schrittzeile; nach der Antwort geht es von selbst weiter.
+  // Die Frage ist das Geschlecht, beim Ehepaar je Person; wer die Person für den Kunden ist, fragt die Beraterin (Martin 09.12.2026).
+  // Grund: 22 von 34 echten Anfragen fingen das Formular nie an, wer anfing, wurde zu 83 % fertig (Auswertung 03.09.2026).
+  // Schon beantwortet → keine Seite.
+  const einstiegSeite = useRef(schlicht && geschlechtOffen).current;
   const [einstieg, setEinstieg] = useState(einstiegSeite);
+  const einstiegAktiv = schlicht && einstieg;
 
   // userDirty — set ONLY by user-driven setPatient (set() / ChipSelect
   // onChange wrappers below). Programmatic merges (mm-rehydrate) leave
@@ -299,7 +351,11 @@ export const AngebotCard: FC<{
     // bewusst nur Aufwertungen (siehe Kommentar dort). Eine Bearbeitung ist
     // der einzige legitime Weg von „Vollständig" zurück zu „Unvollständig".
     onPatientSaved?.(false);
-    setPatient(updater);
+    setPatient(prev => {
+      const next = updater(prev);
+      for (const k of Object.keys(next) as (keyof PatientForm)[]) if (next[k] !== prev[k]) geaendert.current.add(k as string);
+      return next;
+    });
   };
 
   // Re-hydrate patient state when mmCustomer arrives async (after the
@@ -328,7 +384,11 @@ export const AngebotCard: FC<{
       for (const [k, v] of Object.entries(fresh)) {
         if (v == null || v === '') continue;
         const cur = (prev as unknown as Record<string, string | undefined>)[k];
-        const isDefault = (cur === '' || cur == null)
+        // Registry #196: a copy of an earlier save, or a draft answer the customer did not change, gives way to Mamamia.
+        const isDefault = hasFinalSave
+          || (entwurf && !geaendert.current.has(k))
+          || NUR_BERATERIN.includes(k)
+          || (cur === '' || cur == null)
           || (k === 'mobilitaet' && cur === 'Rollstuhlfähig')
           || (k === 'nacht' && cur === 'Nein')
           || (k === 'haushalt' && cur === 'Ehepartner/in')
@@ -343,6 +403,12 @@ export const AngebotCard: FC<{
           (next as unknown as Record<string, string>)[k] = v as string;
           changed = true;
         }
+      }
+      // What Mamamia does not give back for an advisor-only question is unknown, not the older copy's answer.
+      for (const k of NUR_BERATERIN) {
+        const v = (fresh as Record<string, string | undefined>)[k];
+        const rec = next as unknown as Record<string, string | undefined>;
+        if ((v == null || v === '') && rec[k]) { rec[k] = ''; changed = true; }
       }
       return changed ? next : prev;
     });
@@ -363,7 +429,7 @@ export const AngebotCard: FC<{
     try {
       localStorage.setItem(
         storageKey,
-        JSON.stringify({ ...patient, _isDraft: !saved }),
+        JSON.stringify({ ...patient, _isDraft: !saved, ...(saved ? {} : { _geaendert: [...geaendert.current] }) }),
       );
     } catch (err) {
       // iOS Private Mode / volle Quota: Entwurf kann lokal nicht gehalten
@@ -372,9 +438,34 @@ export const AngebotCard: FC<{
     }
   }, [patient, storageKey, saved]);
 
-  const set = (f: keyof PatientForm) =>
-    (e: React.ChangeEvent<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement>) =>
-      updatePatient(p => ({ ...p, [f]: e.target.value }));
+  // ── Pflegesituation 12/2026: Folgen einer Antwort ──────────────────────────────────────────────────────────────────────
+  const setze = (k: keyof PatientForm, v: string) => updatePatient(p => mit(p, { [k]: v } as Werte));
+
+  // Was die Beraterin dazu aufnimmt (wie genau gehoben wird, Alltag bei Demenz, Hilfe in der Nacht), hängt an einer Antwort
+  // des Kunden. Passt es nicht mehr dazu, geht es mit, damit kein Text zu einer überholten Antwort an mamamia geht.
+  const ohneUeberholtes = (p: PatientForm, i: number): PatientForm => {
+    const w = (f: PersonFeld) => (p[feldVon(i, f)] as string | undefined) ?? '';
+    return mit(p, {
+      ...(hebenAus(w('transfer')) === w('heben') ? {} : { [feldVon(i, 'transfer')]: '' }),
+      ...(istAuffaellig(w('demenz')) ? {} : { [feldVon(i, 'verhalten')]: '' }),
+      ...(w('nacht') === '' || w('nacht') === 'Nein' ? { [feldVon(i, 'nachtDetail')]: '' } : {}),
+    } as Werte);
+  };
+  const waehle = (i: number, f: PersonFeld, v: string) =>
+    updatePatient(p => ohneUeberholtes(mit(p, { [feldVon(i, f)]: v } as Werte), i));
+
+  // Wer ohne Hilfe läuft, wird nicht nach dem Heben gefragt.
+  const waehleMobilitaet = (i: number, v: string) =>
+    updatePatient(p => ohneUeberholtes(mit(p, {
+      [feldVon(i, 'mobilitaet')]: v,
+      ...(nichtMobil(v) ? {} : { [feldVon(i, 'heben')]: '' }),
+    } as Werte), i));
+
+  const uebernehme = () => {
+    updatePatient(p => ohneUeberholtes(mit(p, Object.fromEntries(
+      UEBERNEHMEN.map(k => [feldVon(1, k), (p[feldVon(0, k)] as string | undefined) ?? '']),
+    ) as Werte), 1));
+  };
 
   // PLZ-Lookup wie im SA-Kundenformular: ab 4 Ziffern echte Orte aus der
   // mamamia-Ortsdatenbank vorschlagen; Auswahl füllt PLZ + Ort verifiziert.
@@ -394,6 +485,8 @@ export const AngebotCard: FC<{
   // 5-stellige PLZ, Mamamia antwortete mit [] — dann ist „aus der Liste wählen"
   // eine Aufforderung ins Leere; das wissen wir schon im Debounce.
   const [keinTreffer, setKeinTreffer] = useState(false);
+  // Ortsname ohne volle PLZ getippt, die Suche kennt ihn nicht (Stadtteile stehen nicht in der Ortsliste).
+  const [keinOrt, setKeinOrt] = useState(false);
   // PLZ, die der Save-Wall abgelehnt hat. `null` (nicht ''), sonst gälte ein
   // leeres Feld als abgelehnt.
   const [abgelehntePlz, setAbgelehntePlz] = useState<string | null>(null);
@@ -439,6 +532,7 @@ export const AngebotCard: FC<{
         { zip: '10115', city: 'Berlin' }, { zip: '20095', city: 'Hamburg' },
       ].filter(o => o.zip.startsWith(term) || o.city.toLowerCase().startsWith(term.toLowerCase()));
       setPlzSuggestions(demo.slice(0, 8));
+      setKeinOrt(digits.length < 5 && /[a-zA-ZäöüÄÖÜß]/.test(q) && demo.length === 0);
       return;
     }
     try {
@@ -458,6 +552,7 @@ export const AngebotCard: FC<{
       // einen Zustand, den er selbst gesetzt hat, nie wieder aufheben.
       setLookupFehler(false);
       setKeinTreffer(digits.length === 5 && opts.length === 0);
+      setKeinOrt(digits.length < 5 && /[a-zA-ZäöüÄÖÜß]/.test(q) && opts.length === 0);
       // Auto-Pick nur, wenn der Kunde die blosse PLZ getippt hat. Bei
       // „50321 Brühl" zeigen wir den Vorschlag, damit das Löschen einzelner
       // Zeichen das Feld nicht sofort wieder zurückschnappen lässt.
@@ -486,6 +581,7 @@ export const AngebotCard: FC<{
     setPlzVerified(false);
     setLookupFehler(false);
     setKeinTreffer(false);
+    setKeinOrt(false);
     if (plzLookupTimer.current) clearTimeout(plzLookupTimer.current);
     plzLookupTimer.current = setTimeout(() => { void runLookup(q); }, 300);
   };
@@ -498,15 +594,13 @@ export const AngebotCard: FC<{
   // Startwahl wie in der CG-App (StartWahl.tsx): ein schon gespeichertes Datum erscheint als „Ab einem Datum“.
   const [startWahl, setStartWahl] = useState<StartWahlSchluessel | ''>(() => (patient.startDate ? 'datum' : ''));
 
+  // Kurznamen für den Hinweis über dem Knopf („… fehlt“); Fragen je Person ohne Präfix, der Name der Person kommt dazu.
   const FIELD_LABELS: Record<string, string> = {
     anzahl: 'Anzahl zu betreuender Personen',
-    geschlecht: 'Geschlecht', p2_geschlecht: 'Geschlecht (Person 2)',
-    geburtsjahr: 'Geburtsjahr', p2_geburtsjahr: 'Geburtsjahr (Person 2)',
-    mobilitaet: 'Mobilität', p2_mobilitaet: 'Mobilität (Person 2)',
-    heben: 'Heben erforderlich', p2_heben: 'Heben erforderlich (Person 2)',
-    demenz: 'Demenz', p2_demenz: 'Demenz (Person 2)',
-    nacht: 'Nachteinsätze', p2_nacht: 'Nachteinsätze (Person 2)',
-    plz: 'Einsatzort', wohnungstyp: 'Wohnungstyp', urbanisierung: 'Lage',
+    geschlecht: 'Geschlecht', geburtsjahr: 'Geburtsjahr',
+    mobilitaet: 'Mobilität', heben: 'Heben erforderlich',
+    demenz: 'Angabe zum Gedächtnis', nacht: 'Angabe zur Nacht',
+    plz: 'Einsatzort', wohnungstyp: 'Wohnform', urbanisierung: 'Lage', unterbringung: 'Unterkunft',
     wunschGeschlecht: 'Gewünschtes Geschlecht', fuehrerschein: 'Führerschein',
     startDate: 'Startdatum',
     phone: 'Telefonnummer',
@@ -523,29 +617,40 @@ export const AngebotCard: FC<{
     eingabe: einsatzortFeldWert,
     lookupFehler,
     keinTreffer,
+    keinOrt,
     abgelehnt: abgelehntePlz !== null && patient.plz === abgelehntePlz,
   };
   const einsatzortFehler = einsatzortHinweis(einsatzortStand);
 
   const missingFields = (s: number): string[] => {
     const m: string[] = [];
-    if (s === 0) {
+    // Die neuen Pflichtfragen (12/2026) gelten vor dem ersten Absenden. Wer schon abgesendet hat und nur etwas ändert,
+    // bleibt nicht an Fragen hängen, die es bei seinem Absenden noch nicht gab.
+    const neuPflicht = !nurAenderung;
+    // Reihenfolge wie auf der Seite: der Hinweis über dem Knopf nennt die Felder in dieser Folge.
+    if (s === S_PERSON) {
       if (!patient.anzahl) m.push('anzahl');
-      // SA-Linie (Martin, 2026-07-08): nur aktivierungsrelevante Felder
-      // blockieren — Geburtsjahr/Pflegegrad sind wie im SA-Wizard optional.
-      if (patient.geschlecht === '') m.push('geschlecht');
-      // Geburtsjahr bleibt optional. Seit es ein Zahlenfeld ist (24.09.), hält
-      // nur ein angefangenes oder unmögliches Jahr den Schritt auf — sonst
-      // ginge „19" oder „1492" an mamamia (dort still verworfen).
-      if (!geburtsjahrGueltig(patient.geburtsjahr)) m.push('geburtsjahr');
-      if (zwei && patient.p2_geschlecht === '') m.push('p2_geschlecht');
-      if (zwei && !geburtsjahrGueltig(patient.p2_geburtsjahr)) m.push('p2_geburtsjahr');
+      personen.forEach(i => {
+        // SA-Linie (Martin, 2026-07-08): nur aktivierungsrelevante Felder
+        // blockieren — Geburtsjahr/Pflegegrad sind wie im SA-Wizard optional.
+        if (a(feldVon(i, 'geschlecht')) === '') m.push(feldVon(i, 'geschlecht'));
+        // Geburtsjahr bleibt optional. Seit es ein Zahlenfeld ist (24.09.), hält
+        // nur ein angefangenes oder unmögliches Jahr den Schritt auf — sonst
+        // ginge „19" oder „1492" an mamamia (dort still verworfen).
+        if (!geburtsjahrGueltig(a(feldVon(i, 'geburtsjahr')))) m.push(feldVon(i, 'geburtsjahr'));
+      });
     }
-    if (s === 1) {
-      (['mobilitaet','heben','demenz','nacht'] as const).forEach(k => { if (patient[k] === '') m.push(k); });
-      if (zwei) (['p2_mobilitaet','p2_heben','p2_demenz','p2_nacht'] as const).forEach(k => { if (patient[k] === '') m.push(k); });
+    if (s === S_PFLEGE) {
+      personen.forEach(i => {
+        const mob = a(feldVon(i, 'mobilitaet'));
+        if (mob === '') m.push(feldVon(i, 'mobilitaet'));
+        // „Heben erforderlich?“ nur bei Personen, die nicht ohne Hilfe laufen; sonst gilt Nein (`mitAbgeleitetenFeldern`).
+        else if (nichtMobil(mob) && !a(feldVon(i, 'heben'))) m.push(feldVon(i, 'heben'));
+        if (a(feldVon(i, 'demenz')) === '') m.push(feldVon(i, 'demenz'));
+        if (nachtZeigen && a(feldVon(i, 'nacht')) === '') m.push(feldVon(i, 'nacht'));
+      });
     }
-    if (s === 2) {
+    if (s === S_ZUHAUSE) {
       // `haushalt` ist read-only (kommt aus dem Angebot) — NIE prüfen, sonst
       // Deadlock bei fehlendem Wert.
       // Einsatzort: nicht „nicht leer", sondern „auflösbar" (Registry #65).
@@ -554,13 +659,15 @@ export const AngebotCard: FC<{
       // hat, und zu schützen gibt es nichts, weil der Save-Wall die PLZ bei
       // jedem Speichern erneut prüft.
       if (einsatzortHinweis({ ...einsatzortStand, lookupFehler: false }) !== null) m.push('plz');
-      (['wohnungstyp','urbanisierung','startDate'] as const).forEach(k => { if (patient[k] === '') m.push(k); });
+      (['urbanisierung','wohnungstyp'] as const).forEach(k => { if (patient[k] === '') m.push(k); });
+      if (neuPflicht && patient.unterbringung === '') m.push('unterbringung');
+    }
+    if (s === S_WUNSCH) {
+      if (patient.startDate === '') m.push('startDate');
       // Rückrufnummer immer Pflicht (Martin, 17.09.: „muss auf jeden Fall
       // vorhanden sein") — vorbelegt aus Rechner oder mamamia, hier zu prüfen
       // oder zu ergänzen; ohne sie kann das Team nicht nachfassen (Registry #76).
       if (!isPlausibleGermanPhone(patient.phone)) m.push('phone');
-    }
-    if (s === 3) {
       (['wunschGeschlecht','fuehrerschein'] as const).forEach(k => { if (patient[k] === '') m.push(k); });
     }
     return m;
@@ -578,7 +685,7 @@ export const AngebotCard: FC<{
     // Der Einsatzort zeigt auch den Suchfehler, der nicht sperrt (s. o.).
     if (k === 'plz') return einsatzortFehler ?? undefined;
     if (!offen.includes(k)) return undefined;
-    if (k === 'geburtsjahr' || k === 'p2_geburtsjahr') return 'Bitte ein Jahr zwischen 1920 und 2010 eintragen';
+    if (k === 'geburtsjahr' || k === 'p2_geburtsjahr') return `Bitte ein Jahr zwischen ${GEBURTSJAHR_MIN} und ${GEBURTSJAHR_MAX} wählen`;
     // Startwahl (Minimal-Einstieg): ohne Wahl wie bei allen Auswahlen, bei „Ab einem Datum“ ohne Tag wie bisher.
     if (k === 'startDate') return schlicht && startWahl !== 'datum' ? 'Bitte eine Antwort wählen' : 'Bitte ein Datum wählen. Eine Schätzung reicht.';
     if (k === 'phone') {
@@ -587,27 +694,29 @@ export const AngebotCard: FC<{
     return 'Bitte eine Antwort wählen';
   };
 
+  // Beim Ehepaar steht dabei, wen die Frage betrifft — sonst stünde „Geschlecht, Geschlecht" im Hinweis.
+  const feldName = (k: string) => {
+    const basis = k.replace(/^p2_/, '');
+    const label = FIELD_LABELS[basis] ?? k;
+    return zwei && JE_PERSON.has(basis) ? `${label} (${nameVon(k.startsWith('p2_') ? 1 : 0)})` : label;
+  };
   // Kurzfassung über den Knöpfen: „Geschlecht fehlt" statt „1 Angabe fehlt"
   // (GPT-5-Prüfung 24.09.). Tippen springt zum Feld.
   const navHinweis = (() => {
     if (!fehlerZeigen) return null;
     // Suchfehler beim Einsatzort sperrt nicht, soll aber gesehen werden.
-    // Nur in Schritt 3, wo der Einsatzort steht (Prüfung 09.11.2026: nach einer Korrektur in Schritt 1 oder 2 stand hier der
-    // Postleitzahl-Hinweis, und Tippen darauf bewirkte nichts; so auch im Live-Stand).
-    if (offen.length === 0) return step === 2 ? einsatzortFehler : null;
+    // Nur im Schritt, in dem der Einsatzort steht (Prüfung 09.11.2026: nach einer Korrektur in einem anderen Schritt stand hier
+    // der Postleitzahl-Hinweis, und Tippen darauf bewirkte nichts; so auch im Live-Stand).
+    if (offen.length === 0) return step === S_ZUHAUSE ? einsatzortFehler : null;
     if (offen.length === 1 && offen[0] === 'plz' && einsatzortFehler) return einsatzortFehler;
-    // Beim Ehepaar heißt Person 1 auch so — sonst stünde „Geschlecht,
-    // Geschlecht (Person 2)" im Hinweis.
-    const name = (k: string) =>
-      zwei && PERSON_FELDER.includes(k) ? `${FIELD_LABELS[k]} (Person 1)` : FIELD_LABELS[k] ?? k;
     const kurz = (k: string) => {
-      if (k === 'geburtsjahr' || k === 'p2_geburtsjahr') return `${name(k)} prüfen`;
-      if (k === 'phone' && patient.phone.trim()) return `${name(k)} prüfen`;
-      return `${name(k)} fehlt`;
+      if (k === 'geburtsjahr' || k === 'p2_geburtsjahr') return `${feldName(k)} prüfen`;
+      if (k === 'phone' && patient.phone.trim()) return `${feldName(k)} prüfen`;
+      return `${feldName(k)} fehlt`;
     };
     return offen.length === 1
       ? kurz(offen[0])
-      : `${offen.length} Angaben offen: ${offen.map(name).join(', ')}`;
+      : `${offen.length} Angaben offen: ${offen.map(feldName).join(', ')}`;
   })();
 
   // Schritt-Tracking (einmal je Schritt/Sitzung): endlich sichtbar, WO im
@@ -620,10 +729,10 @@ export const AngebotCard: FC<{
   };
 
   const inputCls =
-    'w-full min-h-[48px] rounded-[14px] border-[1.5px] border-pm-chip bg-white px-3.5 py-3 text-pm-ink ' +
+    `w-full min-h-[48px] rounded-[14px] ${schlicht ? 'border' : 'border-[1.5px]'} border-pm-chip bg-white px-3.5 py-3 text-pm-ink ` +
     (schlicht ? 'text-[16.5px] placeholder:text-pm-muted ' : 'text-[16px] placeholder:text-pm-mute ') +
     'focus:outline-none focus:border-pm-taupe focus:ring-2 focus:ring-pm-taupe/15 transition-colors';
-  const inputFehlerCls = ' !border-pm-error';
+  const inputFehlerCls = schlicht ? ' !border-pm-error ring-1 ring-pm-error' : ' !border-pm-error';
 
   // Desktop: the phone-frame div (#portal-scroll-container) is the scroller.
   // Mobile: that div has no overflow, so `window` is the actual scroller.
@@ -672,7 +781,11 @@ export const AngebotCard: FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patientOpen]);
 
-  const zurueck = () => { setFehlerZeigen(false); setStep(s => s - 1); scrollToFormTop(); };
+  const zurueck = () => {
+    setFehlerZeigen(false);
+    setStep(Math.max(S_PERSON, step - 1));
+    scrollToFormTop();
+  };
 
   // Kernmessung (Registry #144): Sieht der Kunde nach einem gestoppten „Weiter“ das rote Feld?
   const pruefeHinweisImBild = (schritt: number) => {
@@ -686,8 +799,10 @@ export const AngebotCard: FC<{
 
   const weiter = () => {
     if (missingFields(step).length === 0) {
+      if (letzterSchritt) return;
+      const naechster = step + 1;
       setFehlerZeigen(false);
-      trackStep(step + 1); setStep(s => s + 1); scrollToFormTop();
+      trackStep(naechster); setStep(naechster); scrollToFormTop();
       return;
     }
     // Kein `disabled` und kein stummes Nichts: Felder rot, Kurzfassung über
@@ -703,12 +818,14 @@ export const AngebotCard: FC<{
     // „Speichern" ist immer aktiv (Martin, 24.09.): Tippen zeigt, was fehlt,
     // und springt zum ersten offenen Schritt und Feld. Vorher war der Knopf
     // still ausgegraut, wenn auf einem früheren Schritt etwas fehlte.
-    const ersterOffener = STEP_LABELS.findIndex((_, i) => missingFields(i).length > 0);
-    if (ersterOffener !== -1) {
+    const ersterOffener = SEITEN.find(i => missingFields(i).length > 0);
+    if (ersterOffener !== undefined) {
       onMesspunkt?.('weiter_blockiert', {
-        schritt: step, offen: STEP_LABELS.flatMap((_, i) => missingFields(i)), vor_speichern: !nurAenderung,
+        schritt: step, offen: SEITEN.flatMap(i => missingFields(i)), vor_speichern: !nurAenderung,
       });
       setFehlerZeigen(true);
+      // Die erste Frage steht im Minimal-Einstieg auf ihrer eigenen Seite.
+      if (ersterOffener === S_PERSON && schlicht && einstiegSeite && geschlechtOffen) setEinstieg(true);
       setStep(ersterOffener);
       zumErstenFehler();
       pruefeHinweisImBild(ersterOffener);
@@ -740,7 +857,10 @@ export const AngebotCard: FC<{
     // Startwahl (Martin 10.11.2026: „immer den ersten Wert“ ab heute): beim Speichern frisch rechnen, falls der Tab seit dem Tipp
     // über Nacht offen war. Nach einem Neuladen steht die Wahl als „Ab einem Datum“ da, dann bleibt das gespeicherte Datum.
     const frischerStart = startWahl && startWahl !== 'datum' ? startDatumAus(startWahl) : null;
-    const zuSpeichern = frischerStart && frischerStart !== patient.startDate ? { ...patient, startDate: frischerStart } : patient;
+    // Dazu „Heben erforderlich?“ = Nein für Personen, die ohne Hilfe laufen (die Frage zum Aufstehen stellt sich ihnen nicht).
+    const zuSpeichern = mitAbgeleitetenFeldern(
+      frischerStart && frischerStart !== patient.startDate ? { ...patient, startDate: frischerStart } : patient,
+    );
     if (zuSpeichern !== patient) setPatient(zuSpeichern);
     if (mamamiaEnabled && onSaveToMamamia) {
       setIsSaving(true);
@@ -762,14 +882,14 @@ export const AngebotCard: FC<{
         if (!m.startsWith('EINSATZORT')) {
           console.error('UpdateCustomer failed:', err);
         } else {
-          // Der Einsatzort steht auf Schritt 3, „Speichern"
-          // auf Schritt 4 — ohne Rücksprung sieht der Kunde
+          // Der Einsatzort steht im Schritt „Wohnen“,
+          // „Speichern" im letzten — ohne Rücksprung sieht der Kunde
           // gar nichts und klickt wieder (Registry #65).
           // Die Meldung selbst entsteht im nächsten Render aus
           // lookupFehler/abgelehntePlz (einsatzortFehler).
           if (m === 'EINSATZORT_LOOKUP') setLookupFehler(true);
           else if (m.startsWith('EINSATZORT:') && m.slice(11) === patient.plz) setAbgelehntePlz(m.slice(11));
-          setStep(2);
+          setStep(S_ZUHAUSE);
           setFehlerZeigen(true);
           zumErstenFehler();
         }
@@ -828,66 +948,126 @@ export const AngebotCard: FC<{
   // Zwischenkopf („Person 1"); das Feld direkt darunter braucht keine eigene Trennlinie.
   // Minimal-Einstieg (Martin 08.11.: „man erkennt kaum, wo Person 1 und Person 2 steht. Das muss deutlich markanter sein“; er las
   // „Nachteinsätze“ zweimal): Band über die ganze Kartenbreite mit Nummer im Kreis statt der kleinen Überschrift.
-  const personKopf = (text: string) => (personenImKopf ? (
-    <div className="mt-5 flex items-center gap-2.5 rounded-[12px] bg-pm-grund px-3 py-2.5" data-person-kopf>
-      {/\d/.test(text) && (
-        <span aria-hidden="true" className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-pm-ink text-[12.5px] font-bold text-white">
-          {text.replace(/\D/g, '')}
-        </span>
-      )}
-      <p className="text-[18px] font-bold text-pm-ink">{text}</p>
-    </div>
-  ) : schlicht ? (
-    <div className="-mx-4 mt-4 flex items-center gap-2.5 border-y border-pm-line bg-pm-grund px-4 py-2.5 [&+[data-field]]:border-t-0" data-person-kopf>
-      {/\d/.test(text) && (
-        <span aria-hidden="true" className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-pm-ink text-[12.5px] font-bold text-white">
-          {text.replace(/\D/g, '')}
-        </span>
-      )}
-      <p className="text-[18px] font-bold text-pm-ink">{text}</p>
-    </div>
-  ) : (
-    <p className={`${EYEBROW} pt-6 [&+[data-field]]:border-t-0 [&+[data-field]]:pt-3`}>{text}</p>
-  ));
-
-  const geburtsjahrFeld = (k: 'geburtsjahr' | 'p2_geburtsjahr') => (
-    <input
-      value={patient[k]}
-      onChange={e => {
-        const ziffern = e.target.value.replace(/\D/g, '').slice(0, 4);
-        updatePatient(p => ({ ...p, [k]: ziffern }));
-      }}
-      inputMode="numeric"
-      pattern="[0-9]*"
-      autoComplete="off"
-      maxLength={4}
-      placeholder="z. B. 1948"
-      aria-invalid={!!fehlerFuer(k)}
-      className={inputCls + ' max-w-[160px] tabular-nums' + (fehlerFuer(k) ? inputFehlerCls : '')}
-    />
+  // `nr` = Zahl im Kreis vor „Person 1“ / „Person 2“; `zusatz` = Knopf rechts im Band („Wie bei Person 1 übernehmen“).
+  const personKopf = (text: string, nr?: number, zusatz?: ReactNode) => {
+    const kreis = nr != null && (
+      <span aria-hidden="true" className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-pm-ink text-[12.5px] font-bold text-white">
+        {nr}
+      </span>
+    );
+    if (personenImKopf) {
+      return (
+        <div className="mt-5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded-[12px] bg-pm-grund px-3 py-2.5" data-person-kopf>
+          {kreis}
+          <p className="text-[18px] font-bold text-pm-ink">{text}</p>
+          {zusatz}
+        </div>
+      );
+    }
+    if (schlicht) {
+      return (
+        <div className="-mx-4 mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 border-y border-pm-line bg-pm-grund px-4 py-2.5 [&+[data-field]]:border-t-0" data-person-kopf>
+          {kreis}
+          <p className="text-[18px] font-bold text-pm-ink">{text}</p>
+          {zusatz}
+        </div>
+      );
+    }
+    return zusatz ? (
+      <div className="flex flex-wrap items-center gap-x-3 pt-6 [&+[data-field]]:border-t-0 [&+[data-field]]:pt-3">
+        <p className={EYEBROW}>{text}</p>
+        {zusatz}
+      </div>
+    ) : (
+      <p className={`${EYEBROW} pt-6 [&+[data-field]]:border-t-0 [&+[data-field]]:pt-3`}>{text}</p>
+    );
+  };
+  // Kopf je betreuter Person (nur beim Ehepaar). Auf der Seite „Pflegebedarf“ lassen sich bei der zweiten Person die
+  // Antworten der ersten übernehmen: ein Paar teilt vieles, und niemand soll dieselben Antworten zweimal tippen.
+  const kopfPerson = (i: number, uebernehmbar = false) => zwei && personKopf(nameVon(i), i + 1, i === 1 && uebernehmbar ? (
+    <button
+      type="button"
+      onClick={uebernehme}
+      data-uebernehmen
+      className="-my-2 ml-auto inline-flex min-h-[44px] items-center text-left text-[15px] font-semibold text-pm-taupe-ink underline decoration-pm-taupe/40 underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pm-taupe"
+    >
+      Wie bei Person 1 übernehmen
+    </button>
+  ) : undefined);
+  // Gender of one cared-for person: alone on the entry page, otherwise first question of "Zur Person".
+  const geschlechtFeld = (i: number, onChange: (v: string) => void) => {
+    const feld = feldVon(i, 'geschlecht');
+    return (
+      <FormField feld={feld} label="Geschlecht" pflicht fehler={fehlerFuer(feld)}>
+        <ChipSelect invalid={!!fehlerFuer(feld)} value={a(feld)} onChange={onChange} options={['Männlich', 'Weiblich']} />
+      </FormField>
+    );
+  };
+  // „Mehrere möglich“ hinter der Frage, wo mehr als eine Antwort stehen bleibt.
+  const mehrfach = (frage: string, pflicht = false) => (
+    <>{frage}{pflicht && <span className="text-pm-error ml-1" aria-hidden="true">*</span>} <span className={`whitespace-nowrap font-normal text-pm-muted ${schlicht ? 'text-[15px]' : 'text-[13.5px]'}`}>Mehrere möglich</span></>
   );
 
-  // Telefonfeld im Minimal-Einstieg: EINMAL beim ersten Anzeigen von Schritt 3 entscheiden, nicht bei jeder Eingabe (Prüfung
-  // 09.11.2026: sonst verschwand das Feld bei einer Anfrage ohne Nummer nach der 8. Ziffer mitten im Tippen). Wer es einmal
-  // gesehen hat, behält es bis zum Absenden.
+  // „Kurz nachgefragt“: zwei Antworten passen nicht zusammen. Der Kunde ändert eine oder bestätigt mit „Stimmt so“;
+  // gesperrt wird nichts. Look wie der Hinweis im Fenster „Angebot prüfen“.
+  const [bestaetigt, setBestaetigt] = useState<ReadonlySet<string>>(() => new Set<string>());
+  const nachfrage = (id: string, text: ReactNode, aktion?: { text: string; tun: () => void }) => !bestaetigt.has(id) && (
+    <div className="mt-1 mb-3.5 rounded-2xl border border-pm-amber/40 bg-pm-amber-tint px-4 py-3.5" data-nachfrage={id} role="note">
+      <p className={`${schlicht ? 'text-[15.5px]' : 'text-[14.5px]'} leading-[1.45] text-pm-ink`}>
+        <b className="text-pm-amber-ink">Kurz nachgefragt: </b>{text}
+      </p>
+      <div className="mt-1 flex flex-wrap gap-x-5">
+        {aktion && (
+          <button type="button" onClick={aktion.tun}
+            className="inline-flex min-h-[44px] items-center text-[15px] font-bold text-pm-ink underline decoration-pm-amber/60 underline-offset-4">
+            {aktion.text}
+          </button>
+        )}
+        <button type="button" onClick={() => setBestaetigt(s => new Set([...s, id]))}
+          className="inline-flex min-h-[44px] items-center text-[15px] font-semibold text-pm-amber-ink underline decoration-pm-amber/60 underline-offset-4">
+          Stimmt so
+        </button>
+      </div>
+    </div>
+  );
+
+  // The empty row sits between the two halves, so the open list starts at this year minus 75 without a preselected year.
+  const jahrgaenge = useRef(geburtsjahre(new Date().getFullYear())).current;
+  const geburtsjahrFeld = (k: 'geburtsjahr' | 'p2_geburtsjahr') => {
+    const wert = patient[k];
+    const inListe = wert === '' || jahrgaenge.juenger.includes(wert) || jahrgaenge.aelter.includes(wert);
+    return (
+      <select
+        value={wert}
+        onChange={e => updatePatient(p => ({ ...p, [k]: e.target.value }))}
+        aria-label="Geburtsjahr"
+        aria-invalid={!!fehlerFuer(k)}
+        className={inputCls + ' max-w-[160px] tabular-nums' + (wert === '' ? (schlicht ? ' !text-pm-muted' : ' !text-pm-mute') : '') + (fehlerFuer(k) ? inputFehlerCls : '')}
+      >
+        {!inListe && <option>{wert}</option>}
+        {jahrgaenge.juenger.map(j => <option key={j}>{j}</option>)}
+        <option value="">Bitte wählen</option>
+        {jahrgaenge.aelter.map(j => <option key={j}>{j}</option>)}
+      </select>
+    );
+  };
+
+  // Telefonfeld im Minimal-Einstieg: EINMAL beim ersten Anzeigen des Schritts mit Start und Telefon entscheiden, nicht bei
+  // jeder Eingabe (Prüfung 09.11.2026: sonst verschwand das Feld bei einer Anfrage ohne Nummer nach der 8. Ziffer mitten im
+  // Tippen). Wer es einmal gesehen hat, behält es bis zum Absenden.
   const telefonFeld = useRef<boolean | null>(null);
-  if (step === 2 && telefonFeld.current === null) telefonFeld.current = !isPlausibleGermanPhone(patient.phone);
+  if (step === S_WUNSCH && telefonFeld.current === null) telefonFeld.current = !isPlausibleGermanPhone(patient.phone);
   const telefonZeigen = !schlicht || telefonFeld.current !== false;
 
-  const letzterSchritt = step === STEP_LABELS.length - 1;
-  // Schon abgeschickt (lokal oder laut mamamia aktiv) → nur Angaben ändern: kein erneutes
-  // „Bewerbungen erhalten", kein Satz über dem Knopf (Review 25.09.).
-  // `hasFinalSave` allein reicht nicht: Die erste Änderung überschreibt den
-  // lokalen Vermerk mit `_isDraft: true` (Review 25.09.).
-  const nurAenderung = hasFinalSave || !!schonAbgesendet || (mmCustomer?.status != null && mmCustomer.status !== 'draft');
   // Eingebettet trägt der Kasten Rand und Innenabstand (px-6, passend zur mitlaufenden Knopfleiste mit `ruhig`).
   const Rahmen: ElementType = eingebettet || schlicht ? 'div' : Card;
 
   // ── Feld-Messung (Registry #132, für Kunden unsichtbar) ──────────────────────────────────────────────────────────────
-  // Wo steigen Kunden im Patientenbogen aus? Gemeldet wird, ob das erste Feld überhaupt ins Bild kommt, welche Felder auf
-  // Seite 1 („Zur Person“) und Seite 3 („Einsatzort & Start“) angetippt werden, und welche Pflichtfelder bei „Weiter“
-  // fehlen (oben in `weiter`/`speichern`). Nur Schlüssel (`data-field`), nie ein eingegebener Wert. Die Refs halten die
-  // Listener stabil; die Sitzungs-Dedupe macht `reportLeadEvent`.
+  // Wo steigen Kunden im Patientenbogen aus? Gemeldet wird, ob das erste Feld überhaupt ins Bild kommt, welche Felder in den
+  // Seiten `FELD_MESSUNG` (Zur Person mit Einstieg, Wohnen mit Einsatzort, Start) angetippt werden, und welche Pflichtfelder bei
+  // „Weiter“ fehlen (oben in `weiter`/`speichern`). `schritt` ist die Seitennummer aus pflegesituation.ts (0–3, vier Seiten wie
+  // im Bogen davor). Nur Schlüssel (`data-field`), nie ein eingegebener Wert. Die Refs halten die Listener stabil; die
+  // Sitzungs-Dedupe macht `reportLeadEvent`.
   const messStand = useRef({ step, vorSpeichern: !nurAenderung, melden: onMesspunkt });
   messStand.current = { step, vorSpeichern: !nurAenderung, melden: onMesspunkt };
   // Kernmessung (Registry #144, Beschreibung unten): „Weiter“/„Speichern“ zur Hälfte im Bild.
@@ -923,7 +1103,7 @@ export const AngebotCard: FC<{
     if (!el) return;
     const beruehrt = (e: Event) => {
       const { step: s, vorSpeichern, melden } = messStand.current;
-      if (s !== 0 && s !== 2) return;
+      if (!FELD_MESSUNG.includes(s)) return;
       const feld = (e.target as Element | null)?.closest?.('[data-field]')?.getAttribute('data-field');
       if (feld) melden?.('feld_beruehrt', { schritt: s, feld, vor_speichern: vorSpeichern });
     };
@@ -956,38 +1136,49 @@ export const AngebotCard: FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Minimal-Einstieg (Registry #147): erste Seite = erste Hälfte von Schritt 1 (siehe `einstiegSeite`).
-  const einstiegAktiv = schlicht && einstieg;
-  const einstiegFertig = () => { setFehlerZeigen(false); setEinstieg(false); scrollToFormTop(); };
-  // Ehepaar: beide Personen auf der Einstiegsseite (statt „Person 1“ allein, das las sich holprig).
-  const einstiegOffen = [!patient.geschlecht && 'geschlecht', zwei && !patient.p2_geschlecht && 'p2_geschlecht'].filter(Boolean) as string[];
+  // Minimal-Einstieg (Registry #147): erste Seite = das Geschlecht je Person (siehe `einstiegSeite`).
+  // Danach folgt die zweite Hälfte derselben Seite („Zur Person“).
+  const einstiegFertig = () => {
+    setFehlerZeigen(false);
+    setEinstieg(false);
+    scrollToFormTop();
+  };
+  const einstiegOffen: string[] = personen.map(i => feldVon(i, 'geschlecht')).filter(k => !a(k));
   // Hinweis im Format von `navHinweis` („Geschlecht fehlt“, „2 Angaben offen: …“).
-  const einstiegName = (k: string) => (zwei ? `${FIELD_LABELS.geschlecht} (Person ${k === 'geschlecht' ? 1 : 2})` : FIELD_LABELS.geschlecht);
   const einstiegHinweis = fehlerZeigen && einstiegOffen.length
-    ? (einstiegOffen.length === 1 ? `${einstiegName(einstiegOffen[0])} fehlt` : `${einstiegOffen.length} Angaben offen: ${einstiegOffen.map(einstiegName).join(', ')}`)
+    ? (einstiegOffen.length === 1 ? `${feldName(einstiegOffen[0])} fehlt` : `${einstiegOffen.length} Angaben offen: ${einstiegOffen.map(feldName).join(', ')}`)
     : null;
   const einstiegWeiter = () => {
     if (einstiegOffen.length === 0) { einstiegFertig(); return; }
-    onMesspunkt?.('weiter_blockiert', { schritt: 0, offen: einstiegOffen, vor_speichern: !nurAenderung });
+    onMesspunkt?.('weiter_blockiert', { schritt: S_PERSON, offen: einstiegOffen, vor_speichern: !nurAenderung });
     setFehlerZeigen(true);
     zumErstenFehler();
   };
-  // Nach der Antwort kurz die Auswahl zeigen, dann von selbst weiter (wie die Frage im Kostenrechner); beim Ehepaar erst, wenn
-  // beide beantwortet sind.
-  const einstiegGewaehlt = (k: 'geschlecht' | 'p2_geschlecht', v: string) => {
-    updatePatient(p => ({ ...p, [k]: v }));
-    const anderes = k === 'geschlecht' ? (!zwei || !!patient.p2_geschlecht) : !!patient.geschlecht;
-    if (v && anderes) window.setTimeout(einstiegFertig, 350);
+  // Nach der Antwort kurz die Auswahl zeigen, dann von selbst weiter (wie die Frage im Kostenrechner). Wer in der Zeit
+  // noch umwählt oder abwählt, startet die Frist neu bzw. bleibt auf der Seite.
+  const einstiegFrist = useRef<number | null>(null);
+  const einstiegGewaehlt = (i: number, v: string) => {
+    setze(feldVon(i, 'geschlecht'), v);
+    const danach = personen.map(j => (j === i ? v : a(feldVon(j, 'geschlecht'))));
+    if (einstiegFrist.current !== null) window.clearTimeout(einstiegFrist.current);
+    // A couple moves on once both persons are answered.
+    einstiegFrist.current = danach.every(Boolean) ? window.setTimeout(einstiegFertig, 350) : null;
   };
-  // Nur Änderungen des Kunden: Vorbelegung und Nachladen aus mamamia laufen ohne userDirty.
+  useEffect(() => () => { if (einstiegFrist.current !== null) window.clearTimeout(einstiegFrist.current); }, []);
+  // Nur Änderungen des Kunden: Vorbelegung und Nachladen aus mamamia laufen ohne userDirty. Nicht gemeldet werden die
+  // bisherigen Felder, die aus einer neuen Antwort folgen (`ABGELEITET`), und Vorauswahlen, die der Kunde noch nicht berührt hat.
   const letzterPatient = useRef(patient);
   useEffect(() => {
     const vorher = letzterPatient.current;
     letzterPatient.current = patient;
     if (!userDirty.current) return;
     const { step: s, vorSpeichern, melden } = messStand.current;
-    neuBelegteFelder(vorher, patient).forEach(feld => melden?.('feld_gewaehlt', { schritt: s, feld, vor_speichern: vorSpeichern }));
+    neuBelegteFelder(vorher, patient)
+      .forEach(feld => melden?.('feld_gewaehlt', { schritt: s, feld, vor_speichern: vorSpeichern }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patient]);
+
+  const tiere = liste(patient.tiere, ',');
 
   return (
     <div ref={patientFormRef} id="pflegesituation-formular" data-schritt={step} className="scroll-mt-16">
@@ -1002,7 +1193,7 @@ export const AngebotCard: FC<{
             {step === 0 && kopf.zeile && <p className="mt-1.5 text-[15px] leading-[1.45] text-pm-body">{kopf.zeile}</p>}
           </div>
         )}
-        <Rahmen className={schlicht ? (kopf?.aussen ? `rounded-card bg-white px-4 shadow-lift ring-[1.5px] ring-pm-taupe-light [&_[data-knopfleiste]]:border-t-0 [&_[data-mess=weiter]]:!bg-pm-green [&_[role=progressbar]>span]:!bg-pm-green [&_[role=progressbar]]:!bg-pm-chip` : 'rounded-card bg-white px-4 shadow-lift ring-1 ring-pm-coral/20') : eingebettet ? 'pt-4' : 'px-5 pt-5'}>
+        <Rahmen className={schlicht ? (kopf?.aussen ? `rounded-card bg-white px-4 shadow-lift ring-1 ring-pm-taupe-light/60 [&_[data-knopfleiste]]:border-t-0 [&_[data-mess=weiter]]:!bg-pm-green [&_[role=progressbar]>span]:!bg-pm-green [&_[role=progressbar]]:!bg-pm-chip` : 'rounded-card bg-white px-4 shadow-lift ring-1 ring-pm-coral/20') : eingebettet ? 'pt-4' : 'px-5 pt-5'}>
           {/* Minimal-Einstieg: Kopf der Karte mit Personenzahl und Fortschritt auf pm-paper, Karte mit Schatten und Taupe-Rahmen
               (bis 13.11.2026 Titel, Satz und Fortschritt auf hellem Koralle-Grund). Ohne `overflow-hidden`: der Kalender klappt
               über den Kartenrand. */}
@@ -1031,7 +1222,7 @@ export const AngebotCard: FC<{
             schlicht={schlicht}
             // Einstiegsseite = erste Hälfte von Schritt 1 (Martin 08.11.: „man sieht jetzt nicht, wie viele Schritte wir da
             // haben … das würde ich schon irgendwie einblenden“).
-            anteil={einstiegAktiv ? 0.5 / STEP_LABELS.length : undefined}
+            anteil={einstiegAktiv ? 0.5 / SEITEN.length : undefined}
             onZurueck={schlicht ? (step > 0 ? zurueck : einstiegSeite && !einstiegAktiv ? () => { setFehlerZeigen(false); setEinstieg(true); scrollToFormTop(); } : undefined) : undefined}
           />
           </div>
@@ -1039,175 +1230,106 @@ export const AngebotCard: FC<{
           {/* Minimal-Einstieg: Felder etwas enger (Martin 08.11.: „die Abstände … einen Tick verkleinern“), 14 statt 18 px. */}
           <FormLesbar.Provider value={schlicht}>
           <div className={schlicht ? `mt-2 [&_[data-field]]:pb-[14px] [&_[data-field]:not(:first-child)]:pt-[14px]${personenImKopf ? ' mt-3 [&_[data-field]]:border-t-0 [&>[data-person-kopf]:first-child]:mt-0' : ''}` : 'mt-2'}>
-            {/* ── Einstieg (Minimal), erste Hälfte von Schritt 1: Anzahl (fest, preisrelevant) und Geschlecht, Wortlaut wie bisher
-                (Martin 08.11.: „Personen … können wir nicht ändern. Weil das preisrelevant ist … dann fragst du noch ein
-                Geschlecht“). Die letzte Antwort führt von selbst weiter. ── */}
-            {step === 0 && einstiegAktiv && (
+            {/* ── Einstieg (Minimal), erste Hälfte von Schritt 1: EINE Frage zum Antippen (das Geschlecht, beim Ehepaar je
+                Person), die Antwort führt von selbst weiter. ── */}
+            {step === S_PERSON && einstiegAktiv && (
               <>
                 {!personenImKopf && (
                 <FormField feld="anzahl" label="Anzahl zu betreuender Personen" hinweis={schlicht ? festHinweis('anzahl') : undefined}>
                   {festWert('anzahl', patient.anzahl === '2' ? '2 Personen' : '1 Person')}
                 </FormField>
                 )}
-                {(zwei ? (['geschlecht', 'p2_geschlecht'] as const) : (['geschlecht'] as const)).map((k, i) => (
-                  <Fragment key={k}>
-                    {zwei && personKopf(`Person ${i + 1}`)}
-                    <FormField feld={k} label="Geschlecht" pflicht fehler={fehlerFuer(k)}>
-                      <ChipSelect invalid={!!fehlerFuer(k)} value={patient[k]} onChange={v => einstiegGewaehlt(k, v)}
-                        options={['Männlich', 'Weiblich']} />
-                    </FormField>
+                {personen.map(i => (
+                  <Fragment key={i}>
+                    {kopfPerson(i)}
+                    {geschlechtFeld(i, v => einstiegGewaehlt(i, v))}
                   </Fragment>
                 ))}
               </>
             )}
-            {/* ── Step 1: Zur Person ── */}
-            {step === 0 && !einstiegAktiv && (
-              <>
-                {!(schlicht && einstiegSeite) && !personenImKopf && (
-                <FormField feld="anzahl" label="Anzahl zu betreuender Personen" hinweis={schlicht ? festHinweis('anzahl') : undefined}>
-                  {festWert('anzahl', patient.anzahl === '2' ? '2 Personen' : '1 Person')}
-                </FormField>
-                )}
-
-                {zwei && personKopf('Person 1')}
-                {/* Nach der Einstiegsseite steht das Geschlecht schon fest; ändern geht über „Zurück“. */}
-                {!(schlicht && einstiegSeite) && (
-                <FormField feld="geschlecht" label="Geschlecht" pflicht fehler={fehlerFuer('geschlecht')}>
-                  <ChipSelect invalid={!!fehlerFuer('geschlecht')} value={patient.geschlecht} onChange={v => updatePatient(p=>({...p,geschlecht:v}))}
-                    options={['Männlich','Weiblich']} />
-                </FormField>
-                )}
-                <FormField feld="geburtsjahr" label="Geburtsjahr" fehler={fehlerFuer('geburtsjahr')}>
-                  {geburtsjahrFeld('geburtsjahr')}
-                </FormField>
-                <FormField feld="gewicht" label="Gewicht in kg">
-                  <ChipSelect value={patient.gewicht} onChange={v => updatePatient(p=>({...p,gewicht:v}))}
-                    options={GEWICHT} labels={GEWICHT_KURZ} />
-                </FormField>
-                <FormField feld="groesse" label="Größe in cm">
-                  <ChipSelect value={patient.groesse} onChange={v => updatePatient(p=>({...p,groesse:v}))}
-                    options={GROESSE} labels={GROESSE_KURZ} />
-                </FormField>
-                <FormField feld="pflegegrad" label="Pflegegrad">
-                  <ChipSelect value={patient.pflegegrad} onChange={v => updatePatient(p=>({...p,pflegegrad:v}))}
-                    options={PFLEGEGRAD} labels={PFLEGEGRAD_KURZ} />
-                </FormField>
-
-                {zwei && (
-                  <>
-                    {personKopf('Person 2')}
-                    {!(schlicht && einstiegSeite) && (
-                    <FormField feld="p2_geschlecht" label="Geschlecht" pflicht fehler={fehlerFuer('p2_geschlecht')}>
-                      <ChipSelect invalid={!!fehlerFuer('p2_geschlecht')} value={patient.p2_geschlecht} onChange={v => updatePatient(p=>({...p,p2_geschlecht:v}))}
-                        options={['Männlich','Weiblich']} />
-                    </FormField>
-                    )}
-                    <FormField feld="p2_geburtsjahr" label="Geburtsjahr" fehler={fehlerFuer('p2_geburtsjahr')}>
-                      {geburtsjahrFeld('p2_geburtsjahr')}
-                    </FormField>
-                    <FormField feld="p2_gewicht" label="Gewicht in kg">
-                      <ChipSelect value={patient.p2_gewicht} onChange={v => updatePatient(p=>({...p,p2_gewicht:v}))}
-                        options={GEWICHT} labels={GEWICHT_KURZ} />
-                    </FormField>
-                    <FormField feld="p2_groesse" label="Größe in cm">
-                      <ChipSelect value={patient.p2_groesse} onChange={v => updatePatient(p=>({...p,p2_groesse:v}))}
-                        options={GROESSE} labels={GROESSE_KURZ} />
-                    </FormField>
-                    <FormField feld="p2_pflegegrad" label="Pflegegrad">
-                      <ChipSelect value={patient.p2_pflegegrad} onChange={v => updatePatient(p=>({...p,p2_pflegegrad:v}))}
-                        options={PFLEGEGRAD} labels={PFLEGEGRAD_KURZ} />
-                    </FormField>
-                  </>
-                )}
-              </>
+            {/* ── Seite 1: Zur Person ── */}
+            {step === S_PERSON && !einstiegAktiv && !(schlicht && einstiegSeite) && !personenImKopf && (
+              <FormField feld="anzahl" label="Anzahl zu betreuender Personen" hinweis={schlicht ? festHinweis('anzahl') : undefined}>
+                {festWert('anzahl', patient.anzahl === '2' ? '2 Personen' : '1 Person')}
+              </FormField>
             )}
-
-            {/* ── Step 2: Pflegebedarf ── */}
-            {step === 1 && (
-              <>
-                {zwei && personKopf('Person 1')}
-                <FormField feld="mobilitaet" label="Mobilität" zeile={schlicht && 'frei'} hinweis={schlicht ? festHinweis('mobilitaet') : undefined}>
-                  {festWert('mobilitaet', patient.mobilitaet)}
-                </FormField>
-                <FormField feld="heben" label="Heben erforderlich?" pflicht fehler={fehlerFuer('heben')}>
-                  <ChipSelect invalid={!!fehlerFuer('heben')} value={patient.heben} onChange={v => updatePatient(p=>({...p,heben:v}))}
-                    options={['Ja','Nein']} />
-                </FormField>
-                <FormField feld="demenz" label="Demenz" pflicht fehler={fehlerFuer('demenz')}>
-                  <ChipSelect invalid={!!fehlerFuer('demenz')} value={patient.demenz} onChange={v => updatePatient(p=>({...p,demenz:v}))}
-                    options={DEMENZ} />
-                </FormField>
-                <FormField feld="nacht" label="Nachteinsätze" zeile={schlicht && 'frei'} hinweis={schlicht ? festHinweis('nacht') : undefined}>
-                  {festWert('nacht', patient.nacht)}
-                </FormField>
-                {patient.nacht !== '' && patient.nacht !== 'Nein' && (
-                  <FormField feld="nachtDetail" label="Was ist in der Nacht zu tun?">
-                    {schlicht ? (
-                      <VorschlagText wert={patient.nachtDetail} onWert={t => updatePatient(p => ({ ...p, nachtDetail: t }))}
-                      vorschlaege={VORSCHLAEGE.nacht} name="Was ist in der Nacht zu tun?" feldKlasse={inputCls} />
-                    ) : (
-                    <input value={patient.nachtDetail} onChange={set('nachtDetail')}
-                      placeholder="z. B. Toilettengang, Umlagern" className={inputCls} />
-                    )}
+            {step === S_PERSON && !einstiegAktiv && personen.map(i => {
+              const k = (f: PersonFeld) => feldVon(i, f);
+              return (
+                <Fragment key={i}>
+                  {kopfPerson(i)}
+                  {/* Nach der Einstiegsseite steht das Geschlecht schon fest; ändern geht über „Zurück“. */}
+                  {!(schlicht && einstiegSeite) && geschlechtFeld(i, v => setze(k('geschlecht'), v))}
+                  <FormField feld={k('geburtsjahr')} label="Geburtsjahr" fehler={fehlerFuer(k('geburtsjahr'))}>
+                    {geburtsjahrFeld(i === 0 ? 'geburtsjahr' : 'p2_geburtsjahr')}
                   </FormField>
-                )}
-                <FormField feld="inkontinenz" label="Inkontinenz">
-                  <ChipSelect value={patient.inkontinenz} onChange={v => updatePatient(p=>({...p,inkontinenz:v}))}
-                    options={INKONTINENZ} />
-                </FormField>
+                  <FormField feld={k('gewicht')} label="Ungefähres Gewicht in kg"
+                    hinweis="Wichtig, wenn beim Aufstehen geholfen werden muss. Eine Schätzung reicht.">
+                    <ChipSelect value={a(k('gewicht'))} onChange={v => setze(k('gewicht'), v)} options={GEWICHT} labels={GEWICHT_KURZ} />
+                  </FormField>
+                  {/* Die Größe fragt die Beraterin (Martin 09.12.2026). */}
+                  <FormField feld={k('pflegegrad')} label="Pflegegrad">
+                    <ChipSelect value={a(k('pflegegrad'))} onChange={v => setze(k('pflegegrad'), v)} options={PFLEGEGRAD} labels={PFLEGEGRAD_KURZ} />
+                  </FormField>
+                </Fragment>
+              );
+            })}
 
-                {zwei && (
-                  <>
-                    {personKopf('Person 2')}
-                    <FormField feld="p2_mobilitaet" label="Mobilität" pflicht fehler={fehlerFuer('p2_mobilitaet')}>
-                      <ChipSelect invalid={!!fehlerFuer('p2_mobilitaet')} value={patient.p2_mobilitaet} onChange={v => updatePatient(p=>({...p,p2_mobilitaet:v}))}
-                        options={['Vollständig mobil','Am Gehstock','Rollatorfähig','Rollstuhlfähig','Bettlägerig']} />
-                    </FormField>
-                    <FormField feld="p2_heben" label="Heben erforderlich?" pflicht fehler={fehlerFuer('p2_heben')}>
-                      <ChipSelect invalid={!!fehlerFuer('p2_heben')} value={patient.p2_heben} onChange={v => updatePatient(p=>({...p,p2_heben:v}))}
-                        options={['Ja','Nein']} />
-                    </FormField>
-                    <FormField feld="p2_demenz" label="Demenz" pflicht fehler={fehlerFuer('p2_demenz')}>
-                      <ChipSelect invalid={!!fehlerFuer('p2_demenz')} value={patient.p2_demenz} onChange={v => updatePatient(p=>({...p,p2_demenz:v}))}
-                        options={DEMENZ} />
-                    </FormField>
-                    <FormField feld="p2_nacht" label="Nachteinsätze" pflicht fehler={fehlerFuer('p2_nacht')}>
-                      <ChipSelect invalid={!!fehlerFuer('p2_nacht')} value={patient.p2_nacht} onChange={v => updatePatient(p=>({...p,p2_nacht:v}))}
-                        options={['Nein','Bis zu 1 Mal','1–2 Mal','Mehr als 2']} />
-                    </FormField>
-                    {patient.p2_nacht !== '' && patient.p2_nacht !== 'Nein' && (
-                      <FormField feld="p2_nachtDetail" label="Was ist in der Nacht zu tun?">
-                        {schlicht ? (
-                          <VorschlagText wert={patient.p2_nachtDetail} onWert={t => updatePatient(p => ({ ...p, p2_nachtDetail: t }))}
-                      vorschlaege={VORSCHLAEGE.nacht} name="Was ist in der Nacht zu tun? (Person 2)" feldKlasse={inputCls} />
-                        ) : (
-                        <input value={patient.p2_nachtDetail} onChange={set('p2_nachtDetail')}
-                          placeholder="z. B. Toilettengang, Umlagern" className={inputCls} />
-                        )}
-                      </FormField>
-                    )}
-                    <FormField feld="p2_inkontinenz" label="Inkontinenz">
-                      <ChipSelect value={patient.p2_inkontinenz} onChange={v => updatePatient(p=>({...p,p2_inkontinenz:v}))}
-                        options={INKONTINENZ} />
-                    </FormField>
-                  </>
-                )}
-
-                <FormField feld="diagnosen" label="Weitere Diagnosen">
-                  {schlicht ? (
-                    <VorschlagText wert={patient.diagnosen} onWert={t => updatePatient(p => ({ ...p, diagnosen: t }))}
-                      vorschlaege={VORSCHLAEGE.diagnosen} name="Weitere Diagnosen" feldKlasse={inputCls} />
+            {/* ── Seite 2: Pflegebedarf (je Person: Mobilität, Heben, Kontinenz, Gedächtnis, Nacht). Wie genau geholfen wird,
+                Erkrankungen und Besonderheiten fragt die Beraterin (Martin 09.12.2026). ── */}
+            {step === S_PFLEGE && personen.map(i => {
+              const k = (f: PersonFeld) => feldVon(i, f);
+              const mob = a(k('mobilitaet'));
+              const demenz = a(k('demenz'));
+              const nacht = a(k('nacht'));
+              return (
+                <Fragment key={i}>
+                  {kopfPerson(i, true)}
+                  {/* Person 1: aus der Anfrage, bestimmt den Preis und steht fest. */}
+                  {i === 0 ? (
+                  <FormField feld="mobilitaet" label="Mobilität" zeile={schlicht && 'frei'} hinweis={schlicht ? festHinweis('mobilitaet') : undefined}>
+                    {festWert('mobilitaet', MOBILITAET_ANZEIGE[patient.mobilitaet] ?? patient.mobilitaet)}
+                  </FormField>
                   ) : (
-                  <textarea value={patient.diagnosen} onChange={set('diagnosen')}
-                    placeholder="z. B. Parkinson, Herzinsuffizienz, Diabetes"
-                    rows={2} className={`${inputCls} resize-none`} />
+                  <FormField feld="p2_mobilitaet" label="Wie bewegt sich die Person in der Wohnung?" pflicht fehler={fehlerFuer('p2_mobilitaet')}>
+                    <ChipSelect invalid={!!fehlerFuer('p2_mobilitaet')} value={mob} onChange={v => waehleMobilitaet(1, v)}
+                      options={mitWert(MOBILITAET, mob)} labels={MOBILITAET_ANZEIGE} />
+                  </FormField>
                   )}
-                </FormField>
-              </>
-            )}
+                  {/* Ja/Nein wie im Bogen davor, nur bei Personen, die nicht ohne Hilfe laufen. */}
+                  {nichtMobil(mob) && (
+                    <FormField feld={k('heben')} label="Heben erforderlich?" pflicht fehler={fehlerFuer(k('heben'))}>
+                      <ChipSelect invalid={!!fehlerFuer(k('heben'))} value={a(k('heben'))} onChange={v => waehle(i, 'heben', v)}
+                        options={['Ja', 'Nein']} />
+                    </FormField>
+                  )}
+                  <FormField feld={k('inkontinenz')} label="Kann die Person Blase und Darm kontrollieren?">
+                    <ChipSelect value={a(k('inkontinenz'))} onChange={v => setze(k('inkontinenz'), v)}
+                      options={mitWert(INKONTINENZ, a(k('inkontinenz')))} labels={INKONTINENZ_ANZEIGE} />
+                  </FormField>
+                  <FormField feld={k('demenz')} label="Wie sind Gedächtnis und Orientierung?" pflicht fehler={fehlerFuer(k('demenz'))}>
+                    <ChipSelect invalid={!!fehlerFuer(k('demenz'))} value={demenz} onChange={v => waehle(i, 'demenz', v)}
+                      options={mitWert(DEMENZ, demenz)} labels={DEMENZ_ANZEIGE} spalten={2} />
+                  </FormField>
+                  {/* Nacht: entfällt bei einer Person ohne Nachteinsätze (`nachtOffen`). Person 1 steht aus der Anfrage fest. */}
+                  {nachtZeigen && (i === 0 ? (
+                  <FormField feld="nacht" label="Nachteinsätze" zeile={schlicht && 'frei'} hinweis={schlicht ? festHinweis('nacht') : undefined}>
+                    {festWert('nacht', NACHT_ANZEIGE[patient.nacht] ?? patient.nacht)}
+                  </FormField>
+                  ) : (
+                  <FormField feld="p2_nacht" label="Wie oft muss nachts jemand aufstehen?" pflicht fehler={fehlerFuer('p2_nacht')}
+                    hinweis="Denken Sie an die letzten Nächte, nicht an eine ruhige.">
+                    <ChipSelect invalid={!!fehlerFuer('p2_nacht')} value={nacht} onChange={v => waehle(1, 'nacht', v)}
+                      options={mitWert(NACHT, nacht)} labels={NACHT_ANZEIGE} />
+                  </FormField>
+                  ))}
+                </Fragment>
+              );
+            })}
+            {/* Ob ein Pflegedienst kommt, fragt die Beraterin (Martin 09.12.2026). */}
 
-            {/* ── Step 3: Einsatzort & Start ── */}
-            {step === 2 && (
+            {/* ── Seite 3: Wohnen & Haushalt (Einsatzort zuerst, wie im Bogen davor) ── */}
+            {step === S_ZUHAUSE && (
               <>
                 <FormField feld="plz" label="Einsatzort" pflicht fehler={fehlerFuer('plz')}>
                   <div className="relative">
@@ -1250,40 +1372,30 @@ export const AngebotCard: FC<{
                 <FormField feld="haushalt" label="Weitere Personen im Haushalt" hinweis={schlicht ? festHinweis('haushalt') : undefined}>
                   {festWert('haushalt', patient.haushalt || <span className="text-pm-mute">Nicht angegeben</span>)}
                 </FormField>
-                <FormField feld="familieNahe" label="Familie in der Nähe (bis 20 km)">
-                  <ChipSelect value={patient.familieNahe} onChange={v => updatePatient(p=>({...p,familieNahe:v}))}
-                    options={['Ja','Nein']} />
+                <FormField feld="urbanisierung" label="Wo liegt die Wohnung?" pflicht fehler={fehlerFuer('urbanisierung')}>
+                  <ChipSelect invalid={!!fehlerFuer('urbanisierung')} value={patient.urbanisierung} onChange={v => setze('urbanisierung', v)}
+                    options={mitWert(LAGE, patient.urbanisierung)} />
                 </FormField>
-                <FormField feld="urbanisierung" label="Lage" pflicht fehler={fehlerFuer('urbanisierung')}>
-                  <ChipSelect invalid={!!fehlerFuer('urbanisierung')} value={patient.urbanisierung} onChange={v => updatePatient(p=>({...p,urbanisierung:v}))}
-                    options={['Großstadt','Kleinstadt','Dorf/Land']} />
+                <FormField feld="wohnungstyp" label={zwei ? 'Wie wohnen die betreuten Personen?' : 'Wie wohnt die betreute Person?'} pflicht fehler={fehlerFuer('wohnungstyp')}>
+                  <ChipSelect invalid={!!fehlerFuer('wohnungstyp')} value={patient.wohnungstyp} onChange={v => setze('wohnungstyp', v)}
+                    options={mitWert(WOHNFORM, patient.wohnungstyp)} labels={WOHNFORM_ANZEIGE} />
                 </FormField>
-                <FormField feld="wohnungstyp" label="Wohnungstyp" pflicht fehler={fehlerFuer('wohnungstyp')}>
-                  <ChipSelect invalid={!!fehlerFuer('wohnungstyp')} value={patient.wohnungstyp} onChange={v => updatePatient(p=>({...p,wohnungstyp:v}))}
-                    options={['Einfamilienhaus','Wohnung in Mehrfamilienhaus','Andere']} />
+                <FormField feld="unterbringung" label={`Wo wohnt die ${KRAFT}?`} pflicht={!nurAenderung} fehler={fehlerFuer('unterbringung')}
+                  hinweis="Ein eigenes, möbliertes Zimmer ist Voraussetzung.">
+                  <ChipSelect invalid={!!fehlerFuer('unterbringung')} value={patient.unterbringung} onChange={v => setze('unterbringung', v)}
+                    options={mitWert(UNTERBRINGUNG, patient.unterbringung)} labels={UNTERBRINGUNG_ANZEIGE} spalten={2} />
                 </FormField>
-                {/* SA-Gruppierung: Unterbringung → Haustiere → Badezimmer →
-                    Internet; „Pflegedienst kommt?" wohnt wie bei SA im
-                    Schritt „Wünsche & Aufgaben". */}
-                <FormField feld="unterbringung" label="Unterbringung der Pflegekraft">
-                  <ChipSelect value={patient.unterbringung} onChange={v => updatePatient(p=>({...p,unterbringung:v}))}
-                    options={['Zimmer in den Räumlichkeiten','Gesamter Bereich','Zimmer extern','Bereich extern']} />
+                {/* Ausstattung der Unterkunft, Familie in der Nähe, Aufgaben und Einkäufe fragt die Beraterin (Martin 09.12.2026). */}
+                <FormField feld="tiere" label={mehrfach('Gibt es Haustiere im Haushalt?')}>
+                  <ChipMulti werte={tiere} onChange={w => setze('tiere', alsText(w, ','))} options={TIERE} exklusiv={['Keine']} />
                 </FormField>
-                <FormField feld="tiere" label="Haustiere">
-                  <ChipSelect value={patient.tiere} onChange={v => updatePatient(p=>({...p,tiere:v}))}
-                    options={['Keine','Hund','Katze','Andere']} />
-                </FormField>
-                <FormField feld="badezimmer" label="Eigenes Badezimmer">
-                  <ChipSelect value={patient.badezimmer} onChange={v => updatePatient(p=>({...p,badezimmer:v}))}
-                    options={['Ja','Nein']} />
-                </FormField>
-                <FormField feld="internet" label="Internet vorhanden?">
-                  <ChipSelect value={patient.internet} onChange={v => updatePatient(p=>({...p,internet:v}))}
-                    options={['Ja','Nein']} />
-                </FormField>
+              </>
+            )}
 
-                {/* Startdatum am Ende von „Einsatzort" (Martin, 11.08.): Ort und
-                    Termin sind beides Rahmendaten des Einsatzes. Das Feld bleibt
+            {/* ── Seite 4: Wünsche & Start ── */}
+            {step === S_WUNSCH && (
+              <>
+                {/* Startdatum (Martin, 11.08.): Das Feld bleibt
                     Pflicht und bleibt LEER — bewusst nicht aus `arrival_at`
                     vorbelegt: Der Kostenrechner fragt den Termin nicht ab, der
                     Onboard-Wert ist eine Schätzung, und ein vorbelegtes Datum
@@ -1355,13 +1467,7 @@ export const AngebotCard: FC<{
                   />
                 </FormField>
                 )}
-              </>
-            )}
-
-            {/* ── Step 4: Wünsche & Aufgaben ── */}
-            {step === 3 && (
-              <>
-                <FormField feld="wunschGeschlecht" label="Gewünschtes Geschlecht der Pflegekraft" pflicht fehler={fehlerFuer('wunschGeschlecht')}>
+                <FormField feld="wunschGeschlecht" label={`Gewünschtes Geschlecht der ${KRAFT}`} pflicht fehler={fehlerFuer('wunschGeschlecht')}>
                   <ChipSelect invalid={!!fehlerFuer('wunschGeschlecht')} value={patient.wunschGeschlecht} onChange={v => updatePatient(p=>({...p,wunschGeschlecht:v}))}
                     options={['Egal','Weiblich','Männlich']} />
                 </FormField>
@@ -1370,87 +1476,29 @@ export const AngebotCard: FC<{
                   {festWert('sprache', germanySkillLabel(mmCustomer?.customer_caregiver_wish?.germany_skill) || '—')}
                 </FormField>
                 )}
-                <FormField feld="fuehrerschein" label="Führerschein erforderlich?" pflicht fehler={fehlerFuer('fuehrerschein')}>
+                <FormField feld="fuehrerschein" label={`Braucht die ${KRAFT} einen Führerschein?`} pflicht fehler={fehlerFuer('fuehrerschein')}>
                   <ChipSelect invalid={!!fehlerFuer('fuehrerschein')} value={patient.fuehrerschein}
                     onChange={v => updatePatient(p => ({ ...p, fuehrerschein: v, wunschGetriebe: v === 'Nein' ? '' : p.wunschGetriebe }))}
-                    options={['Ja', 'Nein']} />
+                    options={['Ja', 'Nein']} labels={FUEHRERSCHEIN_ANZEIGE} spalten={2} />
                 </FormField>
+                {enthaeltVorschlag(patient.aufgaben, AUFGABE_AUTO) && patient.fuehrerschein !== 'Ja' && nachfrage('fahren', (
+                  <>Die {KRAFT} soll Auto fahren. Dann braucht sie einen Führerschein.</>
+                ), { text: 'Führerschein: Ja, unbedingt', tun: () => setze('fuehrerschein', 'Ja') })}
+                {/* Automatik oder Schaltung: sagt, welches Auto im Haushalt steht (Martin 12/2026: „manche fahren nur Automatik,
+                    manche nur Schalter“). */}
                 {patient.fuehrerschein === 'Ja' && (
-                  <FormField feld="wunschGetriebe" label="Getriebe">
+                  <FormField feld="wunschGetriebe" label={`Welches Auto soll die ${KRAFT} fahren?`}
+                    hinweis="Viele Betreuungskräfte fahren nur Automatik oder nur Schaltung.">
                     <ChipSelect value={patient.wunschGetriebe}
                       onChange={v => updatePatient(p => ({ ...p, wunschGetriebe: v }))}
-                      options={['Automatik', 'Schaltung', 'Egal']} />
+                      options={mitWert(GETRIEBE, patient.wunschGetriebe)} />
                   </FormField>
                 )}
-                <FormField feld="rauchen" label="Darf die Pflegekraft rauchen?">
+                <FormField feld="rauchen" label={`Darf die ${KRAFT} rauchen?`}>
                   <ChipSelect value={patient.rauchen} onChange={v => updatePatient(p=>({...p,rauchen:v}))}
-                    options={['Ja (nur Draußen)','Nein']} labels={{ 'Ja (nur Draußen)': 'Ja, nur draußen' }} />
+                    options={mitWert(RAUCHEN_PK, patient.rauchen)} labels={RAUCHEN_PK_ANZEIGE} spalten={3} />
                 </FormField>
-                <FormField feld="sonstigeWuensche" label="Sonstige Wünsche">
-                  {schlicht ? (
-                    <VorschlagText wert={patient.sonstigeWuensche} onWert={t => updatePatient(p => ({ ...p, sonstigeWuensche: t }))}
-                      // „Erfahrung mit Demenz“ nur bei Demenz, „tierlieb“ nur mit Haustieren (stehen sie schon im Text, bleiben sie zum Abwählen).
-                      vorschlaege={passendeVorschlaege(VORSCHLAEGE.wuensche, patient.sonstigeWuensche, [
-                        ...([patient.demenz, patient.anzahl === '2' ? patient.p2_demenz : ''].some(d => d && d !== 'Nein') ? [] : ['Erfahrung mit Demenz']),
-                        ...(patient.tiere === 'Keine' ? ['tierlieb'] : []),
-                      ])}
-                      name="Sonstige Wünsche" feldKlasse={inputCls} />
-                  ) : (
-                  <textarea value={patient.sonstigeWuensche} onChange={set('sonstigeWuensche')}
-                    placeholder="z. B. Erfahrung mit Demenz, ruhige Person, tierlieb"
-                    rows={2} className={`${inputCls} resize-none`} />
-                  )}
-                </FormField>
-
-                {/* SA-Gruppierung „Aufgaben & Pflegedienst" — Pflegedienst ist
-                    aus der Wohnsituation hierher gezogen (wie im SA-Wizard). */}
-                {personKopf('Aufgaben & Pflegedienst')}
-                <FormField feld="pflegedienst" label="Kommt ein Pflegedienst?">
-                  <ChipSelect value={patient.pflegedienst} onChange={v => updatePatient(p=>{
-                    // When user switches to 'Nein', clear the follow-ups so
-                    // a stale frequency/tasks selection doesn't sneak into
-                    // the Mamamia description string on save.
-                    const next = { ...p, pflegedienst: v };
-                    if (v === 'Nein') {
-                      next.pflegedienstHaeufigkeit = '';
-                      next.pflegedienstAufgaben = '';
-                    }
-                    return next;
-                  })}
-                    options={['Ja','Nein','Geplant']} />
-                </FormField>
-                {/* Pflegedienst-Zusatzfelder (Häufigkeit/Aufgaben) entfernt —
-                    unnötige Hürde (Martin, 2026-07-08); Standard-Text kommt vom Mapper. */}
-                <FormField feld="einkaeufe" label="Muss die Pflegekraft Einkäufe erledigen?">
-                  <ChipSelect value={patient.einkaeufe} onChange={v => updatePatient(p => {
-                    // Beim Wechsel auf 'Nein' das Detailfeld leeren, damit kein
-                    // veralteter Text in die Job-Beschreibung rutscht.
-                    const next = { ...p, einkaeufe: v };
-                    if (v === 'Nein') next.einkaeufeWie = '';
-                    return next;
-                  })} options={['Ja','Gelegentlich','Nein']} />
-                </FormField>
-                {(patient.einkaeufe === 'Ja' || patient.einkaeufe === 'Gelegentlich') && (
-                  <FormField feld="einkaeufeWie" label="Wie werden die Einkäufe erledigt?">
-                    {schlicht ? (
-                      <VorschlagText wert={patient.einkaeufeWie} onWert={t => updatePatient(p => ({ ...p, einkaeufeWie: t }))}
-                      vorschlaege={passendeVorschlaege(VORSCHLAEGE.einkaeufe, patient.einkaeufeWie, patient.fuehrerschein === 'Nein' ? ['Auto'] : [])} name="Wie werden die Einkäufe erledigt?" feldKlasse={inputCls} />
-                    ) : (
-                    <input value={patient.einkaeufeWie} onChange={set('einkaeufeWie')}
-                      placeholder="ÖPNV, zu Fuß, Fahrrad, Taxi, Auto" className={inputCls} />
-                    )}
-                  </FormField>
-                )}
-                <FormField feld="aufgaben" label="Aufgaben der Pflegekraft">
-                  {schlicht ? (
-                    <VorschlagText wert={patient.aufgaben} onWert={t => updatePatient(p => ({ ...p, aufgaben: t }))}
-                      vorschlaege={VORSCHLAEGE.aufgaben} name="Aufgaben der Pflegekraft" feldKlasse={inputCls} />
-                  ) : (
-                  <textarea value={patient.aufgaben} onChange={set('aufgaben')}
-                    placeholder="z. B. Körperpflege, Mahlzeiten, Arztbegleitung, Einkäufe"
-                    rows={3} className={`${inputCls} resize-none`} />
-                  )}
-                </FormField>
+                {/* Sonstige Wünsche nimmt die Beraterin im Gespräch auf (Martin 09.12.2026). */}
                 {/* Was das Absenden bedeutet, direkt über „Bewerbungen erhalten“: kostenlos,
                     unverbindlich, Vertrag erst mit Annahme und Unterschrift (Registry #109,
                     Martin 02.10.). Vorher stand hier die 72-h-Reservierung (Registry #90);

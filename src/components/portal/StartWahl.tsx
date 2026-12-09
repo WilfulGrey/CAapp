@@ -46,7 +46,7 @@ export function StartWahl({ name, wert, onWahl, datumFeld, invalid = false }: {
     knoepfe.current[n]?.focus();
   };
   return (
-    <div className={`overflow-hidden rounded-[16px] border-2 ${invalid ? 'border-pm-error' : 'border-pm-chip'} bg-white`} data-start-wahl>
+    <div className={`overflow-hidden rounded-[16px] border ${invalid ? 'border-pm-error ring-1 ring-pm-error' : 'border-pm-chip'} bg-white`} data-start-wahl>
       <div role="radiogroup" aria-label={name}>
         {START_WAHL.map((w, i) => {
           const an = wert === w.key;
@@ -63,11 +63,11 @@ export function StartWahl({ name, wert, onWahl, datumFeld, invalid = false }: {
               onKeyDown={(e) => taste(e, i)}
               className={`flex w-full min-h-[60px] items-center gap-3.5 px-4 py-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pm-taupe ${i > 0 ? 'border-t border-pm-line-soft' : ''} ${an ? 'bg-pm-taupe/[0.18]' : ''}`}
             >
-              <span aria-hidden="true" className={`flex h-[22px] w-[22px] flex-none items-center justify-center rounded-full border-2 bg-white ${an ? 'border-pm-taupe-ink' : 'border-pm-taupe'}`}>
+              <span aria-hidden="true" className={`flex h-[22px] w-[22px] flex-none items-center justify-center rounded-full border-[1.5px] bg-white ${an ? 'border-pm-taupe-ink' : 'border-pm-taupe-light'}`}>
                 {an && <span className="h-[11px] w-[11px] rounded-full bg-pm-taupe-ink" />}
               </span>
               <span className="min-w-0">
-                <span className={`block text-[16.5px] leading-snug text-pm-ink ${an ? 'font-bold' : 'font-semibold'}`}>{w.titel}</span>
+                <span className={`block text-[16.5px] leading-snug text-pm-ink font-semibold`}>{w.titel}</span>
                 {zeit && <span className={`mt-0.5 block text-[14.5px] leading-snug tabular-nums ${an ? 'text-pm-body' : 'text-pm-muted'}`}>{zeit}</span>}
               </span>
             </button>

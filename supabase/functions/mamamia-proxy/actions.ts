@@ -882,6 +882,7 @@ const PRESERVE_QUERY = /* GraphQL */ `
       customer_caregiver_wish {
         germany_skill
         driving_license
+        shopping
       }
     }
   }
@@ -894,6 +895,7 @@ interface PreserveData {
     customer_caregiver_wish: {
       germany_skill: string | null;
       driving_license: string | null;
+      shopping?: string | null;
     } | null;
   };
 }
@@ -941,8 +943,9 @@ const updateCustomer: ActionHandler = async (session, variables, deps) => {
     p && typeof p === "object" && !("tool_ids" in (p as Record<string, unknown>))
   );
   const wishPatch = patch.customer_caregiver_wish as Record<string, unknown> | undefined;
+  // shopping: the customer form no longer asks (09.12.2026), the advisor's answer must survive a customer save.
   const needsWishPreserve = !!wishPatch && (
-    !("germany_skill" in wishPatch) || !("driving_license" in wishPatch)
+    !("germany_skill" in wishPatch) || !("driving_license" in wishPatch) || !("shopping" in wishPatch)
   );
 
   if (needsEquipmentPreserve || needsToolPreserve || needsWishPreserve) {
@@ -980,6 +983,9 @@ const updateCustomer: ActionHandler = async (session, variables, deps) => {
           }
           if (!("driving_license" in wishPatch) && cw.driving_license) {
             wishPatch.driving_license = cw.driving_license;
+          }
+          if (!("shopping" in wishPatch) && cw.shopping) {
+            wishPatch.shopping = cw.shopping;
           }
         }
       }

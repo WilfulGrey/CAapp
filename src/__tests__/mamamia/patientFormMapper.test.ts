@@ -179,8 +179,8 @@ describe('mapPatientFormToUpdateCustomerInput', () => {
     expect(mapPatientFormToUpdateCustomerInput(makeForm({ nacht: 'Mehr als 2' })).patients?.[0].night_operations).toBe('more_than_2');
   });
 
-  it('night operations: legacy "Gelegentlich"/"Regelmäßig" still work for old drafts', () => {
-    expect(mapPatientFormToUpdateCustomerInput(makeForm({ nacht: 'Gelegentlich' })).patients?.[0].night_operations).toBe('occasionally');
+  it('night operations: legacy "Gelegentlich"/"Regelmäßig" map to a value the panel can show (Registry #196)', () => {
+    expect(mapPatientFormToUpdateCustomerInput(makeForm({ nacht: 'Gelegentlich' })).patients?.[0].night_operations).toBe('up_to_1_time');
     expect(mapPatientFormToUpdateCustomerInput(makeForm({ nacht: 'Regelmäßig' })).patients?.[0].night_operations).toBe('up_to_1_time');
   });
 
@@ -361,12 +361,10 @@ describe('mapPatientFormToUpdateCustomerInput', () => {
     expect(r.job_description).toContain('Nächtliche Unterstützung: 1–2 mal');
   });
 
-  it('Bug #13a: wish.shopping defaults to "no" so panel field is non-empty', () => {
-    // Patient form doesn't ask "Czy opiekun musi robić zakupy?"; without
-    // a default Mamamia panel shows the dropdown empty. Default 'no' is
-    // prod-most-common (43% of active customers).
+  it('wish.shopping: without an answer nothing is sent (the advisor asks; until 09.12.2026 a silent "no")', () => {
     const r = mapPatientFormToUpdateCustomerInput(makeForm());
-    expect(r.customer_caregiver_wish?.shopping).toBe('no');
+    expect(r.customer_caregiver_wish).toBeDefined();
+    expect(r.customer_caregiver_wish).not.toHaveProperty('shopping');
   });
 
   it('Bug #13a: equipment_ids = [1, 2] when badezimmer=Ja (TV always + Bathroom)', () => {
@@ -656,13 +654,15 @@ describe('SA-Abgleich: neue Formularfragen', () => {
     expect(String(p.night_operations_description)).toContain('Konkrete nächtliche Aufgaben');
   });
 
-  it('Einkäufe Ja/Gelegentlich/unbeantwortet → wish.shopping yes/occasionally/no', () => {
+  it('Einkäufe Ja/Gelegentlich/Nein → wish.shopping yes/occasionally/no, unbeantwortet → nichts', () => {
     const ja = mapPatientFormToUpdateCustomerInput(makeForm({ einkaeufe: 'Ja' }));
     expect(ja.customer_caregiver_wish?.shopping).toBe('yes');
     const gel = mapPatientFormToUpdateCustomerInput(makeForm({ einkaeufe: 'Gelegentlich' }));
     expect(gel.customer_caregiver_wish?.shopping).toBe('occasionally');
+    const nein = mapPatientFormToUpdateCustomerInput(makeForm({ einkaeufe: 'Nein' }));
+    expect(nein.customer_caregiver_wish?.shopping).toBe('no');
     const leer = mapPatientFormToUpdateCustomerInput(makeForm({}));
-    expect(leer.customer_caregiver_wish?.shopping).toBe('no');
+    expect(leer.customer_caregiver_wish).not.toHaveProperty('shopping');
   });
 
   it('Einkäufe-Wie fließt in die Job-Beschreibung ein', () => {
