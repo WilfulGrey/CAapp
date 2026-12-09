@@ -4,14 +4,15 @@ import userEvent from '@testing-library/user-event';
 import { SucheStand, kurzDatum } from '../../components/portal/SucheStand';
 
 describe('SucheStand', () => {
-  it('zeigt Anzahl, Reservierung und Wunschstart, „angefragt" ohne Datum', async () => {
+  it('zeigt Anzahl, „Sie entscheiden“ ohne Reservierung (Registry #197) und Wunschstart, „angefragt" ohne Datum', async () => {
     const onAngaben = vi.fn();
     render(<SucheStand passende={4} wunschstart="2026-10-15" onAngaben={onAngaben} />);
     expect(screen.getByText('Stand heute')).toBeInTheDocument();
     expect(screen.getByText('Pflegesituation beschrieben')).toBeInTheDocument();
     expect(screen.queryByText(/^am /)).toBeNull();
     expect(screen.getByText('4 passende Pflegekräfte gefunden')).toBeInTheDocument();
-    expect(screen.getByText('Jede Bewerbung ist 72 Stunden für Sie reserviert')).toBeInTheDocument();
+    expect(screen.getByText('Mit einer schnellen Zusage sichern Sie sich Ihre Pflegekraft')).toBeInTheDocument();
+    expect(screen.queryByText(/reserviert|72 Stunden/)).toBeNull();
     expect(screen.getByText('ab 3 Tagen nach Ihrer Zusage · Wunschstart 15.10.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Angaben ansehen oder ändern/ }));
     expect(onAngaben).toHaveBeenCalledTimes(1);

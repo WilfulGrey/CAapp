@@ -1,8 +1,7 @@
 import type { FC } from 'react';
-import { Clock, Mail } from 'lucide-react';
+import { Mail } from 'lucide-react';
 import type { SterneStand } from '../../lib/sterne';
 import { Button } from '../ui/Button';
-import { nochReserviertText } from '../../lib/reservierung';
 import type { Nurse } from '../../types';
 import type { Application } from './shared';
 import { PflegekraftProfil } from './PflegekraftProfil';
@@ -19,12 +18,10 @@ export const AppCard: FC<{
   onNurseClick: (n: Nurse) => void;
   // Öffnet den (übersetzten) Chat mit der beworbenen Pflegekraft.
   onChat?: (n: Nurse) => void;
-  /** Ende der 72-h-Reservierung (src/lib/reservierung.ts). null = unbekannt → kein Hinweis. */
-  reserviertBis?: Date | null;
   /** Vorteile der Kostenrechner-Startseite + Sterne UNTER „Angebot prüfen" (Martin 25.09.:
    *  „erst die Bewerbung, dann Angebot prüfen und darunter die Punkte"). Nur an einer Karte. */
   vorteile?: { onBestpreis: () => void; sterne: SterneStand | null };
-}> = ({ app, exiting, onReview, onDecline, onNurseClick, onChat, reserviertBis, vorteile }) => {
+}> = ({ app, exiting, onReview, onDecline, onNurseClick, onChat, vorteile }) => {
   const { nurse } = app;
   const vorname = nurse.name.split(' ')[0];
   const monat = app.offer.monatlicheKosten;
@@ -56,15 +53,9 @@ export const AppCard: FC<{
             in Klammern vielleicht nochmal den Monatssatz, Anreise, Abreise, Reisekosten und Nachricht, dass das alles so ein
             bisschen strukturierter zusammenpasst“): drei Abschnitte mit grauer Überschrift wie „Warum Primundus?“. */}
         <div className="px-4 pt-4">
-          {/* 72-h-Frist offen als Reservierung (Martin 25.09.). Nur mit echtem
-              Anker aus den lead_events, sonst gar nicht (nicht raten). */}
-          {reserviertBis && (
-            <p className="mb-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-bold bg-pm-amber-tint text-pm-amber-ink">
-              <Clock className="w-3.5 h-3.5 flex-none" aria-hidden="true" />
-              {/* Nur bei mehreren Bewerbungen (jede hat ihre Zeit); bei einer steht der Countdown im Kopf. */}
-              {nochReserviertText(reserviertBis)}
-            </p>
-          )}
+          {/* Bis Registry #197 stand hier bei mehreren Bewerbungen je Karte ein Countdown „Noch N Stunden
+              für Sie reserviert“. Ohne Frist (Martin 09.12.2026) trüge jede Karte denselben Satz wie der
+              Kopf („Schnell zusagen, Pflegekraft sichern“), deshalb steht er nur dort. */}
           <h3 className={ABSCHNITT}>Pflegekraft</h3>
           <div className="mt-2"><PflegekraftProfil nurse={nurse} onProfil={() => onNurseClick(nurse)} /></div>
         </div>

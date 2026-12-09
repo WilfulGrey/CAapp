@@ -1,5 +1,7 @@
-// „Für Sie reserviert bis …" an einer Bewerbung (Martin 25.09.2026: die 72-Stunden-Frist offen
-// nennen, als Reservierung). Die Frist selbst setzt der Server: `detect-caregiver-events` sagt eine
+// 72-Stunden-Fenster einer Bewerbung. Bis Registry #197 nannte das Portal es dem Kunden als
+// Reservierung mit Countdown (Martin 25.09.2026). Seit 09.12.2026 (Martin: „wir reservieren keine
+// 72 Stunden mehr“) steht davon nichts mehr im Portal: Im Kopf steht ohne Frist `SCHNELL_ZUSAGEN`,
+// das Ende steuert nur noch, wann das Portal nachlädt. Die Frist (auf Prod aus) setzt der Server: `detect-caregiver-events` sagt eine
 // Bewerbung 72 h nach ihrem frühesten echten `application_received` automatisch ab — außer der
 // Kunde hat auf DIESE Bewerbung schon reagiert, und nie auf Grund still erfasster (`seeded`)
 // Ereignisse.
@@ -89,14 +91,10 @@ export function stundenBis(d: Date, jetzt: number = Date.now()): number {
   return Math.max(0, Math.floor((d.getTime() - jetzt) / STUNDE));
 }
 
-/** „Noch 52 Stunden für Sie reserviert" — der Countdown im Kopf. Unter 24 h „Nur noch …"
- *  (Martin 25.09.: Zeit ja, aber nicht zu negativ — deshalb Wortwahl statt Rot). */
-export function nochReserviertText(d: Date, jetzt: number = Date.now()): string {
-  const h = stundenBis(d, jetzt);
-  if (h < 1) return 'Nur noch kurz für Sie reserviert';
-  const stunden = `${h} ${h === 1 ? 'Stunde' : 'Stunden'}`;
-  return h < 24 ? `Nur noch ${stunden} für Sie reserviert` : `Noch ${stunden} für Sie reserviert`;
-}
+/** Zeile im Kopf über einer offenen Bewerbung. Bis Registry #197 stand dort der Countdown
+ *  „Noch 52 Stunden für Sie reserviert". Martin 09.12.2026: keine Reservierung, keine Frist,
+ *  nichts Negatives; „schnelle Antwort, um die Pflegekraft zu sichern“. */
+export const SCHNELL_ZUSAGEN = 'Schnell zusagen, Pflegekraft sichern';
 
 /** Unter 24 Stunden: dringend (andere Farbe). */
 export function istDringend(d: Date, jetzt: number = Date.now()): boolean {

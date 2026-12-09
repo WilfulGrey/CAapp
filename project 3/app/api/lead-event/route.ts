@@ -621,7 +621,8 @@ function istServiceRole(request: NextRequest): boolean {
 // application_received → drei Erinnerungen vom Ende der Reservierung aus gerechnet
 // (lib/erinnerungsplan.ts, Vorschau v2 26.09.2026): Ende − 52 h, − 24 h, − 8 h, nie
 // nachts, die letzte sicher vor der automatischen Absage. Jede Zeile trägt
-// `reserviert_bis`, damit die Mail den Countdown nennt, und `application_id`
+// `reserviert_bis` (seit Registry #197 nur noch für die Stopp-Regeln und den Wochentag
+// des Eingangs; die Mail nennt keinen Countdown mehr), und `application_id`
 // (Registry #136), damit Versand und Planung DIESE Bewerbung von einer früheren
 // derselben Pflegekraft unterscheiden. Abbruch beim Versand (Edge Function):
 // Reaktion auf die Bewerbung, beauftragt / nicht interessiert, Reservierung

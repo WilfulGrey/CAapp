@@ -98,6 +98,11 @@ describe('Portal integration: golden paths', () => {
     // Wait for the pending-applications card to render with "Angebot prüfen"
     const reviewBtn = await screen.findByRole('button', { name: /^Angebot prüfen$/ }, { timeout: 5000 });
 
+    // Registry #197 (Martin 09.12.2026: „wir reservieren keine 72 Stunden mehr“, nichts Negatives): über
+    // der offenen Bewerbung steht ohne Frist die eine Zeile, nirgends „reserviert“ oder ein Countdown.
+    expect(screen.getAllByText('Schnell zusagen, Pflegekraft sichern')).toHaveLength(1);
+    expect(document.body.textContent).not.toMatch(/für Sie reserviert|72 Stunden|Noch \d+ Stunden/);
+
     // Rekruter-Hinweis (application.message) VERBATIM — schon auf der Karte
     // (Registry #22: kein LLM, kein Filter; Fixture-Text 1:1 durch den vollen
     // Pfad proxy → mapper → UI).

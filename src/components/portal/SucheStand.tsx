@@ -4,7 +4,6 @@
 import { Check } from 'lucide-react';
 import { Card } from '../ui/Card';
 import { EYEBROW } from '../ui/SectionHeader';
-import { RESERVIERUNG_STUNDEN } from '../../lib/reservierung';
 import { kalenderTag } from './DateField';
 
 /** „15.10." aus einem Kalendertag („2026-10-15"), sonst null. */
@@ -39,7 +38,7 @@ export function SucheStand({ passende, wunschstart, onAngaben, bisherigeBewerbun
         ? `bisher ${bisherigeBewerbungen} ${bisherigeBewerbungen === 1 ? 'Bewerbung' : 'Bewerbungen'}, weitere kommen per E\u2011Mail`
         : 'meist in den nächsten Tagen, per E\u2011Mail',
     },
-    { titel: 'Sie entscheiden', text: `Jede Bewerbung ist ${RESERVIERUNG_STUNDEN} Stunden für Sie reserviert` },
+    { titel: 'Sie entscheiden', text: 'Mit einer schnellen Zusage sichern Sie sich Ihre Pflegekraft' },
     { titel: 'Anreise', text: `ab 3 Tagen nach Ihrer Zusage${start ? ` · Wunschstart ${start}` : ''}` },
   ];
   return (
