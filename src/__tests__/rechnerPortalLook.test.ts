@@ -93,7 +93,7 @@ describe('Rechner wie das Portal (Registry #151)', () => {
     expect(funktion('KopfleistePortal')).toContain('md:hidden');
   });
 
-  it('von einer Karte auf /live: Foto und Name der Kraft statt Martas Kopf, nur auf Frage 1 (Martin 09.12., Registry #196)', () => {
+  it('von einer Karte auf /live: Foto und Name der Kraft statt Martas Kopf auf allen Fragen (Martin 09.12., Registry #196)', () => {
     const kraft = funktion('EinleitungKraftPortal');
     expect(kraft).not.toContain('marta-kapcio');
     expect(kraft).not.toContain('useErreichbar');
@@ -101,7 +101,9 @@ describe('Rechner wie das Portal (Registry #151)', () => {
     // Foto fest 72 × 80, nicht über die Texthöhe gezogen („das Bild ist mir zu groß“)
     expect(kraft).toContain('h-[80px] w-[72px] flex-none');
     expect(kraft).not.toContain('items-stretch');
-    expect(formular).toContain('liveKraft && currentStep === 1');
+    // auf allen Fragen, nicht nur auf Frage 1 (Nachtrag 09.12. abends); der Kontakt-Schritt bleibt TitelPortal
+    expect(formular).toMatch(/currentStep < totalSteps\s*\? \(liveKraft\s*\/\//);
+    expect(formular).not.toContain('liveKraft && currentStep === 1');
     expect(formular).toContain('titel={liveKraftTitel(liveKraft.vorname)} text={MINI_ABLAUF} />');
     expect(formular).toContain('<EinleitungPortal titel={KOPF_FRAGEN} text={MINI_ABLAUF} />');
   });

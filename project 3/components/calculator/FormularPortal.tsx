@@ -155,7 +155,7 @@ export function EinleitungPortal({ titel, text }: { titel: string; text: string 
   );
 }
 
-/** Kopf auf Frage 1 für Besucher, die auf /live bei einer Pflegekraft „Angebot einholen“ getippt haben (Martin 09.12.: „dann
+/** Kopf auf allen Fragen (nicht im Kontakt-Schritt) für Besucher, die auf /live bei einer Pflegekraft „Angebot einholen“ getippt haben (Martin 09.12.: „dann
  *  kann doch noch nicht plötzlich Marta stehen mit passende Pflegekräfte sofort finden … da müsste die Pflegekraft ausgewählt
  *  sein“). Gleicher Aufbau wie EinleitungPortal, aber mit dem Foto der Kraft statt Martas (Marta nie neben einer Kraft, siehe
  *  oben) und ohne Erreichbarkeits-Punkt. Der Foto-Link ist ein signierter S3-Link (30 Minuten): läuft er ab, steht der
