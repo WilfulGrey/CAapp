@@ -14,7 +14,7 @@ import {
 import { getTeamNotificationTemplate } from '../../project 3/lib/email';
 import { KNOPF } from '../../project 3/lib/live-kraefte';
 
-// Von einer Karte auf /live in den Rechner (Martin 09.12.2026, Registry #195). Erfundene Testdaten.
+// Von einer Karte auf /live in den Rechner (Martin 09.12.2026, Registry #196). Erfundene Testdaten.
 
 const jetzt = Date.UTC(2026, 11, 9, 15, 0);
 const roh = (o: unknown) => JSON.stringify(o);

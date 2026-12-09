@@ -791,7 +791,7 @@ export function getTeamNotificationTemplate(
      statt „… Angebot angefordert". Gilt nur für den neuen Lead; bei
      unbekannter Quelle bleibt der alte Betreff. `text` steht auch in der
      Überschrift und in der Textfassung — alle drei ändern sich zusammen. */
-  /* Registry #195: Familie kam über die Karte einer Kraft auf /live. Der Name ist in der Route geprüft
+  /* Registry #196: Familie kam über die Karte einer Kraft auf /live. Der Name ist in der Route geprüft
      (nur Buchstaben, lib/live-kraft.ts), deshalb ohne weiteres Escaping. */
   const liveKraftVorname = typeof (additionalData as any)?.liveKraft === 'string' ? String((additionalData as any).liveKraft) : '';
   const liveKraftAlter = typeof (additionalData as any)?.liveKraftAlter === 'number' ? Number((additionalData as any).liveKraftAlter) : 0;

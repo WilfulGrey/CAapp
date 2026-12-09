@@ -108,7 +108,7 @@ async function handlePost(request: NextRequest) {
       websiteEinstieg?: unknown;
       /* Schlüssel aus dem Knopf der Facebook-Formular-Mail (Registry #172, lib/fb-kontakt.ts). */
       fbToken?: unknown;
-      /* Vorname der Kraft, von deren Karte auf /live die Familie kam (Registry #195, lib/live-kraft.ts). */
+      /* Vorname der Kraft, von deren Karte auf /live die Familie kam (Registry #196, lib/live-kraft.ts). */
       liveKraft?: unknown;
       liveKraftAlter?: unknown;
     } = body;
@@ -245,7 +245,7 @@ async function handlePost(request: NextRequest) {
 
     // Einstieg auf primundus.de (Registry #120): erste Seite und Herkunft des Besuchs, zu JEDER Absendung —
     // auch beim Duplikat, dessen Lead die erste Quelle behält. Best-effort: darf die Anfrage nie blockieren.
-    // Karte auf /live (Registry #195): welche Kraft die Familie angefragt hat — zu jeder Absendung, best-effort.
+    // Karte auf /live (Registry #196): welche Kraft die Familie angefragt hat — zu jeder Absendung, best-effort.
     if (liveKraftSicher) {
       try {
         await logEvent(lead.id, 'live_kraft', { vorname: liveKraftSicher, alter: liveKraftAlterWert, isNew, isUpgrade });

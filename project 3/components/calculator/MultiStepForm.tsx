@@ -812,7 +812,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
         ablauf: ablaufRef.current,
         // Registry #172: Schlüssel aus der Facebook-Formular-Mail, die Route verknüpft fb_leads mit dem Lead.
         ...(fbTokenRef.current ? { fbToken: fbTokenRef.current } : {}),
-        // Registry #195: Karte auf /live, von der die Familie kam — Marta sieht den Namen in der Team-Mail.
+        // Registry #196: Karte auf /live, von der die Familie kam — Marta sieht den Namen in der Team-Mail.
         ...(liveKraft ? { liveKraft: liveKraft.vorname, liveKraftAlter: liveKraft.alter ?? null } : {}),
         careStartTiming: state.careStartTiming,
         adParams: analytics.getAdParams(),
@@ -1243,7 +1243,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
   const outerClass = fullscreen && portalLook
     // Portal-Look als Blatt ab 10 px unter der Oberkante (SheetGrundPortal): der Inhalt scrollt nur unterhalb der Kante.
     // Ab md als Kasten in der Mitte mit eigenem hellem Grund (SheetGrundPortal blendet dort das Blatt aus).
-    ? "fixed inset-x-0 top-[10px] z-[90] mx-auto max-h-[calc(100dvh-10px)] w-full max-w-md overflow-y-auto overscroll-contain px-3 pt-1 pb-6 sm:max-w-[520px] sm:px-4 md:top-10 md:max-h-[calc(100dvh-80px)] md:max-w-[560px] md:rounded-[22px] md:bg-[#F2F1EE] md:px-6 md:pb-7 md:shadow-[0_24px_64px_-24px_rgba(28,28,28,.45)]"
+    ? "fixed inset-x-0 top-[10px] z-[90] mx-auto max-h-[calc(100dvh-10px)] w-full max-w-md overflow-y-auto overscroll-contain px-3 max-[359px]:px-2 pt-1 pb-6 sm:max-w-[520px] sm:px-4 md:top-10 md:max-h-[calc(100dvh-80px)] md:max-w-[560px] md:rounded-[22px] md:bg-[#F2F1EE] md:px-6 md:pb-7 md:shadow-[0_24px_64px_-24px_rgba(28,28,28,.45)]"
     : fullscreen
     // Breite bewusst GEDECKELT: die alten `sm:max-w-[95%] xl:max-w-[1800px]`
     // stammten aus der Zeit, als der Fragebogen auf dem Desktop inline in

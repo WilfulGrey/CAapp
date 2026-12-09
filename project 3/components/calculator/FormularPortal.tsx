@@ -163,8 +163,10 @@ export function EinleitungPortal({ titel, text }: { titel: string; text: string 
 export function EinleitungKraftPortal({ vorname, fotoUrl, titel, text }: { vorname: string; fotoUrl: string; titel: string; text: string }) {
   const [kaputt, setKaputt] = useState(false);
   return (
-    <div className="flex items-stretch gap-3 px-1 pb-3">
-      <div className="relative w-[72px] min-h-[88px] flex-none overflow-hidden rounded-[12px]" style={{ boxShadow: `0 0 0 1px ${PM.line}`, backgroundColor: PM.lineSoft }}>
+    // Foto fest 72 × 80 px, nicht über die Texthöhe gezogen (Martin 09.12.: „das Bild ist mir zu groß“ — mit langem Vornamen
+    // auf dem kleinsten iPhone wuchs es mit sechs Textzeilen auf 113 px).
+    <div className="flex items-center gap-3 px-1 pb-3">
+      <div className="relative h-[80px] w-[72px] flex-none overflow-hidden rounded-[12px]" style={{ boxShadow: `0 0 0 1px ${PM.line}`, backgroundColor: PM.lineSoft }}>
         {kaputt
           ? <span className="absolute inset-0 flex items-center justify-center text-[24px] font-semibold" style={{ color: PM.taupe }} aria-hidden="true">{vorname.charAt(0)}</span>
           // eslint-disable-next-line @next/next/no-img-element -- Fotos liegen bei mamamia (S3)
@@ -237,8 +239,10 @@ export function SheetGrundPortal() {
 }
 
 /** Antwortknopf wie die Zeilen im Portal. Auswahl in Taupe (Rechner-Regel 11.09.: Braun = Ihre Auswahl). */
+// Unter 360 px (iPhone SE der ersten Generation) etwas weniger Rand und 15 px Schrift, sonst bricht „2 Pflegebedürftige
+// (Ehepaar)“ um (Martin 09.12.: „bricht um, da ist irgendwas Komisches“; gemessen: 196 px Platz, 224 px Text).
 export const antwortPortal = (gewaehlt: boolean) =>
-  `group w-full relative rounded-[14px] px-4 py-3.5 border-[1.5px] transition-colors duration-200 text-left ${
+  `group w-full relative rounded-[14px] px-4 py-3.5 max-[359px]:px-3 max-[359px]:[&>div]:gap-2 max-[359px]:[&_span]:text-[15px] border-[1.5px] transition-colors duration-200 text-left ${
     gewaehlt
       ? "ist-gewaehlt border-[#8B7355] bg-[#8B7355]/[0.06] ring-2 ring-[#8B7355]/20"
       : "border-[#DDD5C8] bg-white [@media(hover:hover)]:hover:border-[#A8977F]"
