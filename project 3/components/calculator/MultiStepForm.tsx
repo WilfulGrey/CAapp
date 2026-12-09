@@ -813,7 +813,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
         // Registry #172: Schlüssel aus der Facebook-Formular-Mail, die Route verknüpft fb_leads mit dem Lead.
         ...(fbTokenRef.current ? { fbToken: fbTokenRef.current } : {}),
         // Registry #195: Karte auf /live, von der die Familie kam — Marta sieht den Namen in der Team-Mail.
-        ...(liveKraft ? { liveKraft: liveKraft.vorname } : {}),
+        ...(liveKraft ? { liveKraft: liveKraft.vorname, liveKraftAlter: liveKraft.alter ?? null } : {}),
         careStartTiming: state.careStartTiming,
         adParams: analytics.getAdParams(),
         // Von welcher Seite kam die Anfrage (Martin, 27.08.). Die

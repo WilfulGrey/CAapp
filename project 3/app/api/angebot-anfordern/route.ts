@@ -77,6 +77,7 @@ async function handlePost(request: NextRequest) {
       websitePfad,
       websiteEinstieg,
       liveKraft,
+      liveKraftAlter,
       telefonSpaeter,
       kontaktVariante,
       ablauf,
@@ -109,6 +110,7 @@ async function handlePost(request: NextRequest) {
       fbToken?: unknown;
       /* Vorname der Kraft, von deren Karte auf /live die Familie kam (Registry #195, lib/live-kraft.ts). */
       liveKraft?: unknown;
+      liveKraftAlter?: unknown;
     } = body;
     /* Der Client schickt die Quelle, der Server entscheidet, was gültig ist —
        sonst landet beliebiger Text in leads.source (Martin, 04.09.2026). */
@@ -116,6 +118,7 @@ async function handlePost(request: NextRequest) {
     const websitePfadSicher = typeof websitePfad === 'string' && /^\/[a-z0-9\-\/]{0,80}$/i.test(websitePfad) ? websitePfad : null;
     const einstiegSicher = websiteEinstiegBereinigen(websiteEinstieg);
     const liveKraftSicher = liveKraftVornameSicher(liveKraft);
+    const liveKraftAlterWert = liveKraftSicher ? liveKraftAlterSicher(liveKraftAlter) : null;
 
     // Google-Klick-IDs für den späteren Offline-Conversion-Import
     // (docs/google-ads-tracking.md). Strikt allowlisted + gekappt — der
@@ -245,7 +248,7 @@ async function handlePost(request: NextRequest) {
     // Karte auf /live (Registry #195): welche Kraft die Familie angefragt hat — zu jeder Absendung, best-effort.
     if (liveKraftSicher) {
       try {
-        await logEvent(lead.id, 'live_kraft', { vorname: liveKraftSicher, isNew, isUpgrade });
+        await logEvent(lead.id, 'live_kraft', { vorname: liveKraftSicher, alter: liveKraftAlterWert, isNew, isUpgrade });
       } catch (e) {
         console.error('live_kraft nicht gespeichert (Lead existiert trotzdem):', e instanceof Error ? e.message : String(e));
       }
@@ -367,6 +370,7 @@ async function handlePost(request: NextRequest) {
         quelle: quelleSicher,
         websitePfad: websitePfadSicher,
         liveKraft: liveKraftSicher ?? undefined,
+        liveKraftAlter: liveKraftAlterWert ?? undefined,
         // Ohne Nummer angelegt: das Team soll wissen, dass sie noch kommen
         // kann (Telefon-Schritt, sonst Patientenprofil) — nicht „N/A".
         telefonHinweis: ohneTelefon && !lead.telefon ? 'noch nicht angegeben – kommt per Nachtrag oder Patientenprofil' : undefined,
@@ -483,7 +487,7 @@ import { withMem } from '@/lib/memlog';
 import { PORTAL_BASIS } from '@/lib/portal-url';
 import { kundenEmpfaenger } from '@/lib/empfaenger';
 import { websiteEinstiegBereinigen, websiteEinstiegEreignis } from '@/lib/website-einstieg';
-import { liveKraftVornameSicher } from '@/lib/live-kraft';
+import { liveKraftAlterSicher, liveKraftVornameSicher } from '@/lib/live-kraft';
 
 /* Was vom Client-`adParams` (sessionStorage `_prim_ad_params`) den Lead
    erreichen darf: Google-Klick-IDs für den Offline-Import, die

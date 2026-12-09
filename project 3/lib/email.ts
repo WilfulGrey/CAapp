@@ -794,7 +794,10 @@ export function getTeamNotificationTemplate(
   /* Registry #195: Familie kam über die Karte einer Kraft auf /live. Der Name ist in der Route geprüft
      (nur Buchstaben, lib/live-kraft.ts), deshalb ohne weiteres Escaping. */
   const liveKraftVorname = typeof (additionalData as any)?.liveKraft === 'string' ? String((additionalData as any).liveKraft) : '';
-  const liveKraftZeile = liveKraftVorname ? `${liveKraftVorname} (Karte auf der LIVE-Seite)` : '';
+  const liveKraftAlter = typeof (additionalData as any)?.liveKraftAlter === 'number' ? Number((additionalData as any).liveKraftAlter) : 0;
+  const liveKraftZeile = liveKraftVorname
+    ? `${liveKraftVorname}${liveKraftAlter ? `, ${liveKraftAlter} Jahre` : ''} (Karte auf der LIVE-Seite)`
+    : '';
   const betreffZusatz = status === 'angebot_requested' ? quelleBetreff(quelleRoh) : null;
   if (betreffZusatz) text = `Neuer Lead – ${betreffZusatz}`;
 

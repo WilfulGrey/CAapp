@@ -6,7 +6,8 @@
    allgemeinen Kopf, sondern Foto und Namen dieser Kraft.
 
    Beide Seiten liegen auf kostenrechner.primundus.de, also reicht sessionStorage.
-   Gespeichert werden Vorname und Foto-Link. Beides gilt 30 Minuten (so lange gilt
+   Gespeichert werden Vorname, Alter und Foto-Link (das Alter nur für die Team-Mail: bei ca. 245 Kräften
+   kommen Vornamen doppelt vor). Alles gilt 30 Minuten (so lange gilt
    auch der signierte Foto-Link); wer später wiederkommt, sieht den normalen Kopf. Eigene Datei ohne Abhängigkeiten, damit der Rechner
    nichts von der LIVE-Seite mitlädt. */
 
@@ -18,7 +19,7 @@ export const LIVE_KRAFT_GUELTIG_MS = 30 * 60 * 1000;
    rechnet sich aus den Antworten, und ob die Kraft im Portal erscheint, entscheidet der Abgleich (Textprüfung 09.12.). */
 export const liveKraftTitel = (vorname: string) => `Betreuung mit ${vorname} anfragen`;
 
-export type LiveKraft = { vorname: string; fotoUrl: string };
+export type LiveKraft = { vorname: string; fotoUrl: string; alter?: number | null };
 
 type Gespeichert = { at: number } & LiveKraft;
 
@@ -38,7 +39,7 @@ export function pruefeLiveKraft(roh: string | null, jetzt = Date.now()): LiveKra
     if (typeof g.at !== 'number' || jetzt - g.at > LIVE_KRAFT_GUELTIG_MS) return null;
     const v = typeof g.vorname === 'string' ? g.vorname.trim() : '';
     const f = typeof g.fotoUrl === 'string' ? g.fotoUrl : '';
-    return v.length > 0 && v.length <= 40 && f.startsWith('https://') ? { vorname: v, fotoUrl: f } : null;
+    return v.length > 0 && v.length <= 40 && f.startsWith('https://') ? { vorname: v, fotoUrl: f, alter: liveKraftAlterSicher(g.alter) } : null;
   } catch {
     return null;
   }
@@ -59,4 +60,9 @@ const VORNAME_ERLAUBT = /^[A-Za-zÀ-ÖØ-öø-žḀ-ỿ][A-Za-zÀ-ÖØ-öø-ž�
 export function liveKraftVornameSicher(roh: unknown): string | null {
   const v = typeof roh === 'string' ? roh.trim() : '';
   return VORNAME_ERLAUBT.test(v) ? v : null;
+}
+
+/** Alter der Kraft (ganze Zahl 18–99), sonst null — im Browser wie auf dem Server. */
+export function liveKraftAlterSicher(roh: unknown): number | null {
+  return typeof roh === 'number' && Number.isInteger(roh) && roh >= 18 && roh <= 99 ? roh : null;
 }

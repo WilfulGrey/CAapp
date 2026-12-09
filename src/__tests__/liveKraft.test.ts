@@ -22,7 +22,14 @@ const roh = (o: unknown) => JSON.stringify(o);
 describe('pruefeLiveKraft', () => {
   it('liest Vorname und Foto-Link', () => {
     expect(pruefeLiveKraft(roh({ at: jetzt - 60_000, vorname: ' Testa ', fotoUrl: 'https://cdn.example/a.jpg' }), jetzt))
-      .toEqual({ vorname: 'Testa', fotoUrl: 'https://cdn.example/a.jpg' });
+      .toEqual({ vorname: 'Testa', fotoUrl: 'https://cdn.example/a.jpg', alter: null });
+  });
+  it('nimmt das Alter mit, wenn es eine plausible ganze Zahl ist', () => {
+    const mit = (alter: unknown) => pruefeLiveKraft(roh({ at: jetzt, vorname: 'Testa', fotoUrl: 'https://cdn.example/a.jpg', alter }), jetzt)?.alter;
+    expect(mit(61)).toBe(61);
+    expect(mit('61')).toBeNull();
+    expect(mit(7)).toBeNull();
+    expect(mit(61.5)).toBeNull();
   });
   it('nach 30 Minuten zählt es nicht mehr (Foto-Link läuft ab, wer später kommt, sieht Martas Kopf)', () => {
     expect(pruefeLiveKraft(roh({ at: jetzt - LIVE_KRAFT_GUELTIG_MS - 1, vorname: 'Testa', fotoUrl: 'https://cdn.example/a.jpg' }), jetzt)).toBeNull();
@@ -60,9 +67,11 @@ describe('Name der Kraft in der Anfrage (Team-Mail für Marta)', () => {
   });
   it('Team-Mail nennt die angefragte Kraft, ohne Karte keine Zeile', () => {
     const lead = { id: 'l1', vorname: 'Kunde', email: 'k@example.com', telefon: '0170', token: 't', kalkulation: null } as any;
-    const mit = getTeamNotificationTemplate(lead, 'angebot_requested', { quelle: 'rechner', liveKraft: 'Testa' });
-    expect(mit.html).toContain('<strong>Angefragte Pflegekraft</strong></td><td>Testa (Karte auf der LIVE-Seite)');
-    expect(mit.text).toContain('Angefragte Pflegekraft: Testa (Karte auf der LIVE-Seite)');
+    const mit = getTeamNotificationTemplate(lead, 'angebot_requested', { quelle: 'rechner', liveKraft: 'Testa', liveKraftAlter: 61 });
+    expect(mit.html).toContain('<strong>Angefragte Pflegekraft</strong></td><td>Testa, 61 Jahre (Karte auf der LIVE-Seite)');
+    expect(mit.text).toContain('Angefragte Pflegekraft: Testa, 61 Jahre (Karte auf der LIVE-Seite)');
+    const ohneAlter = getTeamNotificationTemplate(lead, 'angebot_requested', { quelle: 'rechner', liveKraft: 'Testa' });
+    expect(ohneAlter.text).toContain('Angefragte Pflegekraft: Testa (Karte auf der LIVE-Seite)');
     const ohne = getTeamNotificationTemplate(lead, 'angebot_requested', { quelle: 'rechner' });
     expect(ohne.html).not.toContain('Angefragte Pflegekraft');
     expect(ohne.text).not.toContain('Angefragte Pflegekraft');

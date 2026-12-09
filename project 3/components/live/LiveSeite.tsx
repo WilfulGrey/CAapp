@@ -106,7 +106,7 @@ function Karte({ k, heute }: { k: LiveKraft; heute: string }) {
       <a
         href={RECHNER_URL}
         onClick={() => {
-          speichereLiveKraft({ vorname: k.vorname, fotoUrl: k.fotoUrl });
+          speichereLiveKraft({ vorname: k.vorname, fotoUrl: k.fotoUrl, alter: k.alter });
           void analytics.trackEvent('live', 'live_rechner_klick', { nr: k.nr, deutsch: k.deutsch, preis: k.preis });
         }}
         className="mt-3 block rounded-[14px] bg-pm-coral px-2.5 py-3.5 text-center text-[15.5px] font-bold text-white shadow-[0_8px_18px_-10px_rgba(231,111,99,0.9)] hover:bg-pm-coral-deep"
