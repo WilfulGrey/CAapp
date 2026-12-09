@@ -145,24 +145,17 @@ export function mSchritte(liste: MailSchritt[], linien = false): string {
   return `<table width="100%" cellpadding="0" cellspacing="0" role="presentation">${liste.map(reihe).join('')}</table>`;
 }
 
-// ── Pflegekraft ────────────────────────────────────────────────────────────
-
-/** Stufe WORTGLEICH zu Portal und SA-Portal: nur UNSERE Einsätze zählen. */
-export function mStufe(einsaetze: number | null | undefined, jahre: number | null | undefined): string {
-  const j = einsaetze ?? 0;
-  if (j >= 12) return 'Elite';
-  if (j >= 6) return 'Stammkraft';
-  if (j >= 2) return 'Bewährt';
-  if (j >= 1) return 'Bekannt';
-  return (jahre ?? 0) > 0 ? 'Berufserfahren' : 'Neu bei Primundus';
-}
-
-export function mFakten(jahre: number | null | undefined, einsaetze: number | null | undefined): string {
-  const teile: string[] = [];
-  if (jahre && jahre > 0) teile.push(`${jahre} ${jahre === 1 ? 'Jahr' : 'Jahre'} Erfahrung`);
-  if (einsaetze && einsaetze > 0) teile.push(`${einsaetze} ${einsaetze === 1 ? 'Einsatz' : 'Einsätze'}`);
-  return teile.length > 0 ? teile.join(' &middot; ') : 'bereit für den ersten Einsatz';
-}
+// ── Pflegekraft ───────────────────────────────────────────────────────────────────────────────────────────────────────
+// Registry #195 (Martin 09.12.2026: „in den mails steht noch oft die alte optik und auch NEU bei uns etc. Das muss
+// angepasst werden auf das vom kundenportal mit Jahre Erfahrung und optik“): Die Pflegekraft steht in jeder Mail wie die
+// Zeile im Kundenportal (PflegekraftZeile in src/components/portal/EinstiegMinimal.tsx, PflegekraftProfil.tsx): Foto als
+// Hochformat-Rechteck, „Vorname, Alter“, darunter je eine Zeile „N Jahre Erfahrung“ und „Deutsch Gut“, rechts der Pfeil.
+// Keine Stufe („Elite“, „Neu bei uns“), keine „Einsätze bei uns“ (Martin 14.11.2026 zum Portal: „das versteht kein
+// Mensch“). Fehlende Angaben entfallen, es steht kein Ersatzwort da. Unter den Angaben der Knopf „Profil ansehen“,
+// umrandet wie „Einladen“ in der Liste des Portals (Martin 09.12.2026 zur Abnahme: „Da war ja auch 'n Button Profil
+// ansehen. Das würde ich bei den neuen quasi auch machen … der muss ja nicht ausgefüllt sein, sondern vielleicht nur
+// umrandet. Also ausgefüllt würde ich nur machen, wenn du Angebot prüfen hast … mit Mouse over … füllbar, aber nicht
+// gefüllt“).
 
 function initialen(name: string): string {
   const t = name.trim().split(/\s+/).filter(Boolean);
@@ -172,105 +165,97 @@ function initialen(name: string): string {
 }
 
 export type PflegekraftDaten = {
-  /** „Maria K." (schon gekürzt) */
+  /** „Maria K." (schon gekürzt); gezeigt wird der Vorname wie im Portal */
   name: string;
   alter?: number | null;
   /** Wort „Grund" | „Mittel" | „Gut" (nie CEFR) */
   deutsch?: string | null;
   jahre?: number | null;
+  /** Einsätze bei uns: steht seit Registry #195 in keiner Kundenmail mehr (nur noch in den Daten). */
   einsaetze?: number | null;
   /** Vollständige Bild-URL oder `cid:…`; leer → Initialen */
   foto?: string | null;
 };
 
-// Pflegekraft-Profil „V" (Martin 27.09.2026): geschlossene beige Fläche, Foto links, Name + Alter,
-// Deutsch mit Punkten, Leiste „★ Stufe / N Einsätze bei uns | N Jahre / Berufserfahrung", unten
-// „Profil ansehen ›". Identisch mit dem Portal (src/components/portal/PflegekraftProfil.tsx).
-export const PROFIL_BEIGE = '#F6EFE4';
-export const PROFIL_LINIE = '#E4D8C6';
-const STERN = '#D39B2A';
+export type KraftFotoMass = { breite: number; hoehe: number; ecken: number };
+/** Foto wie KRAFT_FOTO im Portal (src/components/portal/shared.ts): 96 × 124 px, Ecken 12 px. */
+export const KRAFT_FOTO_MAIL: KraftFotoMass = { breite: 96, hoehe: 124, ecken: 12 };
+/** Für Zeilen mit Preis und „Ansehen“ rechts (Angebotsmail). Grundmaß 56 × 72 px: so breit wie das runde Foto vorher,
+ *  damit auf 360-px-Handys kein Text zusätzlich umbricht (gemessen 09.12.2026: schon 60 px brechen „12 Jahre Erfahrung“
+ *  um). Ab 390 px Breite 72 × 93 px, die kleinste Stufe des Portals (KRAFT_MAIL_CSS). */
+export const KRAFT_FOTO_MAIL_KLEIN: KraftFotoMass = { breite: 56, hoehe: 72, ecken: 12 };
+/** Regeln für die Mail-Hüllen (buildEmailWrapper in send-scheduled-emails/index.ts, caregiverMailShell in lib/email.ts).
+ *  Mail-Programme ohne Media-Queries zeigen die Grundmaße aus dem `style`-Attribut. Großes Foto (`pk-foto`): unter
+ *  360 px Breite 72 × 93 statt 96 × 124 px wie im Portal. Kleines Foto (`pk-foto-klein`): ab 390 px 72 × 93 px.
+ *  Knopf „Profil ansehen“ (`pk-knopf`): füllt sich beim Überfahren mit Koralle wie „Einladen“ im Portal; Programme
+ *  ohne `:hover` (Handy, Outlook) zeigen ihn umrandet. */
+export const KRAFT_MAIL_CSS =
+  '@media only screen and (max-width:359px){.pk-foto{width:72px !important;height:93px !important;line-height:93px !important;}.pk-foto-zelle{width:72px !important;}}'
+  + '@media only screen and (min-width:390px){.pk-foto-klein{width:72px !important;height:93px !important;line-height:93px !important;}.pk-foto-klein-zelle{width:72px !important;}}'
+  + '.pk-knopf:hover{background-color:#E76F63 !important;}.pk-knopf:hover a{color:#ffffff !important;}';
 
-/** Drei Punkte wie im Profil („●●● Deutsch gut“); auch in den Fragen der Angebotsmail. */
-export function deutschPunkte(wort: string): string {
-  const n = wort === 'Gut' ? 3 : wort === 'Mittel' ? 2 : wort === 'Grund' ? 1 : 0;
-  if (n === 0) return '';
-  return [1, 2, 3].map((i) => `<span style="display:inline-block;width:9px;height:9px;border-radius:5px;background:${i <= n ? F.taupe : PROFIL_LINIE};margin-right:3px;vertical-align:middle;"></span>`).join('') + '&nbsp;';
+/** Foto der Pflegekraft als Hochformat-Rechteck, ohne Foto die Initialen auf Taupe. Der Ausschnitt sitzt wie im Portal
+ *  etwas über der Mitte (Gesicht). Outlook am Computer kennt weder runde Ecken noch `object-fit`: dort steht das Bild
+ *  unbeschnitten in voller Breite (dasselbe Muster wie bisher). Nie die rohe S3-URL, nur `cid:` oder eine feste URL. */
+export function mKraftFoto(foto: string | null | undefined, name: string, m: KraftFotoMass = KRAFT_FOTO_MAIL): string {
+  const klasse = m === KRAFT_FOTO_MAIL ? ' class="pk-foto"' : m === KRAFT_FOTO_MAIL_KLEIN ? ' class="pk-foto-klein"' : '';
+  if (!foto) {
+    return `<div${klasse} style="width:${m.breite}px;height:${m.hoehe}px;border-radius:${m.ecken}px;background-color:#B5A184;color:#ffffff;font-size:18px;font-weight:700;line-height:${m.hoehe}px;text-align:center;">${esc(initialen(name))}</div>`;
+  }
+  const bild = `src="${foto}" alt="${esc(name)}" width="${m.breite}"`;
+  return `<!--[if mso]><img ${bild} style="display:block;border:0;" /><![endif]--><!--[if !mso]><!--><img${klasse} ${bild} height="${m.hoehe}" style="display:block;width:${m.breite}px;height:${m.hoehe}px;border-radius:${m.ecken}px;border:0;background-color:#F2F1EE;object-fit:cover;object-position:center 20%;box-shadow:0 0 0 1px ${F.line};-ms-interpolation-mode:bicubic;outline:none;" /><!--<![endif]-->`;
 }
 
-/** Das Profil einer Pflegekraft als geschlossene Einheit — in jeder Mail gleich. Alles verlinkt aufs Profil. */
+/** „12 Jahre Erfahrung“ und „Deutsch Gut“, wortgleich zu `zeilenFakten` im Portal; fehlende Angaben entfallen. */
+export function mKraftFakten(pk: Pick<PflegekraftDaten, 'jahre' | 'deutsch'>): string[] {
+  const teile: string[] = [];
+  const j = pk.jahre ?? 0;
+  if (j > 0) teile.push(j === 1 ? '1 Jahr Erfahrung' : `${j} Jahre Erfahrung`);
+  const d = (pk.deutsch ?? '').trim();
+  if (d && d !== '—') teile.push(`Deutsch ${d}`);
+  return teile;
+}
+
+/** Vorname wie auf der Zeile im Portal („Maria K.“ → „Maria“). */
+export function mKraftVorname(name: string): string {
+  return name.trim().split(/\s+/)[0] || name.trim();
+}
+
+/** Schrift des umrandeten Knopfes: dunkle Koralle wie `pm-coral-ink` im Portal, auf Weiß gut lesbar. */
+const KORALLE_TINTE = '#8B3E2F';
+export const PROFIL_KNOPF = 'Profil ansehen';
+
+/** „Profil ansehen“ unter den Angaben: 40 px hoch, Ecken 10 px, Rand 1,5 px Koralle, weiß gefüllt (Maße wie „Einladen“
+ *  in der Liste des Portals, EinstiegMinimal.tsx). Gefüllt ist in den Mails nur der eine Hauptknopf (mKnopf). */
+export function mProfilKnopf(profilUrl: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:12px 0 0;border-collapse:separate;"><tr><td class="pk-knopf" bgcolor="#ffffff" style="background-color:#ffffff;border:1.5px solid ${F.coral};border-radius:10px;padding:9px 16px;"><a href="${profilUrl}" target="_blank" style="display:block;color:${KORALLE_TINTE};text-decoration:none;font-weight:700;font-size:15.5px;line-height:19px;font-family:${SCHRIFT};white-space:nowrap;">${PROFIL_KNOPF}</a></td></tr></table>`;
+}
+
+/** Die Pflegekraft als Zeile wie im Kundenportal, in jeder Mail gleich. Alles verlinkt aufs Profil. */
 export function mProfil(pk: PflegekraftDaten, profilUrl: string, unten = 0): string {
-  const a = (inhalt: string, farbe = '#18181B') => `<a href="${profilUrl}" target="_blank" style="color:${farbe};text-decoration:none;">${inhalt}</a>`;
-  const e = pk.einsaetze ?? 0;
-  const j = pk.jahre ?? 0;
-  const stufe = mStufe(pk.einsaetze, pk.jahre);
-  const stern = stufe === 'Elite' || stufe === 'Stammkraft' ? `<span style="color:${STERN};">&#9733;</span>&nbsp;` : '';
-  const felder: [string, string][] = [e > 0
-    ? [`${stern}${stufe}`, `${e} ${e === 1 ? 'Einsatz' : 'Einsätze'} bei uns`]
-    : ['Neu bei uns', 'erster Einsatz bei uns']];
-  if (j > 0) felder.push([`${j} ${j === 1 ? 'Jahr' : 'Jahre'}`, 'Berufserfahrung']);
-  const zellen = felder.map(([w, l], i) => `${i ? `<td width="1" style="width:1px;background:${PROFIL_LINIE};font-size:0;">&nbsp;</td>` : ''}<td align="center" width="${Math.floor(100 / felder.length)}%" style="text-align:center;padding:12px 6px;">${a(`<span style="display:block;font-size:15.5px;font-weight:800;line-height:1.3;color:${F.ink};white-space:nowrap;">${w}</span><span style="display:block;font-size:13px;line-height:1.35;color:${F.muted};white-space:nowrap;">${l}</span>`)}</td>`).join('');
-  // Outlook Desktop kennt kein object-fit: dort das Bild proportional (ein Hochformat würde sonst
-  // gequetscht), alle anderen quadratisch beschnitten — dasselbe Muster wie fotoImg (empfehlung.ts).
-  const bild = `src="${pk.foto}" alt="${esc(pk.name)}" width="80"`;
-  const foto = pk.foto
-    ? `<!--[if mso]><img ${bild} style="display:block;border:0;" /><![endif]--><!--[if !mso]><!--><img ${bild} height="80" style="display:block;width:80px;height:80px;border-radius:14px;border:3px solid #ffffff;object-fit:cover;-ms-interpolation-mode:bicubic;outline:none;" /><!--<![endif]-->`
-    : `<div style="width:80px;height:80px;border-radius:14px;border:3px solid #ffffff;background-color:#B5A184;color:#fff;font-size:26px;font-weight:700;line-height:80px;text-align:center;">${initialen(pk.name)}</div>`;
-  const alter = pk.alter && pk.alter > 0 ? `<span style="font-weight:400;color:#71717A;">, ${pk.alter}</span>` : '';
-  const deutsch = pk.deutsch ? `<p style="margin:6px 0 0;font-size:15px;color:${F.muted};">${deutschPunkte(pk.deutsch)}Deutsch ${esc(pk.deutsch.toLowerCase())}</p>` : '';
+  const a = (inhalt: string, farbe: string = F.ink) => `<a href="${profilUrl}" target="_blank" style="color:${farbe};text-decoration:none;">${inhalt}</a>`;
+  const alter = pk.alter && pk.alter > 0 ? `<span style="font-weight:400;color:${F.muted};">, ${pk.alter}</span>` : '';
+  const fakten = mKraftFakten(pk).map((t) => `<p style="margin:2px 0 0;font-size:16px;line-height:22px;color:${F.ink};">${a(esc(t))}</p>`).join('');
+  // Abstand Foto → Text als eigene Spalte: Mehrere Mail-Programme verwerfen den Innenabstand an einer Zelle mit fester Breite.
   return `
-    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:0 0 ${unten}px;background:${PROFIL_BEIGE};border-radius:16px;border-collapse:separate;">
-      <tr><td style="padding:16px 16px 14px;">
-        <table width="100%" cellpadding="0" cellspacing="0" role="presentation"><tr>
-          <td width="80" style="width:80px;vertical-align:middle;">${a(foto)}</td>
-          <td width="14" style="width:14px;font-size:0;line-height:0;">&nbsp;</td>
-          <td style="vertical-align:middle;"><p style="margin:0;font-size:19px;font-weight:800;line-height:1.25;color:#18181B;">${a(esc(pk.name))}${alter}</p>${deutsch}</td>
-        </tr></table>
-      </td></tr>
-      <tr><td style="border-top:1px solid ${PROFIL_LINIE};padding:0;"><table width="100%" cellpadding="0" cellspacing="0" role="presentation"><tr>${zellen}</tr></table></td></tr>
-      <tr><td align="center" style="border-top:1px solid ${PROFIL_LINIE};padding:11px 16px;text-align:center;font-size:14.5px;font-weight:700;">${a('Profil ansehen&nbsp;&rsaquo;', F.taupeInk)}</td></tr>
-    </table>`;
-}
-
-/** Kompakte Zeile einer Pflegekraft (Variante B der Angebotsmail, 07.10.2026; Form wie der Vorschlag vom 03.10. und die
- *  Zeilen im Portal, PflegekraftZeile): Foto 56 px, Name + Alter, darunter Deutsch mit Punkten, dann Erfahrung und Einsätze
- *  bei uns. Keine Sterne (Bewertungen je Pflegekraft gibt es nicht). Ganze Zeile verlinkt aufs Profil. */
-export function mProfilZeile(pk: PflegekraftDaten, profilUrl: string, unten = 8): string {
-  const a = (inhalt: string, farbe = '#18181B') => `<a href="${profilUrl}" target="_blank" style="color:${farbe};text-decoration:none;">${inhalt}</a>`;
-  const bild = `src="${pk.foto}" alt="${esc(pk.name)}" width="56"`;
-  const foto = pk.foto
-    ? `<!--[if mso]><img ${bild} style="display:block;border:0;" /><![endif]--><!--[if !mso]><!--><img ${bild} height="56" style="display:block;width:56px;height:56px;border-radius:12px;border:0;object-fit:cover;-ms-interpolation-mode:bicubic;outline:none;" /><!--<![endif]-->`
-    : `<div style="width:56px;height:56px;border-radius:12px;background-color:#B5A184;color:#fff;font-size:19px;font-weight:700;line-height:56px;text-align:center;">${initialen(pk.name)}</div>`;
-  const alter = pk.alter && pk.alter > 0 ? `<span style="font-weight:400;color:#71717A;">, ${pk.alter}</span>` : '';
-  const j = pk.jahre ?? 0;
-  const e = pk.einsaetze ?? 0;
-  const deutsch = pk.deutsch ? `${deutschPunkte(pk.deutsch)}Deutsch ${esc(pk.deutsch.toLowerCase())}` : '';
-  // Jede Angabe bleibt zusammen; auf schmalen Handys bricht die Zeile nur am Punkt.
-  const fakten = [j > 0 ? `${j} ${j === 1 ? 'Jahr' : 'Jahre'} Erfahrung` : '', e > 0 ? `${e} ${e === 1 ? 'Einsatz' : 'Einsätze'} bei uns` : '']
-    .filter(Boolean).map((t) => `<span style="white-space:nowrap;">${t}</span>`).join(' · ');
-  return `
-    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:0 0 ${unten}px;background:${PROFIL_BEIGE};border-radius:14px;border-collapse:separate;">
+    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:0 0 ${unten}px;">
       <tr>
-        <td width="56" style="width:56px;padding:10px 0 10px 10px;vertical-align:middle;">${a(foto)}</td>
-        <td style="padding:10px 12px 10px 12px;vertical-align:middle;">
-          <p style="margin:0;font-size:17px;font-weight:800;line-height:1.25;color:#18181B;">${a(esc(pk.name))}${alter}</p>
-          ${deutsch ? `<p style="margin:4px 0 0;font-size:14px;line-height:1.35;color:${F.muted};">${a(deutsch, F.muted)}</p>` : ''}
-          ${fakten ? `<p style="margin:2px 0 0;font-size:13.5px;line-height:1.35;color:${F.muted};">${a(fakten, F.muted)}</p>` : ''}
+        <td class="pk-foto-zelle" width="${KRAFT_FOTO_MAIL.breite}" style="width:${KRAFT_FOTO_MAIL.breite}px;vertical-align:middle;">${a(mKraftFoto(pk.foto, pk.name))}</td>
+        <td width="16" style="width:16px;font-size:0;line-height:0;">&nbsp;</td>
+        <td style="vertical-align:middle;">
+          <p style="margin:0;font-size:18px;font-weight:600;line-height:24px;color:${F.ink};">${a(esc(mKraftVorname(pk.name)))}${alter}</p>${fakten}
+          ${mProfilKnopf(profilUrl)}
         </td>
-        <td width="22" style="width:22px;padding:0 12px 0 0;vertical-align:middle;text-align:right;font-size:20px;font-weight:700;color:${F.taupeInk};">${a('&rsaquo;', F.taupeInk)}</td>
+        <td width="20" style="width:20px;vertical-align:middle;text-align:right;font-size:26px;line-height:26px;font-weight:400;">${a('&rsaquo;', F.muted)}</td>
       </tr>
     </table>`;
 }
 
-/** Textfassung des Profils (Nur-Text-Mail), dieselben Angaben wie mProfil. */
+/** Textfassung der Zeile (Nur-Text-Mail), dieselben Angaben wie mProfil. */
 export function mProfilText(pk: PflegekraftDaten): string {
-  const kopf = [pk.name + (pk.alter && pk.alter > 0 ? `, ${pk.alter}` : ''), pk.deutsch ? `Deutsch ${pk.deutsch.toLowerCase()}` : ''].filter(Boolean).join(' · ');
-  const e = pk.einsaetze ?? 0;
-  const j = pk.jahre ?? 0;
-  const teile = [
-    e > 0 ? `${mStufe(pk.einsaetze, pk.jahre)}: ${e} ${e === 1 ? 'Einsatz' : 'Einsätze'} bei uns` : 'Neu bei uns',
-    j > 0 ? `${j} ${j === 1 ? 'Jahr' : 'Jahre'} Berufserfahrung` : '',
-  ].filter(Boolean);
-  return `${kopf}\n${teile.join(' · ')}`;
+  const kopf = mKraftVorname(pk.name) + (pk.alter && pk.alter > 0 ? `, ${pk.alter}` : '');
+  const fakten = mKraftFakten(pk).join(' · ');
+  return fakten ? `${kopf}\n${fakten}` : kopf;
 }
 
 /** Karte mit Kopfleiste (Bewerbung grün, Interesse grün, Empfehlung neutral): Kopf gehört zur Karte,

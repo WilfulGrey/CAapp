@@ -97,18 +97,26 @@ Deno.test("holeFuenf: kein Token / keine Matches → null (Rückfall auf alten T
       : Promise.resolve(Response.json({ data: { JobOfferMatchingsWithPagination: { data: [] } } })) }), null);
 });
 
-Deno.test("fuenfListeHtml: ein Profil (V) je Kraft, Foto per CID oder Initialen, keine Ø-Dauer", () => {
+Deno.test("fuenfListeHtml: je Kraft die Zeile wie im Portal, Foto per CID oder Initialen, keine Ø-Dauer", () => {
   const fuenf = [e({ caregiverId: 1, anzeigeName: "Anna K.", vorname: "Anna" }), e({ caregiverId: 2, anzeigeName: "Beata M.", vorname: "Beata", alter: null })];
   const html = fuenfListeHtml(fuenf, ["cid-1", null], ["https://p/1", "https://p/2"], "https://p/alle");
   assertStringIncludes(html, 'src="cid:cid-1"');
   assertStringIncludes(html, ">BM<");                    // Initialen-Kachel für die zweite
-  assertStringIncludes(html, "Anna K.");
-  assertStringIncludes(html, "Beata M.");
+  // Vorname wie auf der Zeile im Portal (Registry #195), nicht mehr „Anna K.“
+  assertStringIncludes(html, ">Anna</a>");
+  assertStringIncludes(html, ">Beata</a>");
   assertStringIncludes(html, "Für Sie vorbereitet");
   assertStringIncludes(html, 'href="https://p/1"');
   assertStringIncludes(html, 'href="https://p/2"');
   assertStringIncludes(html, "Alle 2 Profile im Portal ansehen");
-  assertEquals((html.match(/Profil ansehen&nbsp;&rsaquo;/g) ?? []).length, 2, "jedes Profil geschlossen mit eigenem Link");
+  assertEquals((html.match(/class="pk-foto-zelle"/g) ?? []).length, 2, "je Kraft eine Zeile");
+  assertEquals((html.match(/border-top:1px solid #E5E3DF;margin:14px 0 14px;/g) ?? []).length, 1, "feine Linie zwischen den Zeilen");
+  // Je Kraft ein umrandeter Knopf „Profil ansehen“ (Martin 09.12.2026: „wo du viele hast … nur umrandet … mit Mouse
+  // over … füllbar, aber nicht gefüllt“), kein gefüllter Knopf in der Liste.
+  assertEquals((html.match(/class="pk-knopf" bgcolor="#ffffff"/g) ?? []).length, 2, "je Kraft ein umrandeter Knopf");
+  assertEquals((html.match(/>Profil ansehen<\/a>/g) ?? []).length, 2);
+  assert(!html.includes('bgcolor="#E76F63"'), "kein gefüllter Knopf in der Liste");
+  assert(!html.includes("Profil ansehen&nbsp;"), "nicht mehr die alte Zeile „Profil ansehen ›“");
   assert(!html.includes("Ø"), "keine Durchschnittsdauer");
   assert(!html.includes("https://s3/"), "nie die rohe S3-URL");
 });
@@ -119,8 +127,9 @@ Deno.test("fuenfListeHtml/Text: leer bei null Kräften", () => {
 
 Deno.test("fuenfListeText: nummeriert, dieselben Angaben wie das Profil, mit Profil-Link je Kraft", () => {
   const t = fuenfListeText([e(), e({ caregiverId: 2, anzeigeName: "Beata M.", einsaetze: 0 })], ["https://p/1", "https://p/2"], "https://p/alle");
-  assertStringIncludes(t, "1. Anna K., 51 · Deutsch mittel\n     Bewährt: 3 Einsätze bei uns · 5 Jahre Berufserfahrung");
-  assertStringIncludes(t, "2. Beata M., 51 · Deutsch mittel\n     Neu bei uns · 5 Jahre Berufserfahrung");
+  assertStringIncludes(t, "1. Anna, 51\n     5 Jahre Erfahrung · Deutsch Mittel");
+  assertStringIncludes(t, "2. Beata, 51\n     5 Jahre Erfahrung · Deutsch Mittel");
+  assert(!/Bewährt|Neu bei|Einsätze|Einsatz|Berufserfahr/.test(t), "keine Stufe, keine Einsätze (Registry #195)");
   assertStringIncludes(t, "Profil: https://p/2");
 });
 Deno.test("fotoBudget: je Foto und in Summe, obere zuerst", () => {
@@ -149,18 +158,20 @@ Deno.test("Fakten tragen das echte Mittelpunkt-Zeichen, nie eine HTML-Entitaet",
   assert(!html.includes("&amp;"), "doppelt escaped");
   assert(!fuenfListeText([e({ fakten: f })], ["https://p/1"], "x").includes("&middot;"), "Entität im Text");
 });
-// Wie das Portal (PflegekraftProfil): Name, darunter Deutsch mit Punkten, dann die Leiste
-// „Stufe / N Einsätze bei uns | N Jahre / Berufserfahrung" — keine eigene Stufen-Pille mehr.
-Deno.test("Profil: Deutsch unter dem Namen, Stufe hängt an den Einsätzen bei uns", () => {
-  const html = fuenfListeHtml([e(), e({ caregiverId: 2, anzeigeName: "Beata M." })],
+// Wie die Zeile im Kundenportal (PflegekraftZeile, Registry #195, Martin 09.12.2026: „in den mails steht noch oft die
+// alte optik und auch NEU bei uns etc. Das muss angepasst werden auf das vom kundenportal mit Jahre Erfahrung“):
+// „Vorname, Alter“, darunter „N Jahre Erfahrung“, dann „Deutsch Mittel“. Keine Stufe, keine Einsätze, keine Punkte.
+Deno.test("Zeile wie im Portal: Jahre Erfahrung, dann Deutsch; keine Stufe, keine Einsätze bei uns", () => {
+  const html = fuenfListeHtml([e(), e({ caregiverId: 2, anzeigeName: "Beata M.", einsaetze: 0 })],
     [null, null], ["https://p/1", "https://p/2"], "https://p/alle");
-  assert(html.indexOf("Deutsch mittel") < html.indexOf("3 Einsätze bei uns"), "Deutsch muss über der Leiste stehen");
-  assert(html.indexOf("Bewährt") < html.indexOf("3 Einsätze bei uns"));
-  assertStringIncludes(html, "Berufserfahrung");
+  assert(html.indexOf(">Anna</a>") < html.indexOf("5 Jahre Erfahrung"), "Name über den Angaben");
+  assert(html.indexOf("5 Jahre Erfahrung") < html.indexOf("Deutsch Mittel"), "Erfahrung über Deutsch");
+  const sichtbar = html.replace(/<[^>]+>/g, " ");
+  assert(!/Elite|Stammkraft|Bewährt|Bekannt|Neu bei|Einsätze|Einsatz|Berufserfahr/.test(sichtbar), "keine Stufe, keine Einsätze");
   assert(!html.includes("über Primundus"), "alte Faktenzeile");
   assert(!html.includes("border-radius:999px"), "keine Stufen-Pille");
-  // drei Punkte je Kraft (zwei davon gefüllt bei „Mittel")
-  assertEquals((html.match(/width:9px;height:9px/g) ?? []).length, 6);
+  assert(!html.includes("width:9px;height:9px"), "keine Deutsch-Punkte");
+  assert(!html.includes("#F6EFE4"), "kein beiger Kasten");
 });
 // Bei nur einer Kraft stand „Eine Pflegekraefte zur Auswahl" und „eine
 // Pflegekraefte haben wir vorbereitet" (aufgefallen 03.09.2026 in der
@@ -194,14 +205,15 @@ Deno.test("fotoImg: Outlook proportional, alle anderen quadratisch beschnitten",
   assertEquals((h.match(/cid:cid-1/g) ?? []).length, 2, "beide Fassungen zeigen dasselbe Bild");
 });
 
-Deno.test("Liste: Foto Outlook-sicher wie fotoImg — proportional in Outlook, sonst quadratisch", () => {
+Deno.test("Liste: Foto Outlook-sicher — proportional in Outlook, sonst Hochformat-Rechteck 96 × 124 wie im Portal", () => {
   const h = fuenfListeHtml([e()], ["cid-1"], ["https://p/1"], "https://p/alle");
   const mso = h.slice(h.indexOf("[if mso]"), h.indexOf("<![endif]"));
   assertStringIncludes(mso, 'src="cid:cid-1"');
-  assert(!mso.includes('height="80"'), "Outlook darf KEINE feste Höhe bekommen");
+  assert(!mso.includes("height="), "Outlook darf KEINE feste Höhe bekommen");
   const rest = h.slice(h.indexOf("[if !mso]"));
-  assertStringIncludes(rest, 'height="80"');
-  assertStringIncludes(rest, "object-fit:cover");
+  assertStringIncludes(rest, 'width="96" height="124"');
+  assertStringIncludes(rest, "width:96px;height:124px;border-radius:12px");
+  assertStringIncludes(rest, "object-fit:cover;object-position:center 20%");
   assertEquals((h.match(/cid:cid-1/g) ?? []).length, 2, "beide Fassungen zeigen dasselbe Bild");
 });
 Deno.test("holeFuenfStreng: Ausfall wirft, leere Liste ist [] — ein Timeout ist kein „keine Kräfte“ (Vermittler-Lead)", async () => {

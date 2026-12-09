@@ -184,6 +184,14 @@ Deno.test("01 Angebot (#148): Inhalt und Reihenfolge wie der freigegebene Entwur
   assertEquals(zaehle(m.html, "<a "), 1 + 6 + 1 + 1 + 2, "sonst keine Links");
   // Fotos als angehängte Bilder (cid), ohne Foto die Initiale.
   assertEquals(zaehle(m.html, 'src="cid:kraft-0"'), 2, "Outlook- und übrige Fassung");
+  // Registry #195 (Martin 09.12.2026): Foto als Hochformat-Rechteck wie im Portal, nicht mehr rund. Grundmaß 56 × 72 px
+  // (so breit wie das runde Foto vorher, damit auf 360-px-Handys nichts zusätzlich umbricht), ab 390 px Breite 72 × 93 px.
+  assertStringIncludes(m.html, 'class="pk-foto-klein" src="cid:kraft-0" alt="Maria" width="56" height="72"');
+  assertStringIncludes(m.html, "width:56px;height:72px;border-radius:12px;");
+  assertStringIncludes(m.html, "object-fit:cover;object-position:center 20%;");
+  assertStringIncludes(m.html, '<div class="pk-foto-klein" style="width:56px;height:72px;border-radius:12px;background-color:#B5A184;');
+  assertEquals(zaehle(m.html, 'class="pk-foto-klein-zelle" width="56"'), 2, "je Kraft eine Foto-Zelle");
+  assert(!m.html.includes("border-radius:28px"), "kein rundes Foto mehr");
   assertStringIncludes(m.html, ">E</div>");
   // Fällt weg: Chips, Testsieger-Satz, Ablauf, alter Knopf, Vertragszeile, Martas große Karte.
   for (const weg of ["Eine Person", "Pflegegrad", "Gerne übernehmen wir", "zum sechsten Mal in Folge", "So geht es weiter",

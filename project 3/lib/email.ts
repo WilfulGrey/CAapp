@@ -13,8 +13,8 @@ import { MARTA_KARTE_MOBIL_CSS, martaKarteHtml } from './marta-karte';
 // send-scheduled-emails/mailBausteine.ts, Gleichheit prüft mails/mailBausteine.test.ts.
 import {
   MAIL_FARBEN as MF, mAbschnitt, mAbstand, mb, mBewerbungsKarte, mChip, mEyebrow, mKarte, mKlein,
-  mKnopf, mKontakt, mKopfKarte, mLink, mp, mProfil, mSchritte, mTitel, mTrenner, mVorschau,
-  type PflegekraftDaten,
+  mKnopf, mKontakt, mKopfKarte, mLink, mp, mProfil, mProfilText, mSchritte, mTitel, mTrenner, mVorschau,
+  KRAFT_MAIL_CSS, type PflegekraftDaten,
 } from './mail-bausteine';
 
 // Eigennamen sauber großschreiben: jedes Wort + jeden Bindestrich-Teil
@@ -1324,9 +1324,8 @@ function bestpreisPsHtml(): string {
 export interface CaregiverDisplay {
   name: string;                  // "Maria K." — caller liefert schon gekürzt
   badgeLevel?: string;           // LEGACY (Alt-Wörter Starter…Platin) — wird für
-                                 // die Karte NICHT mehr gerendert; die Stufe wird
-                                 // aus einsatzCount/yearsExperience abgeleitet
-                                 // (caregiverTierLabel, wortgleich zum Portal).
+                                 // die Karte NICHT mehr gerendert. Seit Registry
+                                 // #195 steht in Kundenmails keine Stufe mehr.
   yearsExperience?: number;
   einsatzCount?: number;
   age?: number;                  // Alter in Jahren (aus year_of_birth)
@@ -1348,54 +1347,6 @@ export interface OfferInfo {
   departureAt?: string | null;   // vorauss. Abreisedatum (ISO, application.departure_at)
   arrivalFee?: number | null;    // Anreisekosten € (application.arrival_fee)
   departureFee?: number | null;  // Abreisekosten € (application.departure_fee)
-}
-
-function caregiverInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '?';
-  if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
-  return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
-}
-
-// Erfahrungsstufe der Pflegekraft — WORTGLEICH zum Kunden- und SA-Portal
-// (src/lib/mamamia/badge.ts + components/portal/shared.ts `nurseLevel`, sowie
-// mamamia-sadash `caregiverBadge.js`). Basis seit 12.08.2026: AUSSCHLIESSLICH
-// die Zahl UNSERER Einsätze (`hp_total_jobs` → einsatzCount). Erfahrungsjahre
-// zählen NICHT in die Stufe (Selbstauskunft), entscheiden aber ohne Einsätze
-// das Ersatzwort. Kein Medaillen-Badge mehr — die Stufe steht als fettes Wort
-// vor der Faktenzeile (Martin, 11.08.: „viel moderner und klarer").
-//   Elite ≥12 · Stammkraft ≥6 · Bewährt ≥2 · Bekannt ≥1
-//   0 Einsätze: Jahre>0 → „Berufserfahren", sonst „Neu bei Primundus".
-/* Die Stufe als gefuellte Pille — gleiche Optik wie in der Empfehlung der
- * Mail-Funktion (empfehlung.ts) und im Kundenportal. Sie stand hier als
- * fettes Wort mit Doppelpunkt („Bewährt: 12 Jahre …") und ging neben Foto und
- * Namen unter (Martin, 08.09.2026: „das muss doch prominenter sein").
- * Outlook rendert `border-radius` nicht — dort wird ein gefuelltes Rechteck
- * daraus; der Hintergrund kommt an, das Signal bleibt. */
-function stufenBadge(wort: string): string {
-  return `<span style="display:inline-block;font-size:12px;font-weight:700;letter-spacing:.03em;`
-    + `color:#ffffff;background:#8B7355;border-radius:999px;padding:4px 12px;`
-    + `white-space:nowrap;vertical-align:middle;">${wort}</span>`;
-}
-
-function caregiverTierLabel(einsatzCount?: number, yearsExperience?: number): string {
-  const jobs = einsatzCount ?? 0;
-  if (jobs >= 12) return 'Elite';
-  if (jobs >= 6) return 'Stammkraft';
-  if (jobs >= 2) return 'Bewährt';
-  if (jobs >= 1) return 'Bekannt';
-  return (yearsExperience ?? 0) > 0 ? 'Berufserfahren' : 'Neu bei Primundus';
-}
-
-// Faktenzeile wie im Portal (`nurseFacts`): Jahre Erfahrung · Einsätze. Die
-// Ø-Einsatzdauer aus dem Portal fehlt in der Mail-Pipeline (kein history-Feld
-// in den lead-event-Metadaten) und bleibt daher weg. Ist nichts vorhanden,
-// füllt ein ehrlicher Satz die Zeile statt eines Strichs.
-function caregiverFactsLine(cg: CaregiverDisplay): string {
-  const teile: string[] = [];
-  if (cg.yearsExperience && cg.yearsExperience > 0) teile.push(`${cg.yearsExperience} ${cg.yearsExperience === 1 ? 'Jahr' : 'Jahre'} Erfahrung`);
-  if (cg.einsatzCount && cg.einsatzCount > 0) teile.push(`${cg.einsatzCount} ${cg.einsatzCount === 1 ? 'Einsatz' : 'Einsätze'}`);
-  return teile.length > 0 ? teile.join(' &middot; ') : 'bereit für den ersten Einsatz';
 }
 
 function customerGreeting(lead: Lead): string {
@@ -1455,6 +1406,8 @@ function caregiverMailShell(baseUrl: string, leadEmail: string, content: string,
     @media only screen and (max-width: 480px) {
       .email-header { padding: 20px 20px 16px 20px !important; }${MARTA_KARTE_MOBIL_CSS}
     }
+    /* Zeile der Pflegekraft (mail-bausteine.ts): Foto unter 360 px Breite 72 × 93 statt 96 × 124 px wie im Portal; „Profil ansehen“ füllt sich beim Überfahren. */
+    ${KRAFT_MAIL_CSS}
   </style>
 </head>
 <body>
@@ -1770,14 +1723,11 @@ export function getCaregiverInterestEmailTemplate(
     ${mKontakt()}
     ${caregiverMartaSig(baseUrl, bewertung)}`;
   const html = caregiverMailShell(baseUrl, lead.email, content, customerUnsubscribeUrl(lead));
-  const fakten = [cg.yearsExperience ? `${cg.yearsExperience} ${cg.yearsExperience === 1 ? 'Jahr' : 'Jahre'} Erfahrung` : '',
-    cg.einsatzCount ? `${cg.einsatzCount} ${cg.einsatzCount === 1 ? 'Einsatz' : 'Einsätze'}` : ''].filter(Boolean).join(' · ');
   const text = `${greeting},
 
 ${cg.name} hat Ihre Anfrage gesehen und interessiert sich für die Betreuung.
 
-${cg.name}${cg.age ? `, ${cg.age}` : ''}${cg.germanLevel ? ` · Deutsch ${cg.germanLevel}` : ''}
-${caregiverTierLabel(cg.einsatzCount, cg.yearsExperience)}${fakten ? ` · ${fakten}` : ''}
+${mProfilText(pkDaten(cg))}
 ${about ? `\nÜber ${vorname}: ${about}\n` : ''}
 ${satz}
 
@@ -1931,7 +1881,7 @@ export function getBookingConfirmedEmailTemplate(
     ${mp(`${greeting},`, 14)}
     ${mTitel('Buchung bestätigt', 8, 24)}
     ${mp(`schön, dass Sie sich für ${mb(caregiver.name)} entschieden haben.${vertrag}`, 20)}
-    ${mProfil(pkDaten(caregiver), url, 22)}
+    ${mKarte(mProfil(pkDaten(caregiver), url), { unten: 22 })}
     ${mKarte(`${mEyebrow('So geht es weiter', 14)}${mSchritte(schritte)}`)}
     ${mKnopf(url, 'Nächste Schritte ansehen', 0, 14)}
     ${mKlein(fuss, 24, true)}
