@@ -325,11 +325,13 @@ export const CustomerNurseModal: FC<{
                 <img
                   src={nurse.image}
                   alt={`Foto von ${vorname}`}
-                  className="h-[92px] w-[92px] flex-none rounded-full bg-pm-shell object-cover ring-1 ring-pm-line ring-offset-4 ring-offset-white"
+                  // Registry #193 (09.12.2026): Hochformat-Rechteck 120 × 155 px statt Kreis 92 px, Ausschnitt wie in der Liste;
+                  // unter 360 px Breite 92 × 119 px (so breit wie der frühere Kreis, sonst bricht der Name um).
+                  className="h-[155px] w-[120px] flex-none rounded-[14px] bg-pm-shell object-cover object-[center_20%] ring-1 ring-pm-line ring-offset-4 ring-offset-white max-[359px]:h-[119px] max-[359px]:w-[92px]"
                 />
               ) : (
                 <div
-                  className="flex h-[92px] w-[92px] flex-none items-center justify-center rounded-full bg-pm-shell text-[28px] font-semibold text-pm-taupe-ink ring-1 ring-pm-line ring-offset-4 ring-offset-white"
+                  className="flex h-[155px] w-[120px] flex-none items-center justify-center rounded-[14px] bg-pm-shell text-[28px] font-semibold text-pm-taupe-ink ring-1 ring-pm-line ring-offset-4 ring-offset-white max-[359px]:h-[119px] max-[359px]:w-[92px]"
                   aria-hidden="true"
                 >
                   {initials(nurse.name)}

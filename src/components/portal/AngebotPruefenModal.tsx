@@ -576,7 +576,7 @@ export const AngebotPruefenModal: FC<{
           <div ref={scrollRef} data-scrollbox className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
             {step === 1 && (/* Seite 1: Pflegekraft, Angebot, Nachricht (Martin 14.11.2026, mockup_pruefen.html) */
               <div className="px-5">
-                {/* Derselbe Kopf wie die Zeile der Liste und die Bewerbungskarte (PflegekraftProfil): rundes Foto 72 px,
+                {/* Derselbe Kopf wie die Zeile der Liste und die Bewerbungskarte (PflegekraftProfil): Foto als Rechteck (#193),
                     „Vorname, Alter“, Erfahrung, Deutsch, Pfeil; Tipp öffnet das Profil wie vorher „Profil →“. Ohne Stufe. */}
                 <div className="pt-5 pb-4" data-pruefen-pflegekraft>
                   <h3 className={ABSCHNITT}>Pflegekraft</h3>

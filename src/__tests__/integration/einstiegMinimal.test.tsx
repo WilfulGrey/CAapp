@@ -220,11 +220,15 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
       expect(knoepfe[0]).toHaveAccessibleName(/^(Helena|Emilia)\b.*Deutsch Gut$/);
       expect(z.querySelector('[data-preis]')).toBeNull();
       expect(z.textContent).not.toMatch(/€|Einladen|Eingeladen/);
-      // Rundes Foto wie heute (Name steht daneben, darum alt="").
+      // Foto als Hochformat-Rechteck (Registry #193, vorher Kreis 72 px); Name steht daneben, darum alt="".
       const foto = z.querySelector('img')!;
       expect(foto).toHaveAttribute('src', 'https://example.test/avatar.jpg');
       expect(foto).toHaveAttribute('alt', '');
-      for (const k of ['h-[72px]', 'w-[72px]', 'rounded-full']) expect(foto.className).toContain(k);
+      for (const k of ['h-[124px]', 'w-[96px]', 'rounded-[12px]', 'object-cover', 'object-[center_20%]', 'ring-1']) expect(foto.className).toContain(k);
+      expect(foto.className).not.toContain('rounded-full');
+      // Vor dem Speichern steht der Text mittig neben dem Foto, ohne Platz für „Einladen“.
+      expect(knoepfe[0].className).toContain('items-center');
+      expect(z.innerHTML).not.toContain('pb-[52px]');
       // Pfeil rechts, für Vorleseprogramme ausgeblendet.
       const pfeil = knoepfe[0].lastElementChild!;
       expect(pfeil.getAttribute('class')).toContain('lucide-chevron-right');
@@ -376,10 +380,10 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
     await waitFor(() => expect(platzhalter()).toHaveLength(5), { timeout: 5000 });
     for (const p of platzhalter()) {
       expect(p.textContent).toBe('');
-      // Gleiche Form wie eine Zeile: Kreis wie das Foto (72 px), rechts nur ein schmaler Strich wie der Pfeil, keine
-      // Knopf-Pille mehr (13.11.2026: „Einladen“ ist weg).
+      // Gleiche Form wie eine Zeile: Rechteck wie das Foto (96 × 124 px, Registry #193), rechts nur ein schmaler Strich
+      // wie der Pfeil, keine Knopf-Pille mehr (13.11.2026: „Einladen“ ist weg).
       expect(p.querySelector('button')).toBeNull();
-      expect((p.firstElementChild as HTMLElement).className).toContain('h-[72px]');
+      for (const k of ['h-[124px]', 'w-[96px]', 'rounded-[12px]']) expect((p.firstElementChild as HTMLElement).className).toContain(k);
       expect((p.lastElementChild as HTMLElement).className).toContain('w-2.5');
       expect(p.innerHTML).not.toMatch(/w-\[10[48]px\]|rounded-\[10px\]/);
     }
