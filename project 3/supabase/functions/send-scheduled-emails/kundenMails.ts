@@ -390,21 +390,26 @@ export function angebotsTag(angebotMs: number | null | undefined, jetztMs: numbe
 
 export type FuenfListe = { html: string; text: string; vornamen: string[] };
 
-/** „Maria, Ewa und drei weitere“ (wie die Liste darunter); leer ohne Namen. */
+/** Ersatzwert aus empfehlung.ts, wenn einer Kraft der Vorname fehlt. Kein Name für den Betreff. */
+const OHNE_VORNAME = "Ihre Pflegekraft";
+
+/** „Maria, Ewa und drei weitere“ (wie die Liste darunter); leer ohne Namen. Gleiche Vornamen
+ *  stehen nur einmal da („Anna, Ewa und drei weitere“, nie „Anna, Anna und …“), Kräfte ohne
+ *  Vornamen zählen nur bei „weitere“ mit. */
 function namenKurz(vornamen: string[]): string {
-  const [a, b] = vornamen;
   const n = vornamen.length;
-  if (n === 0) return "";
-  if (n === 1) return a;
-  if (n === 2) return `${a} und ${b}`;
-  const rest = n - 2;
-  return `${a}, ${b} und ${rest === 1 ? "eine weitere" : `${zahlwort(rest)} weitere`}`;
+  const [a, b] = [...new Set(vornamen.map((v) => v.trim()).filter((v) => v && v !== OHNE_VORNAME))];
+  if (a === undefined) return "";
+  const weitere = (rest: number) => (rest === 1 ? "eine weitere" : `${zahlwort(rest)} weitere`);
+  if (b === undefined) return n === 1 ? a : `${a} und ${weitere(n - 1)}`;
+  return n === 2 ? `${a} und ${b}` : `${a}, ${b} und ${weitere(n - 2)}`;
 }
 
 export function nudge1Betreff(vornamen: string[]): string {
-  return vornamen.length === 0
-    ? "Ihre Angaben zur 24-Stunden-Pflege sind noch unvollständig"
-    : `${VOR_PROFIL.listeTitel}: ${namenKurz(vornamen)}`;
+  const namen = namenKurz(vornamen);
+  return namen
+    ? `${VOR_PROFIL.listeTitel}: ${namen}`
+    : "Ihre Angaben zur 24-Stunden-Pflege sind noch unvollständig";
 }
 
 export const NUDGE1_VORSCHAU = "Beschreiben Sie kurz die Pflegesituation, dann können sich Pflegekräfte für Ihre 24-Stunden-Pflege bei Ihnen bewerben.";

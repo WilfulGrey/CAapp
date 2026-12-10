@@ -58,6 +58,20 @@ export const anlassAus = (w: unknown): Anlass | null => (hat(ANLAESSE, w) ? (w a
 export const wannAus = (w: unknown): Wann | null => (hat(WANN, w) ? (w as Wann) : null);
 export const herkunftAus = (w: unknown): MailHerkunft | null => (hat(MAIL_HERKUNFT, w) ? (w as MailHerkunft) : null);
 
+/** Wodurch die Seite das „Ja“ gemeldet hat (steht im Ereignis, damit sich später auswerten lässt,
+ *  wie oft welcher Weg vorkommt): Tipp auf „Pflegekräfte ansehen“, Verlassen nach einer Eingabe
+ *  auf der Seite, oder blosses Verlassen (nur Geräte mit Touch, siehe Seite). */
+export const AUSLOESER = { portal: 'Pflegekräfte ansehen', eingabe: 'Eingabe, dann verlassen', verlassen: 'nur verlassen' } as const;
+export type Ausloeser = keyof typeof AUSLOESER;
+export const ausloeserAus = (w: unknown): Ausloeser | null => (hat(AUSLOESER, w) ? (w as Ausloeser) : null);
+
+/** Browser, die sich als Automat zu erkennen geben (ferngesteuert, Prüfprogramm, Suchmaschine):
+ *  Dort meldet die Seite das „Ja“ nie. */
+export function istAutomat(nav: { webdriver?: boolean | null; userAgent?: string | null }): boolean {
+  if (nav.webdriver) return true;
+  return /HeadlessChrome|PhantomJS|Googlebot|bingbot|AdsBot|crawler|spider/i.test(String(nav.userAgent ?? ''));
+}
+
 /** Bei diesen Gründen zeigt die Seite die Bestpreisgarantie und das Team bekommt sofort Bescheid. */
 export const PREIS_ANLAESSE: ReadonlySet<Anlass> = new Set<Anlass>(['anderer-anbieter', 'zu-teuer']);
 /** Bei diesen Gründen bietet die Seite an, sich in 3 Monaten noch einmal zu melden. */
@@ -150,7 +164,10 @@ export function teamMail(i: TeamInfo): { subject: string; html: string; text: st
       break;
     case 'interesse':
       // Registry #198: „Ja“ in der Nachfrage oder „Anfrage wieder öffnen“ in der Abschluss-Mail.
-      subject = i.herkunft === 'nf3' ? `Anfrage wieder geöffnet: ${i.kunde}` : `Interesse: ${i.kunde}`;
+      // Abgemeldete Kunden: Die Seite ändert den Status nicht, also muss das Team handeln.
+      subject = i.statusVorher === 'nicht_interessiert'
+        ? `Bitte reaktivieren: ${i.kunde} möchte weitermachen`
+        : i.herkunft === 'nf3' ? `Anfrage wieder geöffnet: ${i.kunde}` : `Interesse: ${i.kunde}`;
       saetze.push(i.herkunft === 'nf3'
         ? `${i.kunde} hat in der ${inDer} ${knopf} geklickt und sucht weiter eine Pflegekraft.`
         : `${i.kunde} hat in der ${inDer} ${knopf} geklickt.`);

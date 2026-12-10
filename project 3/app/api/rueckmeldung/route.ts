@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { sendEmail } from '@/lib/email';
 import {
   anlassAus,
+  ausloeserAus,
   herkunftAus,
   istOffen,
   knopfAus,
@@ -37,7 +38,10 @@ import {
 // Gebuchte Kunden bleiben unangetastet (istOffen), das Team bekommt dann nur die Info.
 // Alles nur per POST aus einem Klick auf der Seite, nie beim blossen Aufruf:
 // Mail-Scanner (Outlook Safe Links, Gmail) öffnen Links von selbst. „interesse" meldet die
-// Seite, wenn ein Mensch „Pflegekräfte ansehen" tippt oder die Seite wieder verlässt.
+// Seite, wenn ein Mensch „Pflegekräfte ansehen" tippt oder die Seite wieder verlässt (Regeln
+// und Abwägung für Geräte mit Touch: app/rueckmeldung/page.tsx; das Ereignis trägt `ausloeser`).
+// Sicherheitsnetz: send-scheduled-emails prüft vor der Abschluss-Mail selbst, ob der Kunde
+// geantwortet hat (stopRegeln.ts `abschlussStopp`), falls der Cancel hier einmal scheitert.
 
 const TEAM_EMPFAENGER = 'info@primundus.de';
 const SITE_BASIS = (process.env.NEXT_PUBLIC_SITE_URL || 'https://kostenrechner.primundus.de').replace(/\/$/, '');
@@ -110,10 +114,13 @@ async function handlePost(request: NextRequest) {
   const knopf = knopfAus(body.knopf);
   const herkunft = herkunftAus(body.herkunft);
   const quelle = quelleAus(herkunft);
+  const ausloeser = ausloeserAus(body.ausloeser);
   const anlass = anlassAus(body.anlass);
   const wann = wannAus(body.wann);
   const text = typeof body.text === 'string' ? body.text.trim().slice(0, 1000) : '';
   if (aktion === 'pausieren' && !wann) return NextResponse.json({ error: 'Termin fehlt' }, { status: 400 });
+  // „interesse" gibt es nur hinter dem Knopf „Ja" bzw. „Anfrage wieder öffnen".
+  if (aktion === 'interesse' && knopf !== 'interesse') return NextResponse.json({ error: 'Knopf passt nicht' }, { status: 400 });
   if (aktion === 'grund' && !(anlass && PREIS_ANLAESSE.has(anlass))) {
     return NextResponse.json({ error: 'Grund fehlt' }, { status: 400 });
   }
@@ -154,17 +161,33 @@ async function handlePost(request: NextRequest) {
     const jetzt = new Date();
 
     if (aktion === 'interesse') {
-      // Erneuter Besuch der Seite binnen 24 h: schon gemeldet.
+      // Vor der 24-h-Sperre und bei jedem Aufruf: Wer „Ja" sagt, bekommt die Abschluss-Mail nicht.
+      // Der Cancel ist idempotent; scheiterte er beim ersten Mal, holt ihn der nächste Besuch nach.
+      const gestoppt = await abschlussMailCanceln(supabase, lead.id);
       const letzter = await letztesEreignis(supabase, lead.id, 'kunde_interesse_mail');
-      if (letzter && jetzt.getTime() - new Date(letzter.created_at).getTime() < TAG_MS) return NextResponse.json({ ok: true });
-      info.mailsGestoppt = await abschlussMailCanceln(supabase, lead.id);
-      await supabase.from('lead_events').insert({
+      const frisch = !!letzter && jetzt.getTime() - new Date(letzter.created_at).getTime() < TAG_MS;
+      const vorher = ((frisch ? letzter?.metadata : null) ?? {}) as { team_mail?: boolean; mails_gestoppt?: number };
+      // Gebuchte Kunden (alter Link im Postfach): nur das Ereignis, keine Team-Mail.
+      const mailFaellig = offen || statusVorher === 'nicht_interessiert';
+      // Erneuter Besuch der Seite binnen 24 h: schon gemeldet. Ausnahme: Die Team-Mail ging beim
+      // letzten Mal nicht raus (`team_mail: false`), dann versucht es dieser Besuch noch einmal.
+      if (frisch && !(mailFaellig && vorher.team_mail === false)) return NextResponse.json({ ok: true });
+      info.mailsGestoppt = gestoppt || Number(vorher.mails_gestoppt) || 0;
+      // Erst die Mail, dann das Ereignis: So steht im Ereignis, ob das Team Bescheid bekommen hat.
+      const teamMailOk = mailFaellig ? await teamSenden() : null;
+      const { error: ereignisFehler } = await supabase.from('lead_events').insert({
         lead_id: lead.id,
         event_type: 'kunde_interesse_mail',
-        metadata: { knopf, quelle, status: statusVorher, mails_gestoppt: info.mailsGestoppt },
+        metadata: {
+          knopf,
+          quelle,
+          status: statusVorher,
+          mails_gestoppt: info.mailsGestoppt,
+          ...(ausloeser ? { ausloeser } : {}),
+          ...(teamMailOk === false ? { team_mail: false } : {}),
+        },
       });
-      // Gebuchte Kunden (alter Link im Postfach): nur das Ereignis, keine Team-Mail.
-      if (offen || statusVorher === 'nicht_interessiert') await teamSenden();
+      if (ereignisFehler) console.error(`[rueckmeldung] Ereignis kunde_interesse_mail nicht gespeichert (lead=${lead.id}): ${ereignisFehler.message}`);
       return NextResponse.json({ ok: true });
     }
 

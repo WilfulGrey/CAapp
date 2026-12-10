@@ -62,7 +62,10 @@ export function rueckmeldungLink(siteUrl: string, token: string, knopf: Rueckmel
 
 /** Kunden-Aktivität nach Beginn einer Pause: dann gilt die Pause als beendet und
  *  die Wiedervorlage entfällt (der Kunde hat sich schon selbst gemeldet).
- *  Bewusst OHNE portal_reopened — das Team öffnet das Portal per Token auch. */
+ *  Bewusst OHNE portal_reopened — das Team öffnet das Portal per Token auch.
+ *  Bewusst OHNE kunde_interesse_mail („Ja" in der Nachfrage, Registry #198): Das Signal kann vom
+ *  blossen Verlassen der Rückmeldeseite stammen, und danach kommt keine Mail mehr von selbst.
+ *  Die Wiedervorlage zum gewählten Termin bleibt deshalb als Netz stehen. */
 export const AKTIVITAET_NACH_PAUSE = [
   "angebot_requested_duplicate",
   "patient_data_saved",

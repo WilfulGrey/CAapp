@@ -1,6 +1,8 @@
 // Stopp- und Zeitregeln der Kundenmails (26.09.2026) — siehe stopRegeln.ts.
 import { assert, assertEquals } from "@std/assert";
 import {
+  abschlussStopp,
+  ANTWORT_AUF_NACHFRAGE,
   eingangDerBewerbung,
   erinnerungStopp,
   erinnerungStufe,
@@ -175,4 +177,25 @@ Deno.test("Aktive Reservierung je Bewerbung: neue Bewerbung nach Absage ist rese
     { event_type: "application_rejected", created_at: "2026-10-14T14:33:37Z", metadata: { caregiver_id: 15184 } },
   ];
   assert(!reservierungAktiv(alt, jetzt));
+});
+
+// ── Abschluss-Mail: Netz unter dem Cancel der Rückmeldeseite (Registry #198) ──
+
+Deno.test("Abschluss-Mail entfällt, wenn der Kunde seit dem Einplanen geantwortet hat", () => {
+  assertEquals([...ANTWORT_AUF_NACHFRAGE], ["kunde_interesse_mail", "rueckruf_erbeten_mail"]);
+  const eingeplant = "2026-12-10T09:00:00.000Z";
+  // Keine Antwort, oder nur andere Ereignisse: Die Mail geht raus.
+  assertEquals(abschlussStopp([], eingeplant), null);
+  assertEquals(abschlussStopp([{ event_type: "portal_opened", created_at: "2026-12-11T08:00:00.000Z" }], eingeplant), null);
+  // „Ja" oder „Rückruf anfordern" nach dem Einplanen: keine Abschluss-Mail.
+  assertEquals(abschlussStopp([{ event_type: "kunde_interesse_mail", created_at: "2026-12-11T08:00:00.000Z" }], eingeplant), "kunde_hat_geantwortet");
+  assertEquals(abschlussStopp([{ event_type: "rueckruf_erbeten_mail", created_at: "2026-12-10T09:00:00.000Z" }], eingeplant), "kunde_hat_geantwortet");
+});
+
+Deno.test("Abschluss-Mail: eine Antwort aus einer früheren Runde zählt nicht, ohne Zeitpunkt zählt jede", () => {
+  const alt = [{ event_type: "rueckruf_erbeten_mail", created_at: "2026-09-20T10:00:00.000Z" }];
+  assertEquals(abschlussStopp(alt, "2026-12-10T09:00:00.000Z"), null);
+  assertEquals(abschlussStopp(alt, null), "kunde_hat_geantwortet");
+  assertEquals(abschlussStopp(alt, undefined), "kunde_hat_geantwortet");
+  assertEquals(abschlussStopp(alt, "kein Datum"), "kunde_hat_geantwortet");
 });

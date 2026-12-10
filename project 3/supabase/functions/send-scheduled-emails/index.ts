@@ -59,6 +59,8 @@ import {
   sucheStandMail,
 } from "./kundenMails.ts";
 import {
+  abschlussStopp,
+  ANTWORT_AUF_NACHFRAGE,
   ERINNERUNG_TYPEN,
   erinnerungStopp,
   erinnerungStufe,
@@ -2079,6 +2081,26 @@ Deno.serve(async (req: Request) => {
         // liefen sie weiter und fragten Kunden, die längst abgesendet hatten, nach den Angaben.
         if (VOR_DEM_ABSENDEN.has(scheduledEmail.email_type)) {
           const grund = vorAbsendenStopp({ beauftragt: isBeauftragt, nichtInteressiert: isNichtInteressiert, meilenstein: milestone });
+          if (grund) {
+            await zeileAbbrechen(supabase, scheduledEmail, grund);
+            results.push({ id: scheduledEmail.id, success: true });
+            continue;
+          }
+        }
+
+        // Abschluss-Mail: Hat der Kunde seit dem Einplanen geantwortet („Ja", „Anfrage wieder
+        // öffnen" oder „Rückruf anfordern"), entfällt sie. Die Rückmeldeseite cancelt die Zeile
+        // schon selbst; das hier ist das Netz darunter (Registry #198).
+        if (scheduledEmail.email_type === "nachfass_3") {
+          const { data: antworten } = await supabase
+            .from("lead_events")
+            .select("event_type, created_at")
+            .eq("lead_id", scheduledEmail.lead_id)
+            .in("event_type", [...ANTWORT_AUF_NACHFRAGE]);
+          const grund = abschlussStopp(
+            (antworten ?? []) as { event_type: string; created_at: string }[],
+            (scheduledEmail as any).created_at,
+          );
           if (grund) {
             await zeileAbbrechen(supabase, scheduledEmail, grund);
             results.push({ id: scheduledEmail.id, success: true });

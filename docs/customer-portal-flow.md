@@ -1279,6 +1279,16 @@ maili o nowych Bewerbungach. Nowa akcja `interesse` w `/api/rueckmeldung` (event
 `kunde_interesse_mail`): anuluje zaplanowany `nachfass_3`, wysyła team-mail, statusu nie
 rusza. Strona wysyła ją dopiero po kliknięciu „Pflegekräfte ansehen" albo gdy człowiek
 opuszcza stronę — nigdy przy samym załadowaniu (skanery maili otwierają linki same).
+Warunki: min. 1,5 s realnej widoczności strony (karta w tle się nie liczy), prawdziwe
+zdarzenie wejścia (`isTrusted`), nigdy dla przeglądarek zdradzających automat (`istAutomat`).
+**Kompromis na urządzeniach dotykowych:** tam wystarcza samo opuszczenie strony (kto na
+telefonie kliknie „Ja", przeczyta i zamknie, nie dotyka strony — bez zgłoszenia dostałby
+mail zamykający). Event niesie `ausloeser` (`portal` / `eingabe` / `verlassen`), żeby dało
+się to ocenić. Anulowanie `nachfass_3` idzie PRZED blokadą 24 h; team-mail przed eventem,
+a nieudany (`team_mail: false`) nie blokuje kolejnej próby. Siatka bezpieczeństwa w
+`send-scheduled-emails`: przed wysyłką `nachfass_3` funkcja `abschlussStopp`
+(`stopRegeln.ts`) sprawdza, czy od zaplanowania wiersza przyszedł `kunde_interesse_mail`
+albo `rueckruf_erbeten_mail` — wtedy wiersz jest anulowany (`kunde_hat_geantwortet`).
 
 ⚠️ **Mutacja WYMAGA `patients[]` w body** — bez tego Mamamia pada
 z `"Internal server error"` i WSZYSTKIE inne pola też nie zapiszą się

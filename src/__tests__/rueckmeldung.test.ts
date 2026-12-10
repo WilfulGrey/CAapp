@@ -4,7 +4,9 @@ import { resolve } from 'node:path';
 import {
   ANLAESSE,
   anlassAus,
+  ausloeserAus,
   herkunftAus,
+  istAutomat,
   istOffen,
   KNOEPFE,
   KNOPF_WIEDER_OEFFNEN,
@@ -147,6 +149,10 @@ describe('teamMail', () => {
     const zu = teamMail({ ...basis, aktion: 'interesse', knopf: 'interesse', anlass: null, herkunft: 'nf3', offen: false, statusVorher: 'nicht_interessiert' });
     expect(zu.text).toContain('wurde NICHT geändert');
     expect(zu.text).toContain('„Lead reaktivieren“');
+    // Abgemeldet: Der Betreff sagt dem Team, dass es handeln muss (die Seite ändert den Status nicht).
+    expect(zu.subject).toBe('Bitte reaktivieren: Erika <b>Muster</b> möchte weitermachen');
+    const zuNf2 = teamMail({ ...basis, aktion: 'interesse', knopf: 'interesse', anlass: null, herkunft: 'nf2', offen: false, statusVorher: 'nicht_interessiert' });
+    expect(zuNf2.subject).toBe('Bitte reaktivieren: Erika <b>Muster</b> möchte weitermachen');
   });
 });
 
@@ -156,6 +162,25 @@ describe('Herkunft der Mail (Registry #198)', () => {
     expect(herkunftAus('nf3')).toBe('nf3');
     for (const w of ['', 'nf1', 'NF2', 'toString', '__proto__', null, undefined, 2]) expect(herkunftAus(w)).toBeNull();
   });
+  it('der Auslöser der Meldung kommt nur aus der festen Liste', () => {
+    expect(ausloeserAus('portal')).toBe('portal');
+    expect(ausloeserAus('eingabe')).toBe('eingabe');
+    expect(ausloeserAus('verlassen')).toBe('verlassen');
+    for (const w of ['', 'laden', 'toString', null, undefined, 1]) expect(ausloeserAus(w)).toBeNull();
+  });
+
+  it('Browser, die sich als Automat ausweisen, melden nie', () => {
+    expect(istAutomat({ webdriver: true, userAgent: 'Mozilla/5.0 (iPhone)' })).toBe(true);
+    expect(istAutomat({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 HeadlessChrome/126.0 Safari/537.36' })).toBe(true);
+    expect(istAutomat({ userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' })).toBe(true);
+    expect(istAutomat({ userAgent: 'Mozilla/5.0 (compatible; bingbot/2.0)' })).toBe(true);
+    // Echte Browser, auch ein Telefon der Marke Cubot (enthält „bot“):
+    expect(istAutomat({ webdriver: false, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Version/18.1 Mobile/15E148 Safari/604.1' })).toBe(false);
+    expect(istAutomat({ userAgent: 'Mozilla/5.0 (Linux; Android 13; CUBOT NOTE 21) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36' })).toBe(false);
+    expect(istAutomat({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36' })).toBe(false);
+    expect(istAutomat({})).toBe(false);
+  });
+
   it('Ereignisse tragen den Mail-Typ; alte Links ohne Angabe zählen als Abschiedsmail', () => {
     expect(quelleAus('nf2')).toBe('nachfass_2');
     expect(quelleAus('nf3')).toBe('nachfass_3');
@@ -195,26 +220,58 @@ describe('Gleichlauf mit der Mail-Funktion', () => {
     const seite = readFileSync(resolve(__dirname, '../../project 3/app/rueckmeldung/page.tsx'), 'utf8');
     expect(seite).toContain("herkunftAus(p.get('m'))");
     expect(seite).toContain("aktion: 'interesse'");
-    // Gemeldet wird nur an zwei Stellen: Tipp auf „Pflegekräfte ansehen" und Verlassen der Seite durch einen Menschen.
-    expect(seite.match(/melden\(\);/g)?.length).toBe(2);
-    expect(seite).toContain("ziel.closest('[data-zum-portal]')) melden();");
-    expect(seite).toContain('if (weg && mensch && Date.now() - sichtbarSeit > 1500) melden();');
-    expect(seite).toContain('if (navigator.webdriver) return;');
-    // Wer „Rückruf anfordern" tippt, löst keine zweite Team-Mail aus.
-    expect(seite).toContain('if (gemeldet || rueckrufGetippt.current) return;');
+    // Gemeldet wird nur an zwei Stellen im Seiten-Effekt: Tipp auf „Pflegekräfte ansehen" und
+    // Verlassen der Seite. Beides nie für Automaten und nur nach echter Sichtzeit.
+    expect(seite.match(/\bmelden\('portal'\)|\bmelden\(eingabe \? 'eingabe' : 'verlassen'\)/g)?.length).toBe(2);
+    expect(seite.match(/\bmelden\(/g)?.length).toBe(2);
+    expect(seite).toContain("ziel.closest('[data-zum-portal]')) melden('portal');");
+    expect(seite).toContain("if ((eingabe || touch) && gesehenMs() > 1500) melden(eingabe ? 'eingabe' : 'verlassen');");
+    expect(seite).toContain('if (istAutomat(navigator)) return;');
+    // Die Sichtzeit zählt nur, solange die Seite zu sehen ist (kein Hintergrund-Tab, kein Vorladen).
+    expect(seite).toContain("let sichtbarAb: number | null = document.visibilityState === 'visible' ? Date.now() : null;");
+    // Nur echte Eingaben zählen, nichts, was ein Skript auf der Seite auslöst.
+    expect(seite).toContain('if (e.isTrusted) eingabe = true;');
+    expect(seite).toContain('if (!e.isTrusted) return;');
+    // Wer „Rückruf anfordern" tippt, löst keine zweite Team-Mail aus …
+    expect(seite).toContain('if (interesseGemeldet.current || rueckrufGetippt.current) return;');
+    // … und scheitert der Rückruf, geht wenigstens das Interesse raus (sonst käme die Abschluss-Mail).
+    const rueckruf = seite.slice(seite.indexOf('const rueckruf = async () => {'), seite.indexOf('const grundWaehlen'));
+    expect(rueckruf).toContain("if (knopf === 'interesse' && token && !interesseGemeldet.current) {");
+    expect(rueckruf).toContain("interesseSenden({ token, knopf, herkunft, ausloeser: 'eingabe' });");
+    // Nimmt der Browser den Beacon nicht an oder wirft er, geht dieselbe Meldung per fetch raus.
+    const senden = seite.slice(seite.indexOf('function interesseSenden('), seite.indexOf('export default function RueckmeldungPage()'));
+    expect(senden.match(/perFetch\(\);/g)?.length).toBe(2);
     expect(seite).toContain("{herkunft === 'nf3' ? 'Ihre Anfrage ist wieder offen. ' : ''}");
   });
 
   it('wer antwortet, bekommt die Abschluss-Mail nicht mehr; der Status bleibt', () => {
     const route = readFileSync(resolve(__dirname, '../../project 3/app/api/rueckmeldung/route.ts'), 'utf8');
     expect(route).toContain(".eq('email_type', 'nachfass_3')");
-    const interesse = route.slice(route.indexOf("if (aktion === 'interesse')"), route.indexOf("if (aktion === 'rueckruf')"));
+    const interesse = route.slice(route.indexOf("if (aktion === 'interesse') {"), route.indexOf("if (aktion === 'rueckruf')"));
     expect(interesse).toContain('abschlussMailCanceln');
     expect(interesse).toContain("event_type: 'kunde_interesse_mail'");
     expect(interesse).not.toContain("from('leads').update");
+    // Der Cancel läuft vor der 24-h-Sperre (auch ein zweiter Besuch holt ihn nach) …
+    expect(interesse.indexOf('abschlussMailCanceln')).toBeLessThan(interesse.indexOf('letztesEreignis'));
+    // … und eine Team-Mail, die nicht rausging, sperrt den nächsten Versuch nicht.
+    expect(interesse).toContain('if (frisch && !(mailFaellig && vorher.team_mail === false)) return NextResponse.json({ ok: true });');
+    expect(interesse.indexOf('await teamSenden()')).toBeLessThan(interesse.indexOf("event_type: 'kunde_interesse_mail'"));
+    expect(interesse).toContain("...(teamMailOk === false ? { team_mail: false } : {}),");
+    expect(interesse).toContain("...(ausloeser ? { ausloeser } : {}),");
+    // „interesse" gibt es nur hinter dem Knopf „Ja" bzw. „Anfrage wieder öffnen".
+    expect(route).toContain("if (aktion === 'interesse' && knopf !== 'interesse') return NextResponse.json({ error: 'Knopf passt nicht' }, { status: 400 });");
     const rueckruf = route.slice(route.indexOf("if (aktion === 'rueckruf')"), route.indexOf("if (aktion === 'grund')"));
     expect(rueckruf).toContain('abschlussMailCanceln');
     expect(route).not.toContain("quelle: 'nachfass_3'");
+  });
+
+  it('die Mail-Funktion prüft vor der Abschluss-Mail selbst, ob der Kunde geantwortet hat', () => {
+    const index = mail('index.ts');
+    const block = index.slice(index.indexOf('if (scheduledEmail.email_type === "nachfass_3") {\n          const { data: antworten }'));
+    expect(block.slice(0, 900)).toContain('.in("event_type", [...ANTWORT_AUF_NACHFRAGE])');
+    expect(block.slice(0, 900)).toContain('abschlussStopp(');
+    expect(block.slice(0, 900)).toContain('await zeileAbbrechen(supabase, scheduledEmail, grund);');
+    expect(mail('stopRegeln.ts')).toContain('export const ANTWORT_AUF_NACHFRAGE = ["kunde_interesse_mail", "rueckruf_erbeten_mail"] as const;');
   });
 
   it('die Mail-Funktion kennt den neuen Mail-Typ der Route', () => {

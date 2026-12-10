@@ -7,11 +7,13 @@ import { linkToken } from '@/lib/link-token';
 import {
   ANLAESSE,
   herkunftAus,
+  istAutomat,
   knopfAus,
   PREIS_ANLAESSE,
   SPAETER_ANLAESSE,
   WANN,
   type Anlass,
+  type Ausloeser,
   type Knopf,
   type MailHerkunft,
   type Wann,
@@ -52,6 +54,27 @@ const stil = {
   link: { color: braun } as CSSProperties,
 };
 
+/** Meldet „Ja" bzw. „Anfrage wieder öffnen". Per Beacon, weil die Seite dabei oft gerade
+ *  geschlossen wird; nimmt der Browser ihn nicht an (ältere lehnen den JSON-Blob mit einer
+ *  Ausnahme ab), geht dieselbe Meldung per fetch raus. */
+function interesseSenden(daten: { token: string; knopf: Knopf | null; herkunft: MailHerkunft | null; ausloeser: Ausloeser }): void {
+  const body = JSON.stringify({ ...daten, aktion: 'interesse' });
+  const perFetch = () => {
+    fetch('/api/rueckmeldung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+  };
+  try {
+    const perBeacon = typeof navigator.sendBeacon === 'function'
+      && navigator.sendBeacon('/api/rueckmeldung', new Blob([body], { type: 'application/json' }));
+    if (!perBeacon) perFetch();
+  } catch {
+    try {
+      perFetch();
+    } catch {
+      // Die Seite bleibt benutzbar, auch wenn die Meldung hakt.
+    }
+  }
+}
+
 export default function RueckmeldungPage() {
   const [stand, setStand] = useState<Stand>('laden');
   const [token, setToken] = useState('');
@@ -75,50 +98,66 @@ export default function RueckmeldungPage() {
 
   // „Ja, ich habe noch Interesse" / „Anfrage wieder öffnen" melden, aber nie beim blossen Aufruf:
   // Mail-Scanner öffnen Links von selbst. Gemeldet wird, wenn ein Mensch „Pflegekräfte ansehen"
-  // tippt oder die Seite wieder verlässt (Tab gewechselt oder geschlossen). Als Mensch gilt, wer
-  // die Seite berührt, die Maus bewegt, scrollt oder eine Taste drückt; auf dem Handy genügt das
-  // Verlassen, dort gibt es keine Mausbewegung. Wer „Rückruf anfordern" tippt, meldet sich damit
-  // selbst (der Rückruf stoppt die Abschluss-Mail ebenfalls), eine zweite Team-Mail entfällt.
+  // tippt oder die Seite wieder verlässt (Tab gewechselt oder geschlossen), und nur, wenn sie
+  // vorher mindestens 1,5 Sekunden wirklich zu sehen war (kein Hintergrund-Tab, kein Vorladen).
+  // Als Zeichen eines Menschen zählt eine echte Eingabe: berühren, Maus bewegen, scrollen, Taste
+  // (nur `isTrusted`, also nichts, was ein Skript auf der Seite auslöst). Browser, die sich als
+  // Automat ausweisen, melden nie (`istAutomat`).
+  // Abwägung auf Geräten mit Touch: Wer am Handy „Ja" tippt, die Seite liest und schliesst,
+  // berührt sie nicht. Ohne Meldung bekäme er zwei Tage später die Abschluss-Mail, obwohl er Ja
+  // gesagt hat. Deshalb genügt dort das Verlassen. Der Preis: Ein Prüfprogramm, das sich als
+  // Handy ausgibt und sich nicht ausweist, kann ein „Ja" auslösen. Die Folge wäre eine Team-Mail
+  // und keine Abschluss-Mail, am Status ändert sich nichts. Das Ereignis trägt den Auslöser
+  // (`ausloeser`), damit sich das auswerten lässt.
+  // Wer „Rückruf anfordern" tippt, meldet sich damit selbst (der Rückruf stoppt die Abschluss-Mail
+  // ebenfalls), eine zweite Team-Mail entfällt.
   const rueckrufGetippt = useRef(false);
+  const interesseGemeldet = useRef(false);
   useEffect(() => {
     if (stand !== 'interesse' || !token) return;
-    if (navigator.webdriver) return; // ferngesteuerter Browser, kein Mensch
-    let gemeldet = false;
-    let mensch = navigator.maxTouchPoints > 0;
-    const sichtbarSeit = Date.now();
-    const melden = () => {
-      if (gemeldet || rueckrufGetippt.current) return;
-      gemeldet = true;
-      const body = JSON.stringify({ token, knopf, herkunft, aktion: 'interesse' });
-      try {
-        const perBeacon = typeof navigator.sendBeacon === 'function'
-          && navigator.sendBeacon('/api/rueckmeldung', new Blob([body], { type: 'application/json' }));
-        if (!perBeacon) {
-          fetch('/api/rueckmeldung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
-        }
-      } catch {
-        // Die Seite bleibt benutzbar, auch wenn die Meldung hakt.
-      }
+    if (istAutomat(navigator)) return;
+    const touch = navigator.maxTouchPoints > 0;
+    let eingabe = false;
+    let sichtbarMs = 0;
+    let sichtbarAb: number | null = document.visibilityState === 'visible' ? Date.now() : null;
+    const gesehenMs = () => sichtbarMs + (sichtbarAb === null ? 0 : Date.now() - sichtbarAb);
+    const melden = (ausloeser: Ausloeser) => {
+      if (interesseGemeldet.current || rueckrufGetippt.current) return;
+      interesseGemeldet.current = true;
+      interesseSenden({ token, knopf, herkunft, ausloeser });
     };
-    const zeichen = () => { mensch = true; };
+    const zeichen = (e: Event) => {
+      if (e.isTrusted) eingabe = true;
+    };
     const zumPortal = (e: Event) => {
+      if (!e.isTrusted) return;
       const ziel = e.target as Element | null;
-      if (ziel && typeof ziel.closest === 'function' && ziel.closest('[data-zum-portal]')) melden();
+      if (ziel && typeof ziel.closest === 'function' && ziel.closest('[data-zum-portal]')) melden('portal');
     };
-    const verlassen = (e: Event) => {
+    const sichtWechsel = (e: Event) => {
       const weg = e.type === 'pagehide' || document.visibilityState === 'hidden';
-      if (weg && mensch && Date.now() - sichtbarSeit > 1500) melden();
+      if (!weg) {
+        if (sichtbarAb === null) sichtbarAb = Date.now();
+        return;
+      }
+      if ((eingabe || touch) && gesehenMs() > 1500) melden(eingabe ? 'eingabe' : 'verlassen');
+      if (sichtbarAb !== null) {
+        sichtbarMs += Date.now() - sichtbarAb;
+        sichtbarAb = null;
+      }
     };
     const ZEICHEN = ['pointerdown', 'keydown', 'touchstart', 'mousemove', 'scroll', 'wheel'];
     for (const z of ZEICHEN) window.addEventListener(z, zeichen, { passive: true });
     window.addEventListener('click', zumPortal, true);
-    document.addEventListener('visibilitychange', verlassen);
-    window.addEventListener('pagehide', verlassen);
+    document.addEventListener('visibilitychange', sichtWechsel);
+    window.addEventListener('pagehide', sichtWechsel);
+    window.addEventListener('pageshow', sichtWechsel);
     return () => {
       for (const z of ZEICHEN) window.removeEventListener(z, zeichen);
       window.removeEventListener('click', zumPortal, true);
-      document.removeEventListener('visibilitychange', verlassen);
-      window.removeEventListener('pagehide', verlassen);
+      document.removeEventListener('visibilitychange', sichtWechsel);
+      window.removeEventListener('pagehide', sichtWechsel);
+      window.removeEventListener('pageshow', sichtWechsel);
     };
   }, [stand, token, knopf, herkunft]);
 
@@ -154,7 +193,17 @@ export default function RueckmeldungPage() {
   };
   const rueckruf = async () => {
     rueckrufGetippt.current = true;
-    if (await senden('rueckruf')) setStand('rueckruf-ok');
+    if (await senden('rueckruf')) {
+      setStand('rueckruf-ok');
+      return;
+    }
+    // Der Rückruf kam nicht an (die Seite zeigt den Fehler). Kam der Kunde über „Ja" bzw. „Anfrage
+    // wieder öffnen", geht wenigstens das Interesse raus: Die Abschluss-Mail entfällt, im Lead
+    // steht ein Ereignis und das Team bekommt, wenn der Versand wieder geht, Bescheid.
+    if (knopf === 'interesse' && token && !interesseGemeldet.current) {
+      interesseGemeldet.current = true;
+      interesseSenden({ token, knopf, herkunft, ausloeser: 'eingabe' });
+    }
   };
   const grundWaehlen = (a: Anlass) => {
     setAnlass(a);

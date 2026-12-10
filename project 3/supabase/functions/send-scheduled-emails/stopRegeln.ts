@@ -33,6 +33,29 @@ export function vorAbsendenStopp(lage: {
   return null;
 }
 
+// ── Abschluss-Mail (nachfass_3) ───────────────────────────────────────────
+
+/** Antworten des Kunden auf die Nachfrage (Rückmeldeseite, Registry #198): „Ja, ich habe noch
+ *  Interesse" bzw. „Anfrage wieder öffnen" (kunde_interesse_mail) und „Rückruf anfordern"
+ *  (rueckruf_erbeten_mail). „Später" und „Nicht mehr relevant" laufen über Pause und Status. */
+export const ANTWORT_AUF_NACHFRAGE = ["kunde_interesse_mail", "rueckruf_erbeten_mail"] as const;
+
+/** Die Abschluss-Mail („ich schließe Ihre Anfrage ab") entfällt, wenn der Kunde seit dem Einplanen
+ *  geantwortet hat. Die Rückmeldeseite cancelt die Zeile schon selbst; diese Prüfung fängt den
+ *  Fall ab, dass der Cancel dort scheiterte oder die Zeile gerade in Arbeit war. Ohne lesbaren
+ *  Zeitpunkt des Einplanens zählt jede Antwort (im Zweifel keine Abschluss-Mail). */
+export function abschlussStopp(
+  ereignisse: { event_type: string; created_at: string }[],
+  eingeplantIso: string | null | undefined,
+): string | null {
+  const ab = Date.parse(eingeplantIso ?? "");
+  const geantwortet = ereignisse.some((e) =>
+    (ANTWORT_AUF_NACHFRAGE as readonly string[]).includes(e.event_type)
+    && (!Number.isFinite(ab) || Date.parse(e.created_at) >= ab)
+  );
+  return geantwortet ? "kunde_hat_geantwortet" : null;
+}
+
 // ── Erinnerungen an eine Bewerbung ────────────────────────────────────────
 
 /** Neue Typen (Plan in lib/erinnerungsplan.ts). Präfix `application_` bleibt: bewertung.ts hält

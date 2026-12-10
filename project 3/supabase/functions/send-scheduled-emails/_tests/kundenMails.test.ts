@@ -419,6 +419,15 @@ Deno.test("02 Nudge 1: Betreff nach Anzahl, Wortlaut des Portals, grüner Knopf"
   assertEquals(nudge1Betreff(["Maria", "Ewa"]), "Ihre Pflegekräfte-Auswahl: Maria und Ewa");
   assertEquals(nudge1Betreff(["Maria"]), "Ihre Pflegekräfte-Auswahl: Maria");
   assertEquals(nudge1Betreff([]), "Ihre Angaben zur 24-Stunden-Pflege sind noch unvollständig");
+  // Gleiche Vornamen stehen nur einmal im Betreff, die Zahl stimmt trotzdem.
+  assertEquals(nudge1Betreff(["Anna", "Anna", "Ewa", "Beata", "Irena"]), "Ihre Pflegekräfte-Auswahl: Anna, Ewa und drei weitere");
+  assertEquals(nudge1Betreff(["Anna", "Anna", "Ewa"]), "Ihre Pflegekräfte-Auswahl: Anna, Ewa und eine weitere");
+  assertEquals(nudge1Betreff(["Anna", "Anna"]), "Ihre Pflegekräfte-Auswahl: Anna und eine weitere");
+  assertEquals(nudge1Betreff(["Anna", "Anna", "Anna"]), "Ihre Pflegekräfte-Auswahl: Anna und zwei weitere");
+  // Fehlt einer Kraft der Vorname (Ersatzwert „Ihre Pflegekraft“), steht er nicht im Betreff.
+  assertEquals(nudge1Betreff(["Ihre Pflegekraft", "Ewa", "Jolanta", "Beata", "Irena"]), "Ihre Pflegekräfte-Auswahl: Ewa, Jolanta und drei weitere");
+  assertEquals(nudge1Betreff(["Maria", "Ihre Pflegekraft"]), "Ihre Pflegekräfte-Auswahl: Maria und eine weitere");
+  assertEquals(nudge1Betreff(["Ihre Pflegekraft", "Ihre Pflegekraft"]), "Ihre Angaben zur 24-Stunden-Pflege sind noch unvollständig");
   const mit = nudge1Mail(k(), { html: "<table>LISTE</table>", text: "LISTE", vornamen: ["Maria", "Ewa"] });
   pruefe("02", mit, VOR_PROFIL.knopf, `${PORTAL}/?token=tok123&goto=anfragen&m=pn1`, VOR);
   assertEquals(mit.vorschau, NUDGE1_VORSCHAU);
