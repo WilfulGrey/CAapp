@@ -220,8 +220,8 @@ describe('Gleichlauf mit der Mail-Funktion', () => {
     const seite = readFileSync(resolve(__dirname, '../../project 3/app/rueckmeldung/page.tsx'), 'utf8');
     expect(seite).toContain("herkunftAus(p.get('m'))");
     expect(seite).toContain("aktion: 'interesse'");
-    // Gemeldet wird nur an zwei Stellen im Seiten-Effekt: Tipp auf „Pflegekräfte ansehen" und
-    // Verlassen der Seite. Beides nie für Automaten und nur nach echter Sichtzeit.
+    // Gemeldet wird nur an zwei Stellen im Seiten-Effekt: echter Tipp auf „Pflegekräfte ansehen"
+    // (zählt sofort) und Verlassen der Seite (nur nach echter Sichtzeit). Beides nie für Automaten.
     expect(seite.match(/\bmelden\('portal'\)|\bmelden\(eingabe \? 'eingabe' : 'verlassen'\)/g)?.length).toBe(2);
     expect(seite.match(/\bmelden\(/g)?.length).toBe(2);
     expect(seite).toContain("ziel.closest('[data-zum-portal]')) melden('portal');");
@@ -232,6 +232,8 @@ describe('Gleichlauf mit der Mail-Funktion', () => {
     // Nur echte Eingaben zählen, nichts, was ein Skript auf der Seite auslöst.
     expect(seite).toContain('if (e.isTrusted) eingabe = true;');
     expect(seite).toContain('if (!e.isTrusted) return;');
+    // `scroll` ist kein Zeichen: Scrollen per Skript gilt dem Browser ebenfalls als echt.
+    expect(seite).toContain("const ZEICHEN = ['pointerdown', 'keydown', 'touchstart', 'mousemove', 'wheel'];");
     // Wer „Rückruf anfordern" tippt, löst keine zweite Team-Mail aus …
     expect(seite).toContain('if (interesseGemeldet.current || rueckrufGetippt.current) return;');
     // … und scheitert der Rückruf, geht wenigstens das Interesse raus (sonst käme die Abschluss-Mail).
@@ -253,10 +255,15 @@ describe('Gleichlauf mit der Mail-Funktion', () => {
     expect(interesse).not.toContain("from('leads').update");
     // Der Cancel läuft vor der 24-h-Sperre (auch ein zweiter Besuch holt ihn nach) …
     expect(interesse.indexOf('abschlussMailCanceln')).toBeLessThan(interesse.indexOf('letztesEreignis'));
-    // … und eine Team-Mail, die nicht rausging, sperrt den nächsten Versuch nicht.
-    expect(interesse).toContain('if (frisch && !(mailFaellig && vorher.team_mail === false)) return NextResponse.json({ ok: true });');
-    expect(interesse.indexOf('await teamSenden()')).toBeLessThan(interesse.indexOf("event_type: 'kunde_interesse_mail'"));
-    expect(interesse).toContain("...(teamMailOk === false ? { team_mail: false } : {}),");
+    // … die Sperre gilt nur bei unverändertem Status, und eine Team-Mail, die nicht rausging,
+    // sperrt den nächsten Versuch nicht.
+    expect(interesse).toContain('const gleicherStand = vorher.status === undefined || vorher.status === statusVorher;');
+    expect(interesse).toContain('if (frisch && gleicherStand && !(mailFaellig && vorher.team_mail === false)) return NextResponse.json({ ok: true });');
+    // Erst das Ereignis (das Netz der Mail-Funktion sieht die Antwort sofort), dann die Team-Mail;
+    // scheitert sie, wird `team_mail: false` nachgetragen.
+    expect(interesse.indexOf("event_type: 'kunde_interesse_mail'")).toBeLessThan(interesse.indexOf('await teamSenden()'));
+    expect(interesse).toContain("if (mailFaellig && !(await teamSenden()) && ereignis?.id) {");
+    expect(interesse).toContain(".update({ metadata: { ...metadata, team_mail: false } })");
     expect(interesse).toContain("...(ausloeser ? { ausloeser } : {}),");
     // „interesse" gibt es nur hinter dem Knopf „Ja" bzw. „Anfrage wieder öffnen".
     expect(route).toContain("if (aktion === 'interesse' && knopf !== 'interesse') return NextResponse.json({ error: 'Knopf passt nicht' }, { status: 400 });");

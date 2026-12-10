@@ -166,28 +166,40 @@ async function handlePost(request: NextRequest) {
       const gestoppt = await abschlussMailCanceln(supabase, lead.id);
       const letzter = await letztesEreignis(supabase, lead.id, 'kunde_interesse_mail');
       const frisch = !!letzter && jetzt.getTime() - new Date(letzter.created_at).getTime() < TAG_MS;
-      const vorher = ((frisch ? letzter?.metadata : null) ?? {}) as { team_mail?: boolean; mails_gestoppt?: number };
+      const vorher = ((frisch ? letzter?.metadata : null) ?? {}) as { team_mail?: boolean; mails_gestoppt?: number; status?: string };
       // Gebuchte Kunden (alter Link im Postfach): nur das Ereignis, keine Team-Mail.
       const mailFaellig = offen || statusVorher === 'nicht_interessiert';
-      // Erneuter Besuch der Seite binnen 24 h: schon gemeldet. Ausnahme: Die Team-Mail ging beim
-      // letzten Mal nicht raus (`team_mail: false`), dann versucht es dieser Besuch noch einmal.
-      if (frisch && !(mailFaellig && vorher.team_mail === false)) return NextResponse.json({ ok: true });
+      // Erneuter Besuch der Seite binnen 24 h: schon gemeldet. Zwei Ausnahmen: Der Status hat sich
+      // seitdem geändert (der Kunde hat sich zwischendurch abgemeldet und sagt jetzt wieder Ja),
+      // oder die Team-Mail ging beim letzten Mal nicht raus (`team_mail: false`).
+      const gleicherStand = vorher.status === undefined || vorher.status === statusVorher;
+      if (frisch && gleicherStand && !(mailFaellig && vorher.team_mail === false)) return NextResponse.json({ ok: true });
       info.mailsGestoppt = gestoppt || Number(vorher.mails_gestoppt) || 0;
-      // Erst die Mail, dann das Ereignis: So steht im Ereignis, ob das Team Bescheid bekommen hat.
-      const teamMailOk = mailFaellig ? await teamSenden() : null;
-      const { error: ereignisFehler } = await supabase.from('lead_events').insert({
-        lead_id: lead.id,
-        event_type: 'kunde_interesse_mail',
-        metadata: {
-          knopf,
-          quelle,
-          status: statusVorher,
-          mails_gestoppt: info.mailsGestoppt,
-          ...(ausloeser ? { ausloeser } : {}),
-          ...(teamMailOk === false ? { team_mail: false } : {}),
-        },
-      });
+      // Erst das Ereignis, dann die Team-Mail: So sieht das Netz in send-scheduled-emails
+      // (`abschlussStopp`) die Antwort sofort, auch wenn die Abschluss-Mail gerade in Arbeit ist, und
+      // ein zweiter Aufruf im selben Moment löst keine zweite Team-Mail aus. Geht die Mail nicht
+      // raus, trägt das Ereignis danach `team_mail: false`. Nachgeholt wird sie erst, wenn der Kunde
+      // die Seite noch einmal öffnet; von selbst sendet sie niemand nach.
+      const metadata = {
+        knopf,
+        quelle,
+        status: statusVorher,
+        mails_gestoppt: info.mailsGestoppt,
+        ...(ausloeser ? { ausloeser } : {}),
+      };
+      const { data: ereignis, error: ereignisFehler } = await supabase
+        .from('lead_events')
+        .insert({ lead_id: lead.id, event_type: 'kunde_interesse_mail', metadata })
+        .select('id')
+        .single();
       if (ereignisFehler) console.error(`[rueckmeldung] Ereignis kunde_interesse_mail nicht gespeichert (lead=${lead.id}): ${ereignisFehler.message}`);
+      if (mailFaellig && !(await teamSenden()) && ereignis?.id) {
+        const { error: nachtragFehler } = await supabase
+          .from('lead_events')
+          .update({ metadata: { ...metadata, team_mail: false } })
+          .eq('id', ereignis.id);
+        if (nachtragFehler) console.error(`[rueckmeldung] team_mail:false nicht nachgetragen (lead=${lead.id}): ${nachtragFehler.message}`);
+      }
       return NextResponse.json({ ok: true });
     }
 

@@ -100,9 +100,12 @@ export default function RueckmeldungPage() {
   // Mail-Scanner öffnen Links von selbst. Gemeldet wird, wenn ein Mensch „Pflegekräfte ansehen"
   // tippt oder die Seite wieder verlässt (Tab gewechselt oder geschlossen), und nur, wenn sie
   // vorher mindestens 1,5 Sekunden wirklich zu sehen war (kein Hintergrund-Tab, kein Vorladen).
-  // Als Zeichen eines Menschen zählt eine echte Eingabe: berühren, Maus bewegen, scrollen, Taste
-  // (nur `isTrusted`, also nichts, was ein Skript auf der Seite auslöst). Browser, die sich als
-  // Automat ausweisen, melden nie (`istAutomat`).
+  // Die Sichtzeit gilt für das Verlassen; ein echter Tipp auf „Pflegekräfte ansehen" zählt sofort
+  // (stärkeres Zeichen gibt es nicht). Als Zeichen eines Menschen zählt eine echte Eingabe:
+  // berühren, Maus bewegen, Mausrad, Taste (nur `isTrusted`, also nichts, was ein Skript auf der
+  // Seite auslöst). `scroll` zählt bewusst nicht: Auch Scrollen per Skript oder beim Neuladen
+  // gilt dem Browser als echt, und wer von Hand scrollt, löst vorher eines der anderen Zeichen
+  // aus. Browser, die sich als Automat ausweisen, melden nie (`istAutomat`).
   // Abwägung auf Geräten mit Touch: Wer am Handy „Ja" tippt, die Seite liest und schliesst,
   // berührt sie nicht. Ohne Meldung bekäme er zwei Tage später die Abschluss-Mail, obwohl er Ja
   // gesagt hat. Deshalb genügt dort das Verlassen. Der Preis: Ein Prüfprogramm, das sich als
@@ -146,7 +149,7 @@ export default function RueckmeldungPage() {
         sichtbarAb = null;
       }
     };
-    const ZEICHEN = ['pointerdown', 'keydown', 'touchstart', 'mousemove', 'scroll', 'wheel'];
+    const ZEICHEN = ['pointerdown', 'keydown', 'touchstart', 'mousemove', 'wheel'];
     for (const z of ZEICHEN) window.addEventListener(z, zeichen, { passive: true });
     window.addEventListener('click', zumPortal, true);
     document.addEventListener('visibilitychange', sichtWechsel);
@@ -198,8 +201,9 @@ export default function RueckmeldungPage() {
       return;
     }
     // Der Rückruf kam nicht an (die Seite zeigt den Fehler). Kam der Kunde über „Ja" bzw. „Anfrage
-    // wieder öffnen", geht wenigstens das Interesse raus: Die Abschluss-Mail entfällt, im Lead
-    // steht ein Ereignis und das Team bekommt, wenn der Versand wieder geht, Bescheid.
+    // wieder öffnen", geht wenigstens das Interesse raus: Die Abschluss-Mail entfällt und im Lead
+    // steht ein Ereignis. Geht auch dessen Team-Mail nicht raus, trägt das Ereignis
+    // `team_mail: false`; nachgeholt wird sie erst bei einem neuen Besuch der Seite.
     if (knopf === 'interesse' && token && !interesseGemeldet.current) {
       interesseGemeldet.current = true;
       interesseSenden({ token, knopf, herkunft, ausloeser: 'eingabe' });

@@ -42,8 +42,9 @@ export const ANTWORT_AUF_NACHFRAGE = ["kunde_interesse_mail", "rueckruf_erbeten_
 
 /** Die Abschluss-Mail („ich schließe Ihre Anfrage ab") entfällt, wenn der Kunde seit dem Einplanen
  *  geantwortet hat. Die Rückmeldeseite cancelt die Zeile schon selbst; diese Prüfung fängt den
- *  Fall ab, dass der Cancel dort scheiterte oder die Zeile gerade in Arbeit war. Ohne lesbaren
- *  Zeitpunkt des Einplanens zählt jede Antwort (im Zweifel keine Abschluss-Mail). */
+ *  Fall ab, dass der Cancel dort scheiterte oder die Zeile gerade in Arbeit war (dafür schreibt
+ *  die Seite das Ereignis VOR ihrer Team-Mail). Ohne lesbaren Zeitpunkt des Einplanens zählt
+ *  jede Antwort (im Zweifel keine Abschluss-Mail). */
 export function abschlussStopp(
   ereignisse: { event_type: string; created_at: string }[],
   eingeplantIso: string | null | undefined,
