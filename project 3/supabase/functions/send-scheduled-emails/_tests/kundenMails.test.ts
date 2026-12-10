@@ -9,24 +9,28 @@ import {
   type AngebotEingabe,
   type AngebotKraft,
   anreiseAusZeitraum,
+  angebotsTag,
   eigenanteilAus,
   erinnerungMail,
   heimVergleich,
   type Kontext,
   kraftFakten,
   type KundenMail,
+  KNOPF_WIEDER_OEFFNEN,
   nachfass2Mail,
   nachfass3Mail,
   neuePflegekraefteMail,
   PORTAL_ERKLAERUNG,
+  NUDGE1_VORSCHAU,
   nudge1Betreff,
   nudge1Mail,
-  nudge1Vorschau,
   nudge2Mail,
   portalLink,
   reservierungBeendetMail,
   sucheStandMail,
-  vierDingeMail,
+  UNVERBINDLICH_HAKEN,
+  unverbindlichMail,
+  VOR_PROFIL,
   wochentagBerlin,
 } from "../kundenMails.ts";
 import { RUECKMELDUNG_KNOEPFE } from "../kette.ts";
@@ -50,13 +54,14 @@ const sichtbar = (html: string) => html.replace(/<div style="display:none[^>]*>[
 /** Wie sichtbar, aber ohne die Lücke, die ein Tag vor Komma oder Punkt hinterlässt („830 ," → „830,"). */
 const lesbar = (html: string) => sichtbar(html).replace(/ ([,.])/g, "$1").trim();
 
-function pruefe(name: string, m: KundenMail, knopf: string, link: string, o: { gedankenstrich?: boolean } = {}) {
+type Ausnahmen = { gedankenstrich?: boolean; inRuhe?: boolean; vorschauMax?: number };
+function pruefe(name: string, m: KundenMail, knopf: string, link: string, o: Ausnahmen = {}) {
   assertStringIncludes(m.html, `>${knopf}</a>`, `${name}: Knopf`);
   grundregeln(name, m, link, o);
 }
 
 /** Was jede Kundenmail erfüllt, unabhängig von der Form des Knopfs. */
-function grundregeln(name: string, m: KundenMail, link: string, o: { gedankenstrich?: boolean } = {}) {
+function grundregeln(name: string, m: KundenMail, link: string, o: Ausnahmen = {}) {
   assertStringIncludes(m.html, "Guten Tag Frau Müller,", `${name}: Anrede`);
   assertStringIncludes(m.text, "Guten Tag Frau Müller,", `${name}: Anrede Text`);
   assertStringIncludes(m.html, link, `${name}: Link`);
@@ -67,12 +72,15 @@ function grundregeln(name: string, m: KundenMail, link: string, o: { gedankenstr
   const s = sichtbar(m.html);
   // „vervollständigen" ist seit dem Portal-Rückbau (02.10.2026) wieder Portal-Wortlaut („Pflegesituation vervollständigen").
   // Gedankenstrich nur dort erlaubt, wo Portal-Texte wörtlich stehen (Angebotsmail: Portal-FAQ, Martin 08.10.2026).
-  const verboten = ["Kostenrechner", "Betreuungskräfte", "4–7", "in Ruhe", "vorbereitet", "Hallo ", "Bewerbungen anfragen", ...(o.gedankenstrich ? [] : ["—"])];
+  // „in Ruhe" ebenso: nur in der Mail „Unverbindlich", die Schritt 3 des Portals zitiert („Sie wählen in Ruhe aus,
+  // erst danach schließen Sie den Vertrag", EinstiegMinimal; Fassung 3 von Martin freigegeben am 10.12.2026).
+  const verboten = ["Kostenrechner", "Betreuungskräfte", "4–7", ...(o.inRuhe ? [] : ["in Ruhe"]), "vorbereitet", "Hallo ", "Bewerbungen anfragen", ...(o.gedankenstrich ? [] : ["—"])];
   for (const wort of verboten) {
     assert(!s.includes(wort) && !m.text.includes(wort), `${name}: enthält „${wort}"`);
   }
   assert(m.html.length < 60_000, `${name}: ${m.html.length} Zeichen`);
-  assert(m.vorschau.length > 20 && m.vorschau.length < 120, `${name}: Vorschautext`);
+  // Die Vorschauzeilen der fünf Mails vor dem Profil nennen Absender und Anlass und sind deshalb länger (bis 140).
+  assert(m.vorschau.length > 20 && m.vorschau.length < (o.vorschauMax ?? 120), `${name}: Vorschautext (${m.vorschau.length} Zeichen)`);
   assertStringIncludes(m.html, m.vorschau.replace(/'/g, "&#39;").slice(0, 20));
 }
 
@@ -371,33 +379,143 @@ Deno.test("Heim-Vergleich nur mit echter Kalkulation unter dem Heim-Schnitt", ()
   assertEquals(heimVergleich(null), null);
 });
 
-Deno.test("02 Nudge 1: Betreff und Vorschau nach Anzahl", () => {
-  assertEquals(nudge1Betreff(5), "Fünf passende Pflegekräfte – es fehlen nur 2 Minuten");
-  assertEquals(nudge1Betreff(1), "Eine passende Pflegekraft – es fehlen nur 2 Minuten");
-  assertEquals(nudge1Vorschau(["Maria", "Ewa", "Jolanta", "Beata", "Irena"]), "Maria, Ewa und drei weitere könnten sich bei Ihnen bewerben.");
-  assertEquals(nudge1Vorschau(["Maria", "Ewa", "Jolanta"]), "Maria, Ewa und eine weitere könnten sich bei Ihnen bewerben.");
-  assertEquals(nudge1Vorschau(["Maria"]), "Maria könnte sich bei Ihnen bewerben.");
-  const mit = nudge1Mail(k(), { html: "<table>LISTE</table>", text: "LISTE", vornamen: ["Maria", "Ewa"] });
-  pruefe("02", mit, "Bewerbungen erhalten", `${PORTAL}/?token=tok123&goto=anfragen&m=pn1`);
-  assertStringIncludes(mit.html, "LISTE");
-  assertStringIncludes(sichtbar(mit.html), "diese zwei Pflegekräfte passen");
-  const ohne = nudge1Mail(k(), null);
-  pruefe("02 ohne Liste", ohne, "Bewerbungen erhalten", "goto=anfragen&m=pn1");
+// ── Registry #198 (Martin 10.12.2026, Fassung 3): die fünf Mails vor dem Profil ──────────────
+// Wortlaut wie im Portal, grüner Knopf „Pflegesituation vervollständigen", ohne Druck. Mail 4 fragt
+// mit den drei Antwortknöpfen, Mail 5 dankt und schließt ab.
+const DIENSTAG = Date.parse("2026-12-08T10:00:00Z"); // Dienstag, 11:00 Uhr in Berlin
+const nach = (stunden: number) => DIENSTAG + stunden * 3_600_000;
+const VOR: Ausnahmen = { vorschauMax: 140 };
+const GRUEN = 'bgcolor="#3D7A5C"';
+const KORALLE = 'bgcolor="#E76F63"';
+/** Was Martin am 09.12.2026 gestrichen hat: Druck, Frist, Verfügbarkeit einzelner Kräfte, der frühere Knopf. */
+const DRUCK = ["nur 2 Minuten", "zum gewünschten Start frei", "Bewerbungen erhalten", "reserviert", "Frist", "letzte Frage", "stören", "nichts von Ihnen", "in einigen Wochen"];
+function ohneDruck(name: string, m: KundenMail) {
+  for (const wort of DRUCK) {
+    for (const f of [sichtbar(m.html), m.text, m.betreff, m.vorschau]) assert(!f.includes(wort), `${name}: enthält „${wort}"`);
+  }
+  for (const f of [m.html, m.text, m.vorschau]) assertStringIncludes(f, "24-Stunden-Pflege", `${name}: nennt den Anlass`);
+}
+/** Der Knopf ins Formular ist grün wie im Portal, daneben steht kein zweiter Hauptknopf. */
+function gruenerKnopf(name: string, m: KundenMail) {
+  assertStringIncludes(m.html, GRUEN, `${name}: grüner Knopf`);
+  assert(!m.html.includes(KORALLE), `${name}: kein Koralle-Knopf`);
+}
+
+Deno.test("angebotsTag: Wochentag der Angebotsmail nur, wenn er eindeutig ist", () => {
+  assertEquals(angebotsTag(DIENSTAG, nach(28)), "Dienstag");
+  assertEquals(angebotsTag(DIENSTAG, nach(72)), "Dienstag");
+  assertEquals(angebotsTag(DIENSTAG, nach(4)), null, "am selben Tag");
+  assertEquals(angebotsTag(DIENSTAG, nach(24 * 8)), null, "mehr als sechs Tage her");
+  assertEquals(angebotsTag(nach(30), nach(28)), null, "Zukunft");
+  assertEquals(angebotsTag(null, nach(28)), null);
+  assertEquals(angebotsTag(NaN, nach(28)), null);
+  // Dienstag 23:30 Uhr, Mail am Mittwoch 00:30 Uhr (Berlin): anderer Tag, also mit Wochentag
+  assertEquals(angebotsTag(Date.parse("2026-12-08T22:30:00Z"), Date.parse("2026-12-08T23:30:00Z")), "Dienstag");
 });
 
-Deno.test("03–06, 08, 09: Knopf und Ziel", () => {
-  pruefe("03", nudge2Mail(k()), "Bewerbungen erhalten", "goto=anfragen&m=pn2");
-  const vier = vierDingeMail(k(), kalk);
-  pruefe("04", vier, "Bewerbungen erhalten", "goto=anfragen&m=wp");
-  for (const t of ["Bei uns ist alles transparent.", "Sie binden sich nicht.", "Sie zahlen nie zu viel.", "Sie sind nie allein.", "60.000", "20 Jahre"]) {
-    assertStringIncludes(sichtbar(vier.html), t);
+Deno.test("02 Nudge 1: Betreff nach Anzahl, Wortlaut des Portals, grüner Knopf", () => {
+  assertEquals(nudge1Betreff(["Maria", "Ewa", "Jolanta", "Beata", "Irena"]), "Ihre Pflegekräfte-Auswahl: Maria, Ewa und drei weitere");
+  assertEquals(nudge1Betreff(["Maria", "Ewa", "Jolanta"]), "Ihre Pflegekräfte-Auswahl: Maria, Ewa und eine weitere");
+  assertEquals(nudge1Betreff(["Maria", "Ewa"]), "Ihre Pflegekräfte-Auswahl: Maria und Ewa");
+  assertEquals(nudge1Betreff(["Maria"]), "Ihre Pflegekräfte-Auswahl: Maria");
+  assertEquals(nudge1Betreff([]), "Ihre Angaben zur 24-Stunden-Pflege sind noch unvollständig");
+  const mit = nudge1Mail(k(), { html: "<table>LISTE</table>", text: "LISTE", vornamen: ["Maria", "Ewa"] });
+  pruefe("02", mit, VOR_PROFIL.knopf, `${PORTAL}/?token=tok123&goto=anfragen&m=pn1`, VOR);
+  assertEquals(mit.vorschau, NUDGE1_VORSCHAU);
+  assertStringIncludes(mit.html, "LISTE");
+  const s = lesbar(mit.html);
+  assertStringIncludes(s, "Sie haben von Primundus Ihr Angebot zur 24-Stunden-Pflege erhalten. Diese Pflegekräfte sind verfügbar und passen zu Ihrer Anfrage:");
+  assertStringIncludes(s, "Ihre Angaben sind noch unvollständig");
+  assertStringIncludes(s, "Beschreiben Sie kurz die Pflegesituation. So verstehen die Pflegekräfte, worauf es bei Ihnen ankommt, und können sich unverbindlich bewerben. Das dauert ca. 2 Minuten.");
+  assertStringIncludes(s, "Jede Bewerbung bekommen Sie per E-Mail, mit Anreisedatum und Preis. Ein Vertrag entsteht erst, wenn Sie zusagen.");
+  gruenerKnopf("02", mit);
+  ohneDruck("02", mit);
+  const eine = nudge1Mail(k(), { html: "<table>LISTE</table>", text: "LISTE", vornamen: ["Maria"] });
+  assertStringIncludes(lesbar(eine.html), "Diese Pflegekraft ist verfügbar und passt zu Ihrer Anfrage:");
+  // Ohne Liste (Abruf fehlgeschlagen): kein Satz über eine Liste, die nicht da ist.
+  const ohne = nudge1Mail(k(), null);
+  pruefe("02 ohne Liste", ohne, VOR_PROFIL.knopf, "goto=anfragen&m=pn1", VOR);
+  assert(!lesbar(ohne.html).includes("verfügbar"));
+  assertStringIncludes(lesbar(ohne.html), "Sie haben von Primundus Ihr Angebot zur 24-Stunden-Pflege erhalten. Ihre Angaben sind noch unvollständig");
+  gruenerKnopf("02 ohne Liste", ohne);
+});
+
+Deno.test("03 Nudge 2: Marta stellt sich vor und bietet an, die Angaben am Telefon einzutragen", () => {
+  const m = nudge2Mail(k(), DIENSTAG, nach(28));
+  pruefe("03", m, VOR_PROFIL.knopf, "goto=anfragen&m=pn2", VOR);
+  assertEquals(m.betreff, "Soll ich die Angaben zur Pflege für Sie eintragen?");
+  const s = lesbar(m.html);
+  assertStringIncludes(s, "ich bin Marta Kapcio, Pflegeberaterin bei Primundus. Am Dienstag haben Sie von uns Ihr Angebot zur 24-Stunden-Pflege erhalten.");
+  assertStringIncludes(s, "Einiges ist aus Ihren bisherigen Angaben schon übernommen. Den Rest gehe ich am Telefon mit Ihnen durch und trage alles für Sie ein.");
+  assertStringIncludes(s, "täglich von 8 bis 20 Uhr, oder schreiben Sie mir per WhatsApp, wann es Ihnen passt.");
+  assertStringIncludes(s, "Selbst eintragen können Sie die Angaben hier:");
+  assertStringIncludes(m.html, TELEFON_HREF);
+  assertStringIncludes(m.html, WHATSAPP_HREF);
+  gruenerKnopf("03", m);
+  ohneDruck("03", m);
+  // Zeitpunkt der Angebotsmail unbekannt: derselbe Satz ohne Wochentag.
+  assertStringIncludes(lesbar(nudge2Mail(k()).html), "Pflegeberaterin bei Primundus. Sie haben von uns Ihr Angebot zur 24-Stunden-Pflege erhalten.");
+});
+
+Deno.test("04 Unverbindlich: drei Haken aus dem Portal statt der vier Dinge", () => {
+  const m = unverbindlichMail(k(), DIENSTAG, nach(48));
+  pruefe("04", m, VOR_PROFIL.knopf, "goto=anfragen&m=wp", { ...VOR, inRuhe: true });
+  assertEquals(m.betreff, "Unverbindlich, bis Sie einer Pflegekraft zusagen");
+  const s = lesbar(m.html);
+  assertStringIncludes(s, "das Angebot zur 24-Stunden-Pflege, das Sie am Dienstag von Primundus erhalten haben, verpflichtet Sie zu nichts. Das bleibt auch so, wenn sich Pflegekräfte bei Ihnen bewerben:");
+  assertEquals(UNVERBINDLICH_HAKEN.length, 3);
+  for (const t of UNVERBINDLICH_HAKEN) {
+    assertStringIncludes(s, t);
+    assertStringIncludes(m.text, `✓ ${t}`);
   }
-  pruefe("05", nachfass2Mail(k()), "Bewerbungen erhalten", "goto=anfragen&m=nf2");
-  const n3 = nachfass3Mail(k(), "Müller, Anna");
-  pruefe("06", n3, RUECKMELDUNG_KNOEPFE.interesse, `${SITE}/rueckmeldung?token=tok123&knopf=interesse`);
-  assertStringIncludes(n3.html, `>${RUECKMELDUNG_KNOEPFE["nicht-relevant"]}</a>`);
+  assertStringIncludes(s, "Passende Pflegekräfte bewerben sich dann bei Ihnen, mit Profil, Erfahrung und Anreisedatum.");
+  for (const alt of ["Vier Dinge", "Vermittlungsgebühr", "Bestpreisgarantie", "Pflegeheim", "60.000", "Testsieger"]) {
+    assert(!s.includes(alt) && !m.text.includes(alt), `04: enthält noch „${alt}"`);
+  }
+  gruenerKnopf("04", m);
+  ohneDruck("04", m);
+  assertStringIncludes(lesbar(unverbindlichMail(k()).html), "das Sie von Primundus erhalten haben, verpflichtet Sie zu nichts.");
+});
+
+Deno.test("05 Nachfrage: drei Antwortknöpfe, kein Knopf ins Formular", () => {
+  const m = nachfass2Mail(k(), "Müller, Anna", DIENSTAG, nach(72));
+  pruefe("05", m, RUECKMELDUNG_KNOEPFE.interesse, `${SITE}/rueckmeldung?token=tok123&knopf=interesse&m=nf2`, VOR);
+  assertEquals(m.betreff, "Suchen Sie noch eine Pflegekraft für zu Hause?");
+  assertEquals(m.vorschau, "Am Dienstag habe ich Ihnen das Angebot zur 24-Stunden-Pflege geschickt. Antworten Sie mir mit einem Klick, auch mit Nein.");
+  const s = lesbar(m.html);
+  assertStringIncludes(s, "am Dienstag habe ich Ihnen das Angebot zur 24-Stunden-Pflege von Primundus geschickt. Heute frage ich nach, ob es für Sie noch aktuell ist.");
+  assertStringIncludes(s, "Suchen Sie noch eine Pflegekraft?");
+  assertStringIncludes(s, "Ein Klick genügt. Auch ein Nein hilft mir weiter.");
+  for (const knopf of ["aktuell-nicht", "nicht-relevant"] as const) {
+    assertStringIncludes(m.html, `knopf=${knopf}&m=nf2`);
+    assertStringIncludes(m.html, `>${RUECKMELDUNG_KNOEPFE[knopf]}</a>`);
+    assertStringIncludes(m.text, `knopf=${knopf}&m=nf2`);
+  }
+  assert(!m.html.includes("goto=anfragen") && !m.html.includes(GRUEN), "05: kein Knopf ins Formular");
+  ohneDruck("05", m);
+  // Ohne Wochentag beginnt die Vorschau groß, der Satz nach der Anrede klein.
+  const ohneTag = nachfass2Mail(k(), "Müller, Anna");
+  assertEquals(ohneTag.vorschau, "Ich habe Ihnen das Angebot zur 24-Stunden-Pflege geschickt. Antworten Sie mir mit einem Klick, auch mit Nein.");
+  assertStringIncludes(lesbar(ohneTag.html), "Guten Tag Frau Müller, ich habe Ihnen das Angebot zur 24-Stunden-Pflege von Primundus geschickt.");
   // ohne Token: Antwort per Mail an info@, nie ein toter Link
+  assertStringIncludes(nachfass2Mail(k(null), "Müller, Anna").html, "mailto:info@primundus.de?subject=");
+});
+
+Deno.test("06 Dank und Abschluss: ein Knopf „Anfrage wieder öffnen“, keine Antwortknöpfe mehr", () => {
+  const m = nachfass3Mail(k(), "Müller, Anna");
+  pruefe("06", m, KNOPF_WIEDER_OEFFNEN, `${SITE}/rueckmeldung?token=tok123&knopf=interesse&m=nf3`, VOR);
+  assertEquals(m.betreff, "Zum Abschluss: Danke für Ihre Anfrage");
+  assertEquals(m.vorschau, "Bei Primundus schließe ich Ihre Anfrage zur 24-Stunden-Pflege nun ab. Sie bekommen von mir keine Erinnerungen mehr.");
+  const s = lesbar(m.html);
+  assertStringIncludes(s, "vielen Dank für Ihre Anfrage zur 24-Stunden-Pflege. Ich schließe sie bei Primundus nun ab und schicke Ihnen keine weiteren Erinnerungen. Ich wünsche Ihnen alles Gute.");
+  assertStringIncludes(s, "Wenn Sie weiter eine Pflegekraft suchen, können Sie Ihre Anfrage hier wieder öffnen:");
+  assertEquals((m.html.match(/border-radius:999px/g) ?? []).length, 1, "06: genau ein Knopf");
+  for (const alt of Object.values(RUECKMELDUNG_KNOEPFE)) assert(!m.html.includes(alt) && !m.text.includes(alt), `06: enthält noch „${alt}"`);
+  ohneDruck("06", m);
   assertStringIncludes(nachfass3Mail(k(null), "Müller, Anna").html, "mailto:info@primundus.de?subject=");
+});
+
+Deno.test("08, 09: Knopf und Ziel", () => {
   pruefe("08", sucheStandMail(k()), "Pflegekräfte einladen", "goto=matches&m=st2");
   pruefe("09", neuePflegekraefteMail(k()), "Neue Pflegekräfte ansehen", "goto=matches&m=npk");
 });

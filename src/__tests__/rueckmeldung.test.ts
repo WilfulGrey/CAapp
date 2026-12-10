@@ -4,10 +4,14 @@ import { resolve } from 'node:path';
 import {
   ANLAESSE,
   anlassAus,
+  herkunftAus,
   istOffen,
   KNOEPFE,
+  KNOPF_WIEDER_OEFFNEN,
   knopfAus,
+  MAIL_HERKUNFT,
   PREIS_ANLAESSE,
+  quelleAus,
   SPAETER_ANLAESSE,
   teamMail,
   WANN,
@@ -112,6 +116,52 @@ describe('teamMail', () => {
     expect(m.text).toContain('NICHT geändert');
     expect(m.text).not.toContain('gestoppt');
   });
+
+  // Registry #198: Die drei Knöpfe stehen jetzt in der Nachfrage (nachfass_2), die Abschluss-Mail
+  // (nachfass_3) hat einen Knopf „Anfrage wieder öffnen". Die Team-Mail nennt die richtige Mail.
+  it('nennt die Mail, aus der der Klick kommt', () => {
+    expect(teamMail({ ...basis, herkunft: 'nf2' }).text).toContain('über die Nachfrage-Mail („Nicht mehr relevant“) abgemeldet');
+    expect(teamMail({ ...basis, aktion: 'pausieren', knopf: 'aktuell-nicht', wann: '1m', datumText: '15. Oktober', herkunft: 'nf2' }).text)
+      .toContain('hat in der Nachfrage-Mail „Aktuell nicht, vielleicht später“ geklickt');
+    // Links ohne Herkunft stammen aus der Abschiedsmail vor #198.
+    expect(teamMail(basis).text).toContain('über die letzte Nachfass-Mail');
+    expect(teamMail({ ...basis, aktion: 'rueckruf', knopf: 'interesse', herkunft: 'nf3' }).text)
+      .toContain('Knopf „Anfrage wieder öffnen“ in der Abschluss-Mail');
+  });
+
+  it('„Ja“ in der Nachfrage: Team erfährt es, die Abschluss-Mail ist gestoppt', () => {
+    const m = teamMail({ ...basis, aktion: 'interesse', knopf: 'interesse', anlass: null, herkunft: 'nf2', mailsGestoppt: 1 });
+    expect(m.subject).toBe('Interesse: Erika <b>Muster</b>');
+    expect(m.text).toContain('hat in der Nachfrage-Mail „Ja, ich habe noch Interesse“ geklickt.');
+    expect(m.text).toContain('Die Abschluss-Mail („Zum Abschluss: Danke für Ihre Anfrage“) ist gestoppt.');
+    expect(m.text).toContain('Ein Anruf lohnt sich.');
+    expect(m.html).not.toContain('<b>Muster</b>');
+  });
+
+  it('„Anfrage wieder öffnen“ in der Abschluss-Mail: eigener Betreff, Hinweis bei geschlossenem Status', () => {
+    const offen = teamMail({ ...basis, aktion: 'interesse', knopf: 'interesse', anlass: null, herkunft: 'nf3', mailsGestoppt: 0 });
+    expect(offen.subject).toBe('Anfrage wieder geöffnet: Erika <b>Muster</b>');
+    expect(offen.text).toContain('hat in der Abschluss-Mail „Anfrage wieder öffnen“ geklickt und sucht weiter eine Pflegekraft.');
+    expect(offen.text).not.toContain('ist gestoppt');
+    expect(offen.text).not.toContain('NICHT geändert');
+    const zu = teamMail({ ...basis, aktion: 'interesse', knopf: 'interesse', anlass: null, herkunft: 'nf3', offen: false, statusVorher: 'nicht_interessiert' });
+    expect(zu.text).toContain('wurde NICHT geändert');
+    expect(zu.text).toContain('„Lead reaktivieren“');
+  });
+});
+
+describe('Herkunft der Mail (Registry #198)', () => {
+  it('nur nf2 und nf3 gelten, alles andere ist null', () => {
+    expect(herkunftAus('nf2')).toBe('nf2');
+    expect(herkunftAus('nf3')).toBe('nf3');
+    for (const w of ['', 'nf1', 'NF2', 'toString', '__proto__', null, undefined, 2]) expect(herkunftAus(w)).toBeNull();
+  });
+  it('Ereignisse tragen den Mail-Typ; alte Links ohne Angabe zählen als Abschiedsmail', () => {
+    expect(quelleAus('nf2')).toBe('nachfass_2');
+    expect(quelleAus('nf3')).toBe('nachfass_3');
+    expect(quelleAus(null)).toBe('nachfass_3');
+    expect(MAIL_HERKUNFT).toEqual({ nf2: 'nachfass_2', nf3: 'nachfass_3' });
+  });
 });
 
 describe('Gleichlauf mit der Mail-Funktion', () => {
@@ -128,6 +178,43 @@ describe('Gleichlauf mit der Mail-Funktion', () => {
     const kette = mail('kette.ts');
     for (const knopf of Object.keys(KNOEPFE)) expect(kette).toContain(`"${knopf}"`);
     for (const s of ['angebot_requested', 'info_requested', 'manuell_pruefen']) expect(kette).toContain(`"${s}"`);
+  });
+
+  // Registry #198: Herkunft im Link, Knopf der Abschluss-Mail, und wer antwortet, bekommt sie nicht mehr.
+  it('Link-Herkunft und der Knopf „Anfrage wieder öffnen“ laufen gleich', () => {
+    const kette = mail('kette.ts');
+    expect(kette).toContain('export type RueckmeldungHerkunft = "nf2" | "nf3";');
+    expect(kette).toContain('&m=${herkunft}');
+    const mails = mail('kundenMails.ts');
+    expect(mails).toContain(`export const KNOPF_WIEDER_OEFFNEN = "${KNOPF_WIEDER_OEFFNEN}";`);
+    expect(mails).toContain('antwortLinks(k, leadRef, "nf2")');
+    expect(mails).toContain('antwortLinks(k, leadRef, "nf3")');
+  });
+
+  it('die Seite gibt die Herkunft weiter und meldet das „Ja“ nie beim blossen Laden', () => {
+    const seite = readFileSync(resolve(__dirname, '../../project 3/app/rueckmeldung/page.tsx'), 'utf8');
+    expect(seite).toContain("herkunftAus(p.get('m'))");
+    expect(seite).toContain("aktion: 'interesse'");
+    // Gemeldet wird nur an zwei Stellen: Tipp auf „Pflegekräfte ansehen" und Verlassen der Seite durch einen Menschen.
+    expect(seite.match(/melden\(\);/g)?.length).toBe(2);
+    expect(seite).toContain("ziel.closest('[data-zum-portal]')) melden();");
+    expect(seite).toContain('if (weg && mensch && Date.now() - sichtbarSeit > 1500) melden();');
+    expect(seite).toContain('if (navigator.webdriver) return;');
+    // Wer „Rückruf anfordern" tippt, löst keine zweite Team-Mail aus.
+    expect(seite).toContain('if (gemeldet || rueckrufGetippt.current) return;');
+    expect(seite).toContain("{herkunft === 'nf3' ? 'Ihre Anfrage ist wieder offen. ' : ''}");
+  });
+
+  it('wer antwortet, bekommt die Abschluss-Mail nicht mehr; der Status bleibt', () => {
+    const route = readFileSync(resolve(__dirname, '../../project 3/app/api/rueckmeldung/route.ts'), 'utf8');
+    expect(route).toContain(".eq('email_type', 'nachfass_3')");
+    const interesse = route.slice(route.indexOf("if (aktion === 'interesse')"), route.indexOf("if (aktion === 'rueckruf')"));
+    expect(interesse).toContain('abschlussMailCanceln');
+    expect(interesse).toContain("event_type: 'kunde_interesse_mail'");
+    expect(interesse).not.toContain("from('leads').update");
+    const rueckruf = route.slice(route.indexOf("if (aktion === 'rueckruf')"), route.indexOf("if (aktion === 'grund')"));
+    expect(rueckruf).toContain('abschlussMailCanceln');
+    expect(route).not.toContain("quelle: 'nachfass_3'");
   });
 
   it('die Mail-Funktion kennt den neuen Mail-Typ der Route', () => {

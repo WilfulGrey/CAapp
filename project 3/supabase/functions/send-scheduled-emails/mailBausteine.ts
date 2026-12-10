@@ -68,14 +68,20 @@ export function mKarte(inhalt: string, o: { rand?: string; unten?: number; breit
 }
 
 /** Hauptknopf über die volle Breite, Koralle. Innenabstand am <td>, damit Outlook ihn zeigt. */
-export function mKnopf(url: string, label: string, oben = 6, unten = 12, o: { schrift?: number; innen?: number } = {}): string {
+export function mKnopf(url: string, label: string, oben = 6, unten = 12, o: { schrift?: number; innen?: number; farbe?: string } = {}): string {
+  const farbe = o.farbe ?? F.coral;
   return `
     <table width="100%" role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:${oben}px 0 ${unten}px;border-collapse:separate;">
-      <tr><td align="center" bgcolor="${F.coral}" style="background-color:${F.coral};border-radius:999px;padding:15px ${o.innen ?? 16}px;">
+      <tr><td align="center" bgcolor="${farbe}" style="background-color:${farbe};border-radius:999px;padding:15px ${o.innen ?? 16}px;">
         <a href="${url}" target="_blank" style="display:block;color:#ffffff;text-decoration:none;font-weight:700;font-size:${o.schrift ?? 17}px;line-height:1.3;font-family:${SCHRIFT};text-align:center;">${label}</a>
       </td></tr>
     </table>`;
 }
+
+/** Knopf ins Formular der Pflegesituation. Grün wie im Portal: Dort ist nur der Knopf zum
+ *  Vervollständigen grün (Martin 09.12.2026), alle anderen Hauptknöpfe bleiben Koralle. */
+export const mKnopfGruen = (url: string, label: string, oben = 6, unten = 12): string =>
+  mKnopf(url, label, oben, unten, { farbe: F.green });
 
 /** Zweiter Knopf: weiß mit Rand (Portal: „Vielleicht später" / „Passt nicht"). */
 export function mKnopfHell(url: string, label: string, unten = 12): string {

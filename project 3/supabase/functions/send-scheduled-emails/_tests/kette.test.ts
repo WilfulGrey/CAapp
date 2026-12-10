@@ -1,5 +1,5 @@
 import { assert, assertEquals } from '@std/assert';
-import { ABSCHIED_SATZ, GESTRICHENE_MAILS, KETTE_NACH_MAIL1, OFFENE_STATUS, pauseAktiv, rueckmeldungLink } from '../kette.ts';
+import { GESTRICHENE_MAILS, KETTE_NACH_MAIL1, OFFENE_STATUS, pauseAktiv, rueckmeldungLink } from '../kette.ts';
 
 // Anlass (Martin, 14.09.2026): Die Abschiedsmail (nachfass_3) versprach
 // „Falls wir nichts hören, melden wir uns nicht mehr", zwei Tage später kam
@@ -32,13 +32,10 @@ Deno.test('Kette bleibt sonst unverändert, zeitlich aufsteigend', () => {
   ]);
 });
 
-Deno.test('Abschiedssatz verspricht keine Funkstille mehr', () => {
-  assert(!ABSCHIED_SATZ.includes('nicht mehr'));
-  assertEquals(ABSCHIED_SATZ, 'Wenn ich nichts von Ihnen höre, melde ich mich erst in einigen Wochen wieder.');
-});
-
-// Registry #72: alle drei Knöpfe der Abschiedsmail führen auf /rueckmeldung.
-Deno.test('Knöpfe der Abschiedsmail verlinken /rueckmeldung mit Token und Knopf', () => {
+// Registry #72: alle drei Antwortknöpfe führen auf /rueckmeldung. Seit Registry #198 stehen sie in
+// der Nachfrage (nachfass_2); der Satz „melde ich mich erst in einigen Wochen wieder" ist entfallen,
+// weil nach der Abschluss-Mail keine Mail mehr kommt.
+Deno.test('Antwortknöpfe verlinken /rueckmeldung mit Token und Knopf', () => {
   assertEquals(
     rueckmeldungLink('https://kostenrechner.primundus.de', 'abc123XYZ', 'aktuell-nicht'),
     'https://kostenrechner.primundus.de/rueckmeldung?token=abc123XYZ&knopf=aktuell-nicht',
@@ -46,6 +43,18 @@ Deno.test('Knöpfe der Abschiedsmail verlinken /rueckmeldung mit Token und Knopf
   assertEquals(
     rueckmeldungLink('https://kostenrechner.primundus.de/', 'a b&c', 'interesse'),
     'https://kostenrechner.primundus.de/rueckmeldung?token=a%20b%26c&knopf=interesse',
+  );
+});
+
+// Registry #198: Der Link sagt, aus welcher Mail der Klick kommt (Team-Mail, Ereignis `quelle`).
+Deno.test('Herkunft der Mail hängt als m=nf2 / m=nf3 am Link', () => {
+  assertEquals(
+    rueckmeldungLink('https://kostenrechner.primundus.de', 'abc123XYZ', 'nicht-relevant', 'nf2'),
+    'https://kostenrechner.primundus.de/rueckmeldung?token=abc123XYZ&knopf=nicht-relevant&m=nf2',
+  );
+  assertEquals(
+    rueckmeldungLink('https://kostenrechner.primundus.de', 'abc123XYZ', 'interesse', 'nf3'),
+    'https://kostenrechner.primundus.de/rueckmeldung?token=abc123XYZ&knopf=interesse&m=nf3',
   );
 });
 

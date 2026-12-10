@@ -8,22 +8,23 @@
 // Aufruf) setzt index.ts über den Kontext.
 //
 // Regeln der Vorschau: Anrede „Guten Tag Frau …", Marta schreibt in Ich-Form, ein Hauptknopf je
-// Mail, „Bewerbungen erhalten" öffnet die Pflegesituation (goto=anfragen), dieselben vier Punkte
-// wie die Startseite, „Anreise ab 3 Tagen". Seit Registry #197 keine Reservierung und keine Frist mehr. Zahlen nur
-// aus echten Daten; fehlt etwas, fällt der Satz weg.
+// Mail, dieselben vier Punkte wie die Startseite, „Anreise ab 3 Tagen". Der Knopf ins Formular
+// (goto=anfragen) heißt seit Registry #198 wie im Portal „Pflegesituation vervollständigen" und ist
+// als einziger grün; nach dem Absenden bleibt „Bewerbungen erhalten" (Koralle). Seit Registry #197
+// keine Reservierung und keine Frist mehr. Zahlen nur aus echten Daten; fehlt etwas, fällt der Satz weg.
 import {
   BESTPREIS_URL,
   MAIL_FARBEN as F,
   TELEFON_HREF,
   TELEFON_TEXT,
   WHATSAPP_HREF,
-  mAbstand,
   mb,
   mBewerbungsKarte,
   mEyebrow,
   mKarte,
   mKlein,
   mKnopf,
+  mKnopfGruen,
   mKnopfHell,
   mKontakt,
   mKraftFakten,
@@ -32,7 +33,6 @@ import {
   mProfilText,
   mSchritte,
   mTitel,
-  mTrenner,
   mVorschau,
   KRAFT_FOTO_MAIL_KLEIN,
   type BewerbungsAngebot,
@@ -40,7 +40,7 @@ import {
 } from "./mailBausteine.ts";
 import { esc, zahlwort } from "./empfehlung.ts";
 import { portalAngabenAngenommen, portalAngabenHinweisText } from "./herkunft.ts";
-import { ABSCHIED_SATZ, RUECKMELDUNG_KNOEPFE, rueckmeldungLink } from "./kette.ts";
+import { RUECKMELDUNG_KNOEPFE, rueckmeldungLink } from "./kette.ts";
 import { type ErinnerungStufe, genitiv } from "./stopRegeln.ts";
 
 export type Kontext = {
@@ -110,14 +110,6 @@ export function heimVergleich(kalk: Record<string, unknown> | null | undefined):
   const e = typeof kalk?.eigenanteil === "number" ? Math.round(kalk.eigenanteil as number) : NaN;
   if (!Number.isFinite(e) || e <= 0 || e >= HEIM_EIGENANTEIL) return null;
   return { eigen: e, diff: HEIM_EIGENANTEIL - e };
-}
-
-function heimHtml(h: { eigen: number; diff: number }, unten: number): string {
-  return `<p style="margin:0 0 6px;font-size:16px;line-height:1.5;color:${F.ink};">Zuhause statt Pflegeheim: rund <strong style="color:${F.greenDeep};">${euro(h.diff)}&nbsp;€ weniger</strong> im Monat.</p>
-    ${mKlein(`Heim-Eigenanteil im 1. Jahr ${euro(HEIM_EIGENANTEIL)}&nbsp;€, zuhause mit Primundus nach Zuschüssen etwa ${euro(h.eigen)}&nbsp;€. Quelle: vdek-Auswertung, Stand 1. Juli 2026.`, unten)}`;
-}
-function heimText(h: { eigen: number; diff: number }): string {
-  return `Zuhause statt Pflegeheim: rund ${euro(h.diff)} € weniger im Monat. (Heim-Eigenanteil im 1. Jahr ${euro(HEIM_EIGENANTEIL)} €, zuhause mit Primundus nach Zuschüssen etwa ${euro(h.eigen)} €. Quelle: vdek-Auswertung, Stand 1. Juli 2026.)`;
 }
 
 /* Eigenanteil in der Angebotsmail (Vorschlag 08.10.2026, Martin: „maximal conversionsstark mit infos"; einziger belegter
@@ -363,199 +355,270 @@ Primundus Deutschland | www.primundus.de`;
   return { betreff, vorschau, html, text };
 }
 
-// ── 02 Nudge 1 (profil_nudge_1, +4 h) ─────────────────────────────────────
+// ── 02–06 Die fünf Mails vor dem Profil (Kette nach der Angebotsmail) ──────
+// Fassung 3, Martin 10.12.2026 („MACH“, Registry #198). Der Wortlaut folgt dem Portal
+// (src/components/portal/EinstiegMinimal.tsx): Titel der Liste, Zeile darüber, der Kasten „Ihre
+// Angaben sind noch unvollständig“ und der grüne Knopf „Pflegesituation vervollständigen“ stehen
+// hier wortgleich (src/__tests__/mails/mailsVorProfil.test.ts prüft den Gleichlauf).
+// Ohne Druck (Martin 09.12.2026): keine Frist, keine Verfügbarkeit einzelner Pflegekräfte, kein
+// „es fehlen nur 2 Minuten“. Jede Mail sagt in den ersten Zeilen, wer schreibt und worum es geht
+// (24-Stunden-Pflege, Angebot von Primundus). „Angebot erhalten“ statt „angefragt“, damit der Satz
+// auch für Anfragen über Vergleichsportale stimmt. Mail 4 fragt mit den drei Antwortknöpfen nach,
+// Mail 5 dankt und schließt ab.
+
+/** Wortgleich zu LISTE_TITEL / LISTE_ZEILE / LISTE_UNVOLLSTAENDIG / LISTE_WARUM / LISTE_KNOPF im Portal. */
+export const VOR_PROFIL = {
+  listeTitel: "Ihre Pflegekräfte-Auswahl",
+  listeZeile: "Diese Pflegekräfte sind verfügbar und passen zu Ihrer Anfrage",
+  unvollstaendig: "Ihre Angaben sind noch unvollständig",
+  warum: "Beschreiben Sie kurz die Pflegesituation. So verstehen die Pflegekräfte, worauf es bei Ihnen ankommt, und können sich unverbindlich bewerben. Das dauert ca. 2 Minuten.",
+  knopf: "Pflegesituation vervollständigen",
+} as const;
+
+/** „Dienstag“ = Wochentag der Angebotsmail, für „am Dienstag haben Sie … erhalten“. Null, wenn der
+ *  Zeitpunkt fehlt, heute ist oder mehr als sechs Tage zurückliegt: Dann wäre der Wochentag falsch
+ *  oder mehrdeutig, und der Satz kommt ohne ihn aus. */
+export function angebotsTag(angebotMs: number | null | undefined, jetztMs: number = Date.now()): string | null {
+  if (angebotMs == null || !Number.isFinite(angebotMs)) return null;
+  const tage = (jetztMs - angebotMs) / 86_400_000;
+  if (tage < 0 || tage > 6) return null;
+  if (BERLIN_TAG.format(new Date(angebotMs)) === BERLIN_TAG.format(new Date(jetztMs))) return null;
+  return wochentagBerlin(angebotMs);
+}
+
+// ── 02 Nudge 1 (profil_nudge_1, +4 h): Ihre Pflegekräfte-Auswahl ───────────
 
 export type FuenfListe = { html: string; text: string; vornamen: string[] };
 
-export function nudge1Betreff(n: number): string {
-  if (n <= 0) return "Passende Pflegekräfte – es fehlen nur 2 Minuten";
-  return n === 1 ? "Eine passende Pflegekraft – es fehlen nur 2 Minuten" : `${zahlwort(n, true)} passende Pflegekräfte – es fehlen nur 2 Minuten`;
-}
-
-export function nudge1Vorschau(vornamen: string[]): string {
+/** „Maria, Ewa und drei weitere“ (wie die Liste darunter); leer ohne Namen. */
+function namenKurz(vornamen: string[]): string {
   const [a, b] = vornamen;
   const n = vornamen.length;
-  if (n === 0) return "Noch kann sich keine Pflegekraft bei Ihnen bewerben. Es fehlen nur 2 Minuten.";
-  if (n === 1) return `${a} könnte sich bei Ihnen bewerben.`;
-  if (n === 2) return `${a} und ${b} könnten sich bei Ihnen bewerben.`;
+  if (n === 0) return "";
+  if (n === 1) return a;
+  if (n === 2) return `${a} und ${b}`;
   const rest = n - 2;
-  return `${a}, ${b} und ${rest === 1 ? "eine weitere" : `${zahlwort(rest)} weitere`} könnten sich bei Ihnen bewerben.`;
+  return `${a}, ${b} und ${rest === 1 ? "eine weitere" : `${zahlwort(rest)} weitere`}`;
 }
 
+export function nudge1Betreff(vornamen: string[]): string {
+  return vornamen.length === 0
+    ? "Ihre Angaben zur 24-Stunden-Pflege sind noch unvollständig"
+    : `${VOR_PROFIL.listeTitel}: ${namenKurz(vornamen)}`;
+}
+
+export const NUDGE1_VORSCHAU = "Beschreiben Sie kurz die Pflegesituation, dann können sich Pflegekräfte für Ihre 24-Stunden-Pflege bei Ihnen bewerben.";
+
 export function nudge1Mail(k: Kontext, liste: FuenfListe | null): KundenMail {
-  const n = liste?.vornamen.length ?? 0;
+  const vornamen = liste?.vornamen ?? [];
+  const n = vornamen.length;
   const url = k.portal({ goto: "anfragen", m: "pn1" });
-  const vorschau = nudge1Vorschau(liste?.vornamen ?? []);
-  const einstieg = n === 0 ? ""
-    : n === 1 ? "diese Pflegekraft passt zu Ihren Angaben und ist zum gewünschten Start frei:"
-    : `diese ${zahlwort(n)} Pflegekräfte passen zu Ihren Angaben und sind zum gewünschten Start frei:`;
-  const kern = n === 0
-    ? "passende Pflegekräfte können sich bei Ihnen bewerben, sobald die Pflegesituation da ist. Das dauert 2 Minuten, vieles ist schon ausgefüllt. Jede Bewerbung bekommen Sie per E-Mail, mit Anreisetermin und Preis. Ein Vertrag entsteht erst, wenn Sie zusagen."
-    : `${n === 1 ? "Bewerben kann sich die Pflegekraft" : "Bewerben können sie sich"}, sobald die Pflegesituation da ist. Das dauert 2 Minuten, vieles ist schon ausgefüllt. Jede Bewerbung bekommen Sie per E-Mail, mit Anreisetermin und Preis. Ein Vertrag entsteht erst, wenn Sie zusagen.`;
-  const html = `${mVorschau(vorschau)}
+  const erhalten = "Sie haben von Primundus Ihr Angebot zur 24-Stunden-Pflege erhalten.";
+  const einstieg = n === 0 ? erhalten
+    : n === 1 ? `${erhalten} Diese Pflegekraft ist verfügbar und passt zu Ihrer Anfrage:`
+    : `${erhalten} ${VOR_PROFIL.listeZeile}:`;
+  const danach = "Jede Bewerbung bekommen Sie per E-Mail, mit Anreisedatum und Preis. Ein Vertrag entsteht erst, wenn Sie zusagen.";
+  const html = `${mVorschau(NUDGE1_VORSCHAU)}
     ${gruss(k)}
-    ${n ? `${mp(einstieg, 4)}${liste!.html}` : ""}
-    ${mp(kern, 20)}
-    ${mKnopf(url, "Bewerbungen erhalten", 0, 14)}
+    ${n ? `${mp(einstieg, 4)}${liste!.html}` : mp(einstieg)}
+    <p style="margin:0 0 6px;font-size:16px;font-weight:700;line-height:1.4;color:${F.amberInk};">${VOR_PROFIL.unvollstaendig}</p>
+    ${mp(VOR_PROFIL.warum.replace("ca. 2 Minuten", "ca.&nbsp;2&nbsp;Minuten"), 12)}
+    ${mp(danach, 20)}
+    ${mKnopfGruen(url, VOR_PROFIL.knopf, 0, 14)}
     ${mKontakt()}
     ${k.marta}`;
   const text = `${k.anrede},
 
-${n ? `${einstieg}\n\n${liste!.text}\n\n` : ""}${kern}
+${einstieg}
 
-Bewerbungen erhalten: ${url}
+${n ? `${liste!.text}\n\n` : ""}${VOR_PROFIL.unvollstaendig}
+${VOR_PROFIL.warum}
+
+${danach}
+
+${VOR_PROFIL.knopf}: ${url}
 
 ${KONTAKT_TEXT}
 
 ${MARTA_TEXT}`;
-  return { betreff: nudge1Betreff(n), vorschau, html, text };
+  return { betreff: nudge1Betreff(vornamen), vorschau: NUDGE1_VORSCHAU, html, text };
 }
 
-// ── 03 Nudge 2 (profil_nudge_2, +28 h) ────────────────────────────────────
+// ── 03 Nudge 2 (profil_nudge_2, +28 h): Hilfe am Telefon ───────────────────
 
-export function nudge2Mail(k: Kontext): KundenMail {
+export function nudge2Mail(k: Kontext, angebotMs: number | null = null, jetztMs: number = Date.now()): KundenMail {
   const url = k.portal({ goto: "anfragen", m: "pn2" });
-  const vorschau = "Noch kann sich keine Pflegekraft bei Ihnen bewerben. Es fehlen nur ein paar Angaben.";
+  const tag = angebotsTag(angebotMs, jetztMs);
+  const vorschau = "Am Telefon gehe ich die Fragen zu Ihrer 24-Stunden-Pflege mit Ihnen durch und trage alles für Sie ein.";
   const tel = `<a href="${TELEFON_HREF}" style="color:${F.taupeInk};font-weight:700;text-decoration:none;">${TELEFON_TEXT}</a>`;
   const wa = `<a href="${WHATSAPP_HREF}" style="color:${F.taupeInk};font-weight:700;text-decoration:none;">WhatsApp</a>`;
-  const satz1 = "bei Ihnen kann sich noch keine Pflegekraft bewerben. Dafür fehlen ein paar Angaben zur Pflegesituation, zum Beispiel zur Mobilität und zum Einsatzort. Das dauert 2 Minuten, vieles haben Sie bei Ihrer Anfrage schon angegeben.";
-  const satz2 = (t: string, w: string) => `Wenn Sie das lieber zusammen mit mir erledigen möchten, rufen Sie mich an unter ${t} oder schreiben Sie mir per ${w}, wann es Ihnen passt. Ich gehe die Fragen mit Ihnen am Telefon durch und trage alles für Sie ein.`;
+  const a1 = `ich bin Marta Kapcio, Pflegeberaterin bei Primundus. ${tag ? `Am ${tag} haben Sie` : "Sie haben"} von uns Ihr Angebot zur 24-Stunden-Pflege erhalten.`;
+  const a2 = "Bevor sich Pflegekräfte bei Ihnen bewerben können, brauche ich noch ein paar Angaben zur Pflegesituation. Einiges ist aus Ihren bisherigen Angaben schon übernommen. Den Rest gehe ich am Telefon mit Ihnen durch und trage alles für Sie ein.";
+  const a3 = (t: string, w: string) => `Rufen Sie mich an unter ${t}, täglich von 8 bis 20 Uhr, oder schreiben Sie mir per ${w}, wann es Ihnen passt.`;
+  const a4 = "Selbst eintragen können Sie die Angaben hier:";
   const html = `${mVorschau(vorschau)}
     ${gruss(k)}
-    ${mp(satz1)}
-    ${mp(satz2(tel, wa), 22)}
-    ${mKnopf(url, "Bewerbungen erhalten", 0, 24)}
+    ${mp(a1)}
+    ${mp(a2)}
+    ${mp(a3(tel, wa))}
+    ${mp(a4, 14)}
+    ${mKnopfGruen(url, VOR_PROFIL.knopf, 0, 24)}
     ${k.marta}`;
   const text = `${k.anrede},
 
-${satz1}
+${a1}
 
-${satz2("089 200 000 830", "WhatsApp (https://wa.me/4989200000830)")}
+${a2}
 
-Bewerbungen erhalten: ${url}
+${a3("089 200 000 830", "WhatsApp (https://wa.me/4989200000830)")}
+
+${a4}
+${VOR_PROFIL.knopf}: ${url}
 
 ${MARTA_TEXT}`;
-  return { betreff: "Soll ich die Angaben mit Ihnen zusammen ausfüllen?", vorschau, html, text };
+  return { betreff: "Soll ich die Angaben zur Pflege für Sie eintragen?", vorschau, html, text };
 }
 
-// ── 04 Vier Dinge (warum_primundus, +48 h) ────────────────────────────────
+// ── 04 Unverbindlich (warum_primundus, +48 h) ─────────────────────────────
+// Bis 10.12.2026 „Vier Dinge, die Primundus anders macht“ (vier Punkte mit Beschreibung,
+// Bestpreis-Link, Heimvergleich). Jetzt drei Zeilen aus dem Portal („So geht es weiter“,
+// Fragen und Antworten): Sie sagen, dass eine Bewerbung zu nichts verpflichtet.
 
-const VIER_DINGE: [string, string][] = [
-  ["Bei uns ist alles transparent.", "Ihren Preis kennen Sie sofort. Passende Pflegekräfte sehen Sie mit Profil, Erfahrung und Deutschkenntnissen und wählen selbst aus, bevor Sie sich festlegen."],
-  ["Sie binden sich nicht.", "Kein Vertrag vor Ihrer Auswahl. Danach täglich kündbar und taggenau abgerechnet. Kosten entstehen erst ab Anreise."],
-  ["Sie zahlen nie zu viel.", "Keine Vermittlungsgebühr: Als Direktanbieter sparen wir die Provision. Die Pflegekraft verdient mehr, und Sie zahlen trotzdem weniger. Dazu gilt unsere Bestpreisgarantie."],
-  ["Sie sind nie allein.", "Über 20 Jahre Erfahrung, mehr als 60.000 Einsätze, 6× in Folge Testsieger bei DIE WELT. Und ich bin 7 Tage die Woche Ihre Ansprechpartnerin."],
+export const UNVERBINDLICH_HAKEN: readonly string[] = [
+  "Bewerbungen sind für Sie kostenfrei und unverbindlich",
+  "Sie wählen in Ruhe aus, erst danach schließen Sie den Vertrag",
+  "Danach können Sie täglich kündigen, ohne Mindestlaufzeit",
 ];
 
-export function vierDingeMail(k: Kontext, kalkulation: Record<string, unknown> | null | undefined): KundenMail {
+export function unverbindlichMail(k: Kontext, angebotMs: number | null = null, jetztMs: number = Date.now()): KundenMail {
   const url = k.portal({ goto: "anfragen", m: "wp" });
-  const heim = heimVergleich(kalkulation);
-  const vorschau = "Preis und Pflegekräfte sofort sehen, täglich kündbar, keine Vermittlungsgebühr.";
-  const punkt = (t: string, d: string) => `
-    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:0 0 18px;"><tr>
+  const tag = angebotsTag(angebotMs, jetztMs);
+  const vorschau = "Für Ihre 24-Stunden-Pflege sehen Sie zuerst, wer sich bewirbt, und wählen in Ruhe aus. Das kostet Sie nichts.";
+  const einstieg = `das Angebot zur 24-Stunden-Pflege, das Sie ${tag ? `am ${tag} ` : ""}von Primundus erhalten haben, verpflichtet Sie zu nichts. Das bleibt auch so, wenn sich Pflegekräfte bei Ihnen bewerben:`;
+  const schluss = "Wenn Sie sehen möchten, wer sich bewirbt, beschreiben Sie kurz die Pflegesituation, also wer betreut wird und wo. Passende Pflegekräfte bewerben sich dann bei Ihnen, mit Profil, Erfahrung und Anreisedatum.";
+  const haken = (t: string, unten: number) => `
+    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:0 0 ${unten}px;"><tr>
       <td style="vertical-align:top;width:40px;padding:0 12px 0 0;">
         <table cellpadding="0" cellspacing="0" role="presentation"><tr><td width="28" height="28" align="center" valign="middle" style="background-color:${F.mint};color:${F.greenDeep};width:28px;height:28px;border-radius:14px;font-size:14px;font-weight:800;line-height:28px;text-align:center;">&#10003;</td></tr></table>
       </td>
-      <td style="vertical-align:top;padding:2px 0 0;">
-        <p style="margin:0 0 3px;font-size:16.5px;font-weight:800;line-height:1.35;color:${F.ink};">${t}</p>
-        <p style="margin:0;font-size:15px;line-height:1.6;color:${F.text};">${d}</p>
+      <td style="vertical-align:middle;padding:2px 0 0;">
+        <p style="margin:0;font-size:16.5px;font-weight:800;line-height:1.35;color:${F.ink};">${t}</p>
       </td>
     </tr></table>`;
-  const mitLink = (d: string) => d.replace("Bestpreisgarantie.", `<a href="${BESTPREIS_URL}" style="color:${F.greenDeep};font-weight:700;">Bestpreisgarantie</a>.`);
   const html = `${mVorschau(vorschau)}
     ${gruss(k)}
-    ${mp("falls Sie gerade Anbieter vergleichen: Diese vier Dinge sind bei Primundus anders.", 22)}
-    ${VIER_DINGE.map(([t, d]) => punkt(t, mitLink(d))).join("")}
-    ${heim ? `${mTrenner(4, 18)}${heimHtml(heim, 22)}` : mAbstand(6)}
-    ${mKnopf(url, "Bewerbungen erhalten", 0, 14)}
+    ${mp(einstieg, 18)}
+    ${UNVERBINDLICH_HAKEN.map((t, i) => haken(t, i === UNVERBINDLICH_HAKEN.length - 1 ? 20 : 12)).join("")}
+    ${mp(schluss, 22)}
+    ${mKnopfGruen(url, VOR_PROFIL.knopf, 0, 14)}
     ${mKontakt()}
     ${k.marta}`;
   const text = `${k.anrede},
 
-falls Sie gerade Anbieter vergleichen: Diese vier Dinge sind bei Primundus anders.
+${einstieg}
 
-${VIER_DINGE.map(([t, d]) => `✓ ${t} ${d}`).join("\n")}
-Bestpreisgarantie: ${BESTPREIS_URL}
-${heim ? `\n${heimText(heim)}\n` : ""}
-Bewerbungen erhalten: ${url}
+${UNVERBINDLICH_HAKEN.map((t) => `✓ ${t}`).join("\n")}
 
-${KONTAKT_TEXT}
+${schluss}
 
-${MARTA_TEXT}`;
-  return { betreff: "Vier Dinge, die Primundus anders macht", vorschau, html, text };
-}
-
-// ── 05 Nachfass 2 (+72 h) ─────────────────────────────────────────────────
-
-export function nachfass2Mail(k: Kontext): KundenMail {
-  const url = k.portal({ goto: "anfragen", m: "nf2" });
-  const vorschau = "Für Sie stehen Pflegekräfte bereit. Ich helfe Ihnen gern beim Anfragen.";
-  const s1 = "für Sie stehen Pflegekräfte bereit, die Ihre Betreuung übernehmen würden. Bewerben können sie sich, sobald die Angaben zur Pflegesituation da sind.";
-  const s2 = "Das müssen Sie nicht allein machen. Rufen Sie mich an oder antworten Sie kurz auf diese E-Mail, dann gehen wir alles gemeinsam durch. Die Bewerbungen bekommen Sie danach per E-Mail, ohne jede Verpflichtung.";
-  const html = `${mVorschau(vorschau)}
-    ${gruss(k)}
-    ${mp(s1)}
-    ${mp(s2, 22)}
-    ${mKnopf(url, "Bewerbungen erhalten", 0, 14)}
-    ${mKontakt()}
-    ${k.marta}`;
-  const text = `${k.anrede},
-
-${s1}
-
-${s2}
-
-Bewerbungen erhalten: ${url}
+${VOR_PROFIL.knopf}: ${url}
 
 ${KONTAKT_TEXT}
 
 ${MARTA_TEXT}`;
-  return { betreff: "Ihre Betreuung – kann ich Ihnen etwas abnehmen?", vorschau, html, text };
+  return { betreff: "Unverbindlich, bis Sie einer Pflegekraft zusagen", vorschau, html, text };
 }
 
-// ── 06 Nachfass 3 (Abschied, +120 h) ──────────────────────────────────────
+// ── 05 Nachfrage (nachfass_2, +72 h): die drei Antwortknöpfe ───────────────
 
-/** Knöpfe der Abschiedsmail. Mit Token → /rueckmeldung, ohne → Mail an info@ (Lead-Ref im Betreff). */
-export function nachfass3Mail(k: Kontext, leadRef: string): KundenMail {
+/** Ziel eines Antwortknopfs: mit Token → /rueckmeldung, ohne → Mail an info@ (Lead-Ref im Betreff). */
+function antwortLinks(k: Kontext, leadRef: string, mail: "nf2" | "nf3") {
   const mailto = (betreff: string, satz: string) =>
     `mailto:info@primundus.de?subject=${encodeURIComponent(`${betreff} — ${leadRef}`)}&body=${encodeURIComponent(`Guten Tag Frau Kapcio,\n\n${satz}\n`)}`;
-  const ja = k.token ? rueckmeldungLink(k.site, k.token, "interesse") : mailto("Habe noch Interesse", "ich habe noch Interesse, bitte melden Sie sich bei mir.");
-  const spaeter = k.token ? rueckmeldungLink(k.site, k.token, "aktuell-nicht") : mailto("Aktuell nicht — vielleicht später", "aktuell brauche ich noch keine Pflegekraft, vielleicht später.");
-  const nein = k.token ? rueckmeldungLink(k.site, k.token, "nicht-relevant") : mailto("Nicht mehr relevant", "das Thema ist für mich nicht mehr relevant.");
-  const vorschau = "Ein Klick genügt: Interesse, später oder nicht mehr relevant.";
+  return {
+    ja: k.token ? rueckmeldungLink(k.site, k.token, "interesse", mail) : mailto("Habe noch Interesse", "ich habe noch Interesse, bitte melden Sie sich bei mir."),
+    spaeter: k.token ? rueckmeldungLink(k.site, k.token, "aktuell-nicht", mail) : mailto("Aktuell nicht — vielleicht später", "aktuell brauche ich noch keine Pflegekraft, vielleicht später."),
+    nein: k.token ? rueckmeldungLink(k.site, k.token, "nicht-relevant", mail) : mailto("Nicht mehr relevant", "das Thema ist für mich nicht mehr relevant."),
+    oeffnen: k.token ? rueckmeldungLink(k.site, k.token, "interesse", mail) : mailto("Anfrage wieder öffnen", "bitte öffnen Sie meine Anfrage wieder. Ich suche weiter eine Pflegekraft."),
+  };
+}
+
+/** Die Nachfrage: Sucht der Kunde noch? Drei Antworten mit je einem Klick (bis 10.12.2026 in Mail 5).
+ *  Kein Knopf ins Formular: Hier zählt nur die Antwort. */
+export function nachfass2Mail(k: Kontext, leadRef: string, angebotMs: number | null = null, jetztMs: number = Date.now()): KundenMail {
+  const l = antwortLinks(k, leadRef, "nf2");
+  const tag = angebotsTag(angebotMs, jetztMs);
+  const geschickt = (von: string) => `${tag ? `am ${tag} habe ich` : "ich habe"} Ihnen das Angebot zur 24-Stunden-Pflege${von} geschickt.`;
+  const gross = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  const vorschau = `${gross(geschickt(""))} Antworten Sie mir mit einem Klick, auch mit Nein.`;
+  const satz = `${geschickt(" von Primundus")} Heute frage ich nach, ob es für Sie noch aktuell ist.`;
+  const titel = "Suchen Sie noch eine Pflegekraft?";
+  const klick = "Ein Klick genügt. Auch ein Nein hilft mir weiter.";
   const frage = mKarte(`
     ${mEyebrow("Ihre Rückmeldung")}
-    ${mTitel("Wie ist der Stand bei Ihnen?", 8)}
-    ${mp("Ein Klick genügt, dann weiß ich, woran ich bin.", 16)}
-    ${mKnopf(ja, RUECKMELDUNG_KNOEPFE.interesse, 0, 10)}
-    ${mKnopfHell(spaeter, RUECKMELDUNG_KNOEPFE["aktuell-nicht"])}
-    ${mKnopfHell(nein, RUECKMELDUNG_KNOEPFE["nicht-relevant"], 0)}`, { rand: "#D8CDBD" });
+    ${mTitel(titel, 8)}
+    ${mp(klick, 16)}
+    ${mKnopf(l.ja, RUECKMELDUNG_KNOEPFE.interesse, 0, 10)}
+    ${mKnopfHell(l.spaeter, RUECKMELDUNG_KNOEPFE["aktuell-nicht"])}
+    ${mKnopfHell(l.nein, RUECKMELDUNG_KNOEPFE["nicht-relevant"], 0)}`, { rand: "#D8CDBD" });
   const html = `${mVorschau(vorschau)}
     ${gruss(k)}
-    ${mp("ich möchte Sie nicht mit weiteren E-Mails stören und frage deshalb einmal direkt nach.", 20)}
+    ${mp(satz, 20)}
     ${frage}
-    ${mKlein(ABSCHIED_SATZ, 22)}
     ${mKontakt()}
     ${k.marta}`;
   const text = `${k.anrede},
 
-ich möchte Sie nicht mit weiteren E-Mails stören und frage deshalb einmal direkt nach: Wie ist der Stand bei Ihnen? Ein Klick genügt, dann weiß ich, woran ich bin.
+${satz}
+
+${titel} ${klick}
 
 ${RUECKMELDUNG_KNOEPFE.interesse}:
-${ja}
+${l.ja}
 
 ${RUECKMELDUNG_KNOEPFE["aktuell-nicht"]}:
-${spaeter}
+${l.spaeter}
 
 ${RUECKMELDUNG_KNOEPFE["nicht-relevant"]}:
-${nein}
-
-${ABSCHIED_SATZ}
+${l.nein}
 
 ${KONTAKT_TEXT}
 
 ${MARTA_TEXT}`;
-  return { betreff: "Eine letzte Frage: Wie ist der Stand bei Ihnen?", vorschau, html, text };
+  return { betreff: "Suchen Sie noch eine Pflegekraft für zu Hause?", vorschau, html, text };
+}
+
+// ── 06 Dank und Abschluss (nachfass_3, +120 h, letzte Mail) ────────────────
+
+/** Knopf der Abschluss-Mail. Führt auf /rueckmeldung (Stand „interesse“, Herkunft nf3). */
+export const KNOPF_WIEDER_OEFFNEN = "Anfrage wieder öffnen";
+
+/** Dank, Abschluss, ein Knopf. Danach kommt keine Erinnerung mehr (KETTE_NACH_MAIL1 endet hier).
+ *  Die Anfrage bleibt im System offen, damit Bewerbungen weiter erkannt werden (detect-caregiver-events
+ *  lässt geschlossene Anfragen aus); „abgeschlossen“ heißt: Die Kette ist zu Ende. */
+export function nachfass3Mail(k: Kontext, leadRef: string): KundenMail {
+  const l = antwortLinks(k, leadRef, "nf3");
+  const vorschau = "Bei Primundus schließe ich Ihre Anfrage zur 24-Stunden-Pflege nun ab. Sie bekommen von mir keine Erinnerungen mehr.";
+  const dank = "vielen Dank für Ihre Anfrage zur 24-Stunden-Pflege. Ich schließe sie bei Primundus nun ab und schicke Ihnen keine weiteren Erinnerungen. Ich wünsche Ihnen alles Gute.";
+  const zurueck = "Wenn Sie weiter eine Pflegekraft suchen, können Sie Ihre Anfrage hier wieder öffnen:";
+  const html = `${mVorschau(vorschau)}
+    ${gruss(k)}
+    ${mp(dank)}
+    ${mp(zurueck, 14)}
+    ${mKnopf(l.oeffnen, KNOPF_WIEDER_OEFFNEN, 0, 14)}
+    ${mKontakt()}
+    ${k.marta}`;
+  const text = `${k.anrede},
+
+${dank}
+
+${zurueck}
+${KNOPF_WIEDER_OEFFNEN}: ${l.oeffnen}
+
+${KONTAKT_TEXT}
+
+${MARTA_TEXT}`;
+  return { betreff: "Zum Abschluss: Danke für Ihre Anfrage", vorschau, html, text };
 }
 
 // ── 08 Stand nach 2 Tagen (suche_stand_2tage, neu) ────────────────────────

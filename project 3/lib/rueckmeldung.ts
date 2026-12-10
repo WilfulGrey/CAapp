@@ -1,4 +1,5 @@
-// Rückmeldung aus der Abschiedsmail (nachfass_3, Registry #72). Die drei Knöpfe
+// Rückmeldung aus der Nachfrage-Mail (nachfass_2; bis Registry #198 standen die drei
+// Knöpfe in der Abschiedsmail nachfass_3, Registry #72). Die drei Knöpfe
 // der Mail führen auf /rueckmeldung. Martin 14./15.09.2026: „wenn kunde
 // antwortet, dass er gerade kein interesse hat … nachfassen stoppen" und „das ist
 // sehr leicht, jemanden zu verlieren. Warum bieten wir da nicht irgendwas an? …
@@ -9,7 +10,7 @@
 // Pure Logik für die Route und die Seite — keine Next-/Supabase-Importe, damit
 // root-vitest sie testen kann.
 
-/** Die drei Knöpfe der Abschiedsmail — Texte 1:1 wie RUECKMELDUNG_KNOEPFE in
+/** Die drei Antwortknöpfe der Mail — Texte 1:1 wie RUECKMELDUNG_KNOEPFE in
  *  send-scheduled-emails/kette.ts (neu seit der Vorschau v2, 26.09.2026). */
 export const KNOEPFE = {
   interesse: 'Ja, ich habe noch Interesse',
@@ -17,6 +18,18 @@ export const KNOEPFE = {
   'nicht-relevant': 'Nicht mehr relevant',
 } as const;
 export type Knopf = keyof typeof KNOEPFE;
+
+/** Aus welcher Mail der Klick kommt (Parameter `m` im Link, Registry #198): nf2 = Nachfrage
+ *  (nachfass_2, die drei Antwortknöpfe), nf3 = Abschluss (nachfass_3, ein Knopf „Anfrage wieder
+ *  öffnen", führt auf den Stand „interesse"). Spiegel von RueckmeldungHerkunft in kette.ts. */
+export const MAIL_HERKUNFT = { nf2: 'nachfass_2', nf3: 'nachfass_3' } as const;
+export type MailHerkunft = keyof typeof MAIL_HERKUNFT;
+/** Knopf der Abschluss-Mail — wortgleich zu KNOPF_WIEDER_OEFFNEN in kundenMails.ts. */
+export const KNOPF_WIEDER_OEFFNEN = 'Anfrage wieder öffnen';
+/** Mail-Typ für die Ereignisse (`quelle`). Links ohne `m` stammen aus der Abschiedsmail vor
+ *  Registry #198, dort standen die Knöpfe in nachfass_3. */
+export const quelleAus = (h: MailHerkunft | null | undefined): 'nachfass_2' | 'nachfass_3' =>
+  (h ? MAIL_HERKUNFT[h] : 'nachfass_3');
 
 /** Gründe bei „Nicht mehr relevant". Reihenfolge = Reihenfolge auf der Seite. */
 export const ANLAESSE = {
@@ -43,6 +56,7 @@ const hat = (obj: object, wert: unknown): wert is string =>
 export const knopfAus = (w: unknown): Knopf | null => (hat(KNOEPFE, w) ? (w as Knopf) : null);
 export const anlassAus = (w: unknown): Anlass | null => (hat(ANLAESSE, w) ? (w as Anlass) : null);
 export const wannAus = (w: unknown): Wann | null => (hat(WANN, w) ? (w as Wann) : null);
+export const herkunftAus = (w: unknown): MailHerkunft | null => (hat(MAIL_HERKUNFT, w) ? (w as MailHerkunft) : null);
 
 /** Bei diesen Gründen zeigt die Seite die Bestpreisgarantie und das Team bekommt sofort Bescheid. */
 export const PREIS_ANLAESSE: ReadonlySet<Anlass> = new Set<Anlass>(['anderer-anbieter', 'zu-teuer']);
@@ -74,7 +88,7 @@ export function wiedervorlageTermin(jetzt: Date, wann: Wann): { iso: string; dat
 
 // ─── Team-Mails an info@ ──────────────────────────────────────────────────
 
-export type TeamAktion = 'pausieren' | 'stoppen' | 'rueckruf' | 'grund';
+export type TeamAktion = 'pausieren' | 'stoppen' | 'rueckruf' | 'grund' | 'interesse';
 
 export interface TeamInfo {
   aktion: TeamAktion;
@@ -84,6 +98,8 @@ export interface TeamInfo {
   quelle: string;
   adminUrl: string;
   knopf: Knopf | null;
+  /** Aus welcher Mail der Klick kommt; fehlt bei Links aus der Zeit vor Registry #198. */
+  herkunft?: MailHerkunft | null;
   anlass?: Anlass | null;
   text?: string;
   wann?: Wann | null;
@@ -97,7 +113,13 @@ const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export function teamMail(i: TeamInfo): { subject: string; html: string; text: string } {
-  const knopf = i.knopf ? `„${KNOEPFE[i.knopf]}“` : 'einen Knopf';
+  // Der Knopf der Abschluss-Mail heißt anders als der Knopf, auf dessen Seite er führt.
+  const knopf = i.herkunft === 'nf3' && i.knopf === 'interesse'
+    ? `„${KNOPF_WIEDER_OEFFNEN}“`
+    : i.knopf ? `„${KNOEPFE[i.knopf]}“` : 'einen Knopf';
+  // „in der …“ / „über die …“: Die Team-Mail nennt die Mail, aus der der Klick kommt.
+  const inDer = i.herkunft === 'nf2' ? 'Nachfrage-Mail' : i.herkunft === 'nf3' ? 'Abschluss-Mail' : 'letzten Nachfass-Mail';
+  const ueberDie = i.herkunft === 'nf2' ? 'Nachfrage-Mail' : i.herkunft === 'nf3' ? 'Abschluss-Mail' : 'letzte Nachfass-Mail';
   const anlass = i.anlass ? ANLAESSE[i.anlass] : '';
   const nichtOffen = `Der Status wurde NICHT geändert (aktuell „${i.statusVorher}“, gebucht oder Folge-Einsatz). Bitte prüfen.`;
   let subject: string;
@@ -105,7 +127,7 @@ export function teamMail(i: TeamInfo): { subject: string; html: string; text: st
   switch (i.aktion) {
     case 'pausieren':
       subject = `Wiedervorlage: ${i.kunde} am ${i.datumText ?? '?'}`;
-      saetze.push(`${i.kunde} hat in der letzten Nachfass-Mail ${knopf} geklickt und „${i.wann ? WANN[i.wann].label : '?'}“ gewählt.`);
+      saetze.push(`${i.kunde} hat in der ${inDer} ${knopf} geklickt und „${i.wann ? WANN[i.wann].label : '?'}“ gewählt.`);
       if (anlass) saetze.push(`Grund: ${anlass}.`);
       if (i.text) saetze.push(`Anmerkung des Kunden: „${i.text}“`);
       saetze.push(i.offen
@@ -114,7 +136,7 @@ export function teamMail(i: TeamInfo): { subject: string; html: string; text: st
       break;
     case 'stoppen':
       subject = `Abgemeldet: ${i.kunde}${anlass ? ` („${anlass}“)` : ''}`;
-      saetze.push(`${i.kunde} hat sich über die letzte Nachfass-Mail (${knopf}) abgemeldet.`);
+      saetze.push(`${i.kunde} hat sich über die ${ueberDie} (${knopf}) abgemeldet.`);
       saetze.push(anlass ? `Grund: ${anlass}.` : 'Ohne Angabe eines Grundes.');
       if (i.text) saetze.push(`Anmerkung des Kunden: „${i.text}“`);
       saetze.push(i.offen
@@ -123,8 +145,20 @@ export function teamMail(i: TeamInfo): { subject: string; html: string; text: st
       break;
     case 'rueckruf':
       subject = `📞 Rückruf erbeten: ${i.kunde}`;
-      saetze.push(`${i.kunde} möchte angerufen werden (Knopf ${knopf} in der letzten Nachfass-Mail). Die Seite sagt dem Kunden: „Marta ruft Sie an.“`);
+      saetze.push(`${i.kunde} möchte angerufen werden (Knopf ${knopf} in der ${inDer}). Die Seite sagt dem Kunden: „Marta ruft Sie an.“`);
       if (!i.telefon) saetze.push('Keine Telefonnummer im Lead — bitte per Mail melden.');
+      break;
+    case 'interesse':
+      // Registry #198: „Ja“ in der Nachfrage oder „Anfrage wieder öffnen“ in der Abschluss-Mail.
+      subject = i.herkunft === 'nf3' ? `Anfrage wieder geöffnet: ${i.kunde}` : `Interesse: ${i.kunde}`;
+      saetze.push(i.herkunft === 'nf3'
+        ? `${i.kunde} hat in der ${inDer} ${knopf} geklickt und sucht weiter eine Pflegekraft.`
+        : `${i.kunde} hat in der ${inDer} ${knopf} geklickt.`);
+      if (i.mailsGestoppt) saetze.push('Die Abschluss-Mail („Zum Abschluss: Danke für Ihre Anfrage“) ist gestoppt.');
+      saetze.push('Die Seite bietet dem Kunden das Kundenportal oder einen Rückruf an. Ein Anruf lohnt sich.');
+      if (i.statusVorher === 'nicht_interessiert') {
+        saetze.push('Der Status steht auf „nicht interessiert“ und wurde NICHT geändert. Will der Kunde weitermachen: im Admin „Lead reaktivieren“ klicken, sonst kommen keine Bewerbungsmails.');
+      }
       break;
     case 'grund':
       subject = `Preis-Einwand: ${i.kunde} („${anlass}“)`;

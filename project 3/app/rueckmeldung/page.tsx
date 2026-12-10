@@ -1,27 +1,32 @@
 'use client';
 
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { GARANTIE } from '@/lib/kraefte-vorschau';
 import { PORTAL_BASIS } from '@/lib/portal-url';
 import { linkToken } from '@/lib/link-token';
 import {
   ANLAESSE,
+  herkunftAus,
   knopfAus,
   PREIS_ANLAESSE,
   SPAETER_ANLAESSE,
   WANN,
   type Anlass,
   type Knopf,
+  type MailHerkunft,
   type Wann,
 } from '@/lib/rueckmeldung';
 
-// Ziel der drei Knöpfe der Abschiedsmail (nachfass_3, Registry #72):
-// /rueckmeldung?token=…&knopf=interesse|aktuell-nicht|nicht-relevant.
+// Ziel der drei Antwortknöpfe der Nachfrage-Mail (nachfass_2; bis Registry #198 in der
+// Abschiedsmail nachfass_3, Registry #72) und des Knopfs „Anfrage wieder öffnen" der Abschluss-Mail:
+// /rueckmeldung?token=…&knopf=interesse|aktuell-nicht|nicht-relevant&m=nf2|nf3.
 // Martin 15.09.: „sehr leicht, jemanden zu verlieren … warum bieten wir nichts
 // an … was bedeutet später … Abbestellen negativer darstellen". Deshalb:
 // „später" = Termin wählen, „nicht relevant" = Grund + passendes Angebot,
 // Abmelden nur als kleiner grauer Link. Jede Aktion erst per Klick (POST),
-// nie beim Aufruf — Mail-Scanner öffnen Links von selbst.
+// nie beim Aufruf — Mail-Scanner öffnen Links von selbst. Das „Ja" bzw. „Anfrage wieder öffnen"
+// meldet die Seite, wenn ein Mensch „Pflegekräfte ansehen" tippt oder die Seite wieder verlässt:
+// Dann entfällt die Abschluss-Mail und das Team bekommt Bescheid (Registry #198).
 
 type Stand =
   | 'laden' | 'ohne-token' | 'fehler'
@@ -51,6 +56,7 @@ export default function RueckmeldungPage() {
   const [stand, setStand] = useState<Stand>('laden');
   const [token, setToken] = useState('');
   const [knopf, setKnopf] = useState<Knopf | null>(null);
+  const [herkunft, setHerkunft] = useState<MailHerkunft | null>(null);
   const [anlass, setAnlass] = useState<Anlass | null>(null);
   const [datumText, setDatumText] = useState('');
   const [text, setText] = useState('');
@@ -61,10 +67,60 @@ export default function RueckmeldungPage() {
     const t = linkToken(window.location.search, document.cookie);
     const k = knopfAus(p.get('knopf'));
     setKnopf(k);
+    setHerkunft(herkunftAus(p.get('m')));
     if (!t) return setStand('ohne-token');
     setToken(t);
     setStand(k === 'interesse' ? 'interesse' : k === 'aktuell-nicht' ? 'wann' : 'grund');
   }, []);
+
+  // „Ja, ich habe noch Interesse" / „Anfrage wieder öffnen" melden, aber nie beim blossen Aufruf:
+  // Mail-Scanner öffnen Links von selbst. Gemeldet wird, wenn ein Mensch „Pflegekräfte ansehen"
+  // tippt oder die Seite wieder verlässt (Tab gewechselt oder geschlossen). Als Mensch gilt, wer
+  // die Seite berührt, die Maus bewegt, scrollt oder eine Taste drückt; auf dem Handy genügt das
+  // Verlassen, dort gibt es keine Mausbewegung. Wer „Rückruf anfordern" tippt, meldet sich damit
+  // selbst (der Rückruf stoppt die Abschluss-Mail ebenfalls), eine zweite Team-Mail entfällt.
+  const rueckrufGetippt = useRef(false);
+  useEffect(() => {
+    if (stand !== 'interesse' || !token) return;
+    if (navigator.webdriver) return; // ferngesteuerter Browser, kein Mensch
+    let gemeldet = false;
+    let mensch = navigator.maxTouchPoints > 0;
+    const sichtbarSeit = Date.now();
+    const melden = () => {
+      if (gemeldet || rueckrufGetippt.current) return;
+      gemeldet = true;
+      const body = JSON.stringify({ token, knopf, herkunft, aktion: 'interesse' });
+      try {
+        const perBeacon = typeof navigator.sendBeacon === 'function'
+          && navigator.sendBeacon('/api/rueckmeldung', new Blob([body], { type: 'application/json' }));
+        if (!perBeacon) {
+          fetch('/api/rueckmeldung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+        }
+      } catch {
+        // Die Seite bleibt benutzbar, auch wenn die Meldung hakt.
+      }
+    };
+    const zeichen = () => { mensch = true; };
+    const zumPortal = (e: Event) => {
+      const ziel = e.target as Element | null;
+      if (ziel && typeof ziel.closest === 'function' && ziel.closest('[data-zum-portal]')) melden();
+    };
+    const verlassen = (e: Event) => {
+      const weg = e.type === 'pagehide' || document.visibilityState === 'hidden';
+      if (weg && mensch && Date.now() - sichtbarSeit > 1500) melden();
+    };
+    const ZEICHEN = ['pointerdown', 'keydown', 'touchstart', 'mousemove', 'scroll', 'wheel'];
+    for (const z of ZEICHEN) window.addEventListener(z, zeichen, { passive: true });
+    window.addEventListener('click', zumPortal, true);
+    document.addEventListener('visibilitychange', verlassen);
+    window.addEventListener('pagehide', verlassen);
+    return () => {
+      for (const z of ZEICHEN) window.removeEventListener(z, zeichen);
+      window.removeEventListener('click', zumPortal, true);
+      document.removeEventListener('visibilitychange', verlassen);
+      window.removeEventListener('pagehide', verlassen);
+    };
+  }, [stand, token, knopf, herkunft]);
 
   const senden = async (aktion: string, extra: Record<string, unknown> = {}): Promise<Record<string, unknown> | null> => {
     setBusy(true);
@@ -72,7 +128,7 @@ export default function RueckmeldungPage() {
       const r = await fetch('/api/rueckmeldung', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, knopf, aktion, ...extra }),
+        body: JSON.stringify({ token, knopf, herkunft, aktion, ...extra }),
       });
       if (!r.ok) {
         setStand('fehler');
@@ -97,6 +153,7 @@ export default function RueckmeldungPage() {
     if (await senden('stoppen', { anlass: mitAnlass, text: mitText })) setStand('abgemeldet');
   };
   const rueckruf = async () => {
+    rueckrufGetippt.current = true;
     if (await senden('rueckruf')) setStand('rueckruf-ok');
   };
   const grundWaehlen = (a: Anlass) => {
@@ -108,7 +165,7 @@ export default function RueckmeldungPage() {
       fetch('/api/rueckmeldung', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, knopf, aktion: 'grund', anlass: a }),
+        body: JSON.stringify({ token, knopf, herkunft, aktion: 'grund', anlass: a }),
       }).catch(() => {});
     } else if (SPAETER_ANLAESSE.has(a)) setStand('spaeter');
     else if (a === 'anderer-grund') setStand('freitext');
@@ -141,8 +198,8 @@ export default function RueckmeldungPage() {
       inhalt = (
         <>
           <h1 style={stil.h1}>Schön! Wie machen wir weiter?</h1>
-          <p style={stil.p}>Im Kundenportal sehen Sie Ihr Angebot und die Pflegekräfte, die zu Ihnen passen. Oder Marta ruft Sie an.</p>
-          <a style={stil.primaer} href={`${PORTAL_BASIS}/?token=${encodeURIComponent(token)}`}>Pflegekräfte ansehen</a>
+          <p style={stil.p}>{herkunft === 'nf3' ? 'Ihre Anfrage ist wieder offen. ' : ''}Im Kundenportal sehen Sie Ihr Angebot und die Pflegekräfte, die zu Ihnen passen. Oder Marta ruft Sie an.</p>
+          <a style={stil.primaer} data-zum-portal href={`${PORTAL_BASIS}/?token=${encodeURIComponent(token)}`}>Pflegekräfte ansehen</a>
           <Taste zweit onClick={rueckruf}>Rückruf anfordern</Taste>
           <p style={stil.klein}>Oder rufen Sie an: <a href={TEL_HREF} style={stil.link}>{TELEFON}</a></p>
         </>

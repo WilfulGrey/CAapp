@@ -1270,6 +1270,16 @@ z powrotem otwarty + event `kunde_wieder_aktiv` + team-mail) robi bridge
 `/api/lead-event` przy `patient_data_saved` (`project 3/lib/wieder-oeffnen.ts`);
 `/api/rueckmeldung` traktuje „abmelden" po `kunde_wieder_aktiv` znów jako nowe.
 
+**Od Registry #198 (10.12.2026):** trzy przyciski odpowiedzi są w mailu `nachfass_2`
+(link `…/rueckmeldung?…&m=nf2`), a ostatni mail `nachfass_3` tylko dziękuje i ma jeden
+przycisk „Anfrage wieder öffnen" (`knopf=interesse&m=nf3`). Po `nachfass_3` **status leada
+się nie zmienia** („miękkie zamknięcie": kończy się tylko łańcuch przypomnień) —
+`nicht_interessiert` wyłączyłby leada z `detect-caregiver-events` i klient nie dostałby
+maili o nowych Bewerbungach. Nowa akcja `interesse` w `/api/rueckmeldung` (event
+`kunde_interesse_mail`): anuluje zaplanowany `nachfass_3`, wysyła team-mail, statusu nie
+rusza. Strona wysyła ją dopiero po kliknięciu „Pflegekräfte ansehen" albo gdy człowiek
+opuszcza stronę — nigdy przy samym załadowaniu (skanery maili otwierają linki same).
+
 ⚠️ **Mutacja WYMAGA `patients[]` w body** — bez tego Mamamia pada
 z `"Internal server error"` i WSZYSTKIE inne pola też nie zapiszą się
 (failure jest atomic). Mapper zawsze emituje `patches.patients` przynajmniej
