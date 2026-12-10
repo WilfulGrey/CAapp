@@ -51,13 +51,16 @@ import {
   neuePflegekraefteMail,
   nudge1Mail,
   nudge2Mail,
+  unverbindlichMail,
+  VOR_PROFIL,
   portalLink,
   anreiseMail,
   reservierungBeendetMail,
   sucheStandMail,
-  vierDingeMail,
 } from "./kundenMails.ts";
 import {
+  abschlussStopp,
+  ANTWORT_AUF_NACHFRAGE,
   ERINNERUNG_TYPEN,
   erinnerungStopp,
   erinnerungStufe,
@@ -1091,8 +1094,8 @@ async function fuenfFuerNudge(
   const profilUrls = erg.fuenf.map((e) => withMailMark(`${basisUrl}&cg=${e.caregiverId}`, "pn1"));
   const alleUrl = withMailMark(buildPortalUrl(portalBase, tok, "matches"), "pn1");
   return {
-    html: fuenfListeHtml(erg.fuenf, inlines.map((r) => r?.cid ?? null), profilUrls, alleUrl, "Passend zu Ihrer Anfrage"),
-    text: fuenfListeText(erg.fuenf, profilUrls, alleUrl).replace("FÜR SIE VORBEREITET", "PASSEND ZU IHRER ANFRAGE"),
+    html: fuenfListeHtml(erg.fuenf, inlines.map((r) => r?.cid ?? null), profilUrls, alleUrl, VOR_PROFIL.listeTitel),
+    text: fuenfListeText(erg.fuenf, profilUrls, alleUrl).replace("FÜR SIE VORBEREITET", VOR_PROFIL.listeTitel.toUpperCase()),
     anzahl: erg.fuenf.length,
     vornamen: erg.fuenf.map((e) => e.vorname),
     anhaenge: inlines.filter((r): r is NonNullable<typeof r> => r !== null),
@@ -1474,6 +1477,25 @@ async function fetchPDFAttachment(
   }
 }
  
+/** Wann ging die Angebotsmail an diesen Kunden raus? Für „am Dienstag haben Sie … erhalten" in den
+ *  Mails vor dem Profil. Null bei Fehler oder ohne Treffer: Der Satz kommt dann ohne Wochentag aus. */
+async function angebotGesendetMs(supabase: any, leadId: string): Promise<number | null> {
+  try {
+    const { data } = await supabase
+      .from("scheduled_emails")
+      .select("sent_at")
+      .eq("lead_id", leadId)
+      .in("email_type", ["eingangsbestaetigung", "angebot"])
+      .eq("status", "sent")
+      .order("sent_at", { ascending: false })
+      .limit(1);
+    const ms = Date.parse(String(data?.[0]?.sent_at ?? ""));
+    return Number.isFinite(ms) ? ms : null;
+  } catch (_e) {
+    return null;
+  }
+}
+
 async function scheduleFollowUp(
   supabase: any,
   lead: Lead,
@@ -1739,9 +1761,9 @@ Deno.serve(async (req: Request) => {
         switch (t) {
           case "eingangsbestaetigung": return R(angebotMail(dk, angebotEingabe(lead as Lead, false, demoEmpf)));
           case "profil_nudge_1": return R(nudge1Mail(dk, demoFuenf ? { html: demoFuenf.html, text: demoFuenf.text, vornamen: demoFuenf.vornamen } : null));
-          case "profil_nudge_2": return R(nudge2Mail(dk));
-          case "warum_primundus": return R(vierDingeMail(dk, (lead as Lead).kalkulation));
-          case "nachfass_2": return R(nachfass2Mail(dk));
+          case "profil_nudge_2": return R(nudge2Mail(dk, Date.now() - 28 * 3_600_000));
+          case "warum_primundus": return R(unverbindlichMail(dk, Date.now() - 48 * 3_600_000));
+          case "nachfass_2": return R(nachfass2Mail(dk, buildLeadRef(lead as Lead), Date.now() - 72 * 3_600_000));
           case "nachfass_3": return R(nachfass3Mail(dk, buildLeadRef(lead as Lead)));
           case "neue_pflegekraefte_verfuegbar": return R(neuePflegekraefteMail(dk));
           case "suche_stand_2tage": return R(sucheStandMail(dk));
@@ -2066,6 +2088,26 @@ Deno.serve(async (req: Request) => {
           }
         }
 
+        // Abschluss-Mail: Hat der Kunde seit dem Einplanen geantwortet („Ja", „Anfrage wieder
+        // öffnen" oder „Rückruf anfordern"), entfällt sie. Die Rückmeldeseite cancelt die Zeile
+        // schon selbst; das hier ist das Netz darunter (Registry #198).
+        if (scheduledEmail.email_type === "nachfass_3") {
+          const { data: antworten } = await supabase
+            .from("lead_events")
+            .select("event_type, created_at")
+            .eq("lead_id", scheduledEmail.lead_id)
+            .in("event_type", [...ANTWORT_AUF_NACHFRAGE]);
+          const grund = abschlussStopp(
+            (antworten ?? []) as { event_type: string; created_at: string }[],
+            (scheduledEmail as any).created_at,
+          );
+          if (grund) {
+            await zeileAbbrechen(supabase, scheduledEmail, grund);
+            results.push({ id: scheduledEmail.id, success: true });
+            continue;
+          }
+        }
+
         // „Noch keine Bewerbung? So geht es schneller" (+48 h nach dem Absenden): nur ohne
         // Bewerbung und ohne neues Interesse seit dem Einplanen.
         if (scheduledEmail.email_type === "suche_stand_2tage") {
@@ -2220,8 +2262,8 @@ Deno.serve(async (req: Request) => {
           eventTypeSent = "email_nachfass_1_sent";
           eventTypeFailed = "email_nachfass_1_failed";
         } else if (scheduledEmail.email_type === "nachfass_2") {
-          // Nur noch vor dem Absenden (Stopp oben): eine Variante, Knopf „Bewerbungen erhalten".
-          neu(nachfass2Mail(k));
+          // Nur noch vor dem Absenden (Stopp oben): die Nachfrage mit den drei Antwortknöpfen.
+          neu(nachfass2Mail(k, buildLeadRef(lead as Lead), await angebotGesendetMs(supabase, scheduledEmail.lead_id)));
           eventTypeSent = "email_nachfass_2_sent";
           eventTypeFailed = "email_nachfass_2_failed";
         } else if (scheduledEmail.email_type === "nachfass_3") {
@@ -2353,7 +2395,7 @@ Deno.serve(async (req: Request) => {
           eventTypeSent = "email_profil_nudge_1_sent";
           eventTypeFailed = "email_profil_nudge_1_failed";
         } else if (scheduledEmail.email_type === "profil_nudge_2") {
-          neu(nudge2Mail(k));
+          neu(nudge2Mail(k, await angebotGesendetMs(supabase, scheduledEmail.lead_id)));
           eventTypeSent = "email_profil_nudge_2_sent";
           eventTypeFailed = "email_profil_nudge_2_failed";
         } else if (scheduledEmail.email_type === "profil_nudge_3") {
@@ -2617,8 +2659,8 @@ Deno.serve(async (req: Request) => {
           eventTypeSent = `email_${scheduledEmail.email_type}_sent`;
           eventTypeFailed = `email_${scheduledEmail.email_type}_failed`;
         } else if (scheduledEmail.email_type === "warum_primundus") {
-          // „Vier Dinge" (~48 h nach Mail 1), nur solange die Pflegesituation fehlt (Stopp oben).
-          neu(vierDingeMail(k, (lead as Lead).kalkulation));
+          // „Unverbindlich" (~48 h nach Mail 1), nur solange die Pflegesituation fehlt (Stopp oben).
+          neu(unverbindlichMail(k, await angebotGesendetMs(supabase, scheduledEmail.lead_id)));
           eventTypeSent = "email_warum_primundus_sent";
           eventTypeFailed = "email_warum_primundus_failed";
         } else if (scheduledEmail.email_type === "suche_stand_2tage") {

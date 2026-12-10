@@ -1,27 +1,34 @@
 'use client';
 
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { GARANTIE } from '@/lib/kraefte-vorschau';
 import { PORTAL_BASIS } from '@/lib/portal-url';
 import { linkToken } from '@/lib/link-token';
 import {
   ANLAESSE,
+  herkunftAus,
+  istAutomat,
   knopfAus,
   PREIS_ANLAESSE,
   SPAETER_ANLAESSE,
   WANN,
   type Anlass,
+  type Ausloeser,
   type Knopf,
+  type MailHerkunft,
   type Wann,
 } from '@/lib/rueckmeldung';
 
-// Ziel der drei Knöpfe der Abschiedsmail (nachfass_3, Registry #72):
-// /rueckmeldung?token=…&knopf=interesse|aktuell-nicht|nicht-relevant.
+// Ziel der drei Antwortknöpfe der Nachfrage-Mail (nachfass_2; bis Registry #198 in der
+// Abschiedsmail nachfass_3, Registry #72) und des Knopfs „Anfrage wieder öffnen" der Abschluss-Mail:
+// /rueckmeldung?token=…&knopf=interesse|aktuell-nicht|nicht-relevant&m=nf2|nf3.
 // Martin 15.09.: „sehr leicht, jemanden zu verlieren … warum bieten wir nichts
 // an … was bedeutet später … Abbestellen negativer darstellen". Deshalb:
 // „später" = Termin wählen, „nicht relevant" = Grund + passendes Angebot,
 // Abmelden nur als kleiner grauer Link. Jede Aktion erst per Klick (POST),
-// nie beim Aufruf — Mail-Scanner öffnen Links von selbst.
+// nie beim Aufruf — Mail-Scanner öffnen Links von selbst. Das „Ja" bzw. „Anfrage wieder öffnen"
+// meldet die Seite, wenn ein Mensch „Pflegekräfte ansehen" tippt oder die Seite wieder verlässt:
+// Dann entfällt die Abschluss-Mail und das Team bekommt Bescheid (Registry #198).
 
 type Stand =
   | 'laden' | 'ohne-token' | 'fehler'
@@ -47,10 +54,32 @@ const stil = {
   link: { color: braun } as CSSProperties,
 };
 
+/** Meldet „Ja" bzw. „Anfrage wieder öffnen". Per Beacon, weil die Seite dabei oft gerade
+ *  geschlossen wird; nimmt der Browser ihn nicht an (ältere lehnen den JSON-Blob mit einer
+ *  Ausnahme ab), geht dieselbe Meldung per fetch raus. */
+function interesseSenden(daten: { token: string; knopf: Knopf | null; herkunft: MailHerkunft | null; ausloeser: Ausloeser }): void {
+  const body = JSON.stringify({ ...daten, aktion: 'interesse' });
+  const perFetch = () => {
+    fetch('/api/rueckmeldung', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+  };
+  try {
+    const perBeacon = typeof navigator.sendBeacon === 'function'
+      && navigator.sendBeacon('/api/rueckmeldung', new Blob([body], { type: 'application/json' }));
+    if (!perBeacon) perFetch();
+  } catch {
+    try {
+      perFetch();
+    } catch {
+      // Die Seite bleibt benutzbar, auch wenn die Meldung hakt.
+    }
+  }
+}
+
 export default function RueckmeldungPage() {
   const [stand, setStand] = useState<Stand>('laden');
   const [token, setToken] = useState('');
   const [knopf, setKnopf] = useState<Knopf | null>(null);
+  const [herkunft, setHerkunft] = useState<MailHerkunft | null>(null);
   const [anlass, setAnlass] = useState<Anlass | null>(null);
   const [datumText, setDatumText] = useState('');
   const [text, setText] = useState('');
@@ -61,10 +90,79 @@ export default function RueckmeldungPage() {
     const t = linkToken(window.location.search, document.cookie);
     const k = knopfAus(p.get('knopf'));
     setKnopf(k);
+    setHerkunft(herkunftAus(p.get('m')));
     if (!t) return setStand('ohne-token');
     setToken(t);
     setStand(k === 'interesse' ? 'interesse' : k === 'aktuell-nicht' ? 'wann' : 'grund');
   }, []);
+
+  // „Ja, ich habe noch Interesse" / „Anfrage wieder öffnen" melden, aber nie beim blossen Aufruf:
+  // Mail-Scanner öffnen Links von selbst. Gemeldet wird, wenn ein Mensch „Pflegekräfte ansehen"
+  // tippt oder die Seite wieder verlässt (Tab gewechselt oder geschlossen), und nur, wenn sie
+  // vorher mindestens 1,5 Sekunden wirklich zu sehen war (kein Hintergrund-Tab, kein Vorladen).
+  // Die Sichtzeit gilt für das Verlassen; ein echter Tipp auf „Pflegekräfte ansehen" zählt sofort
+  // (stärkeres Zeichen gibt es nicht). Als Zeichen eines Menschen zählt eine echte Eingabe:
+  // berühren, Maus bewegen, Mausrad, Taste (nur `isTrusted`, also nichts, was ein Skript auf der
+  // Seite auslöst). `scroll` zählt bewusst nicht: Auch Scrollen per Skript oder beim Neuladen
+  // gilt dem Browser als echt, und wer von Hand scrollt, löst vorher eines der anderen Zeichen
+  // aus. Browser, die sich als Automat ausweisen, melden nie (`istAutomat`).
+  // Abwägung auf Geräten mit Touch: Wer am Handy „Ja" tippt, die Seite liest und schliesst,
+  // berührt sie nicht. Ohne Meldung bekäme er zwei Tage später die Abschluss-Mail, obwohl er Ja
+  // gesagt hat. Deshalb genügt dort das Verlassen. Der Preis: Ein Prüfprogramm, das sich als
+  // Handy ausgibt und sich nicht ausweist, kann ein „Ja" auslösen. Die Folge wäre eine Team-Mail
+  // und keine Abschluss-Mail, am Status ändert sich nichts. Das Ereignis trägt den Auslöser
+  // (`ausloeser`), damit sich das auswerten lässt.
+  // Wer „Rückruf anfordern" tippt, meldet sich damit selbst (der Rückruf stoppt die Abschluss-Mail
+  // ebenfalls), eine zweite Team-Mail entfällt.
+  const rueckrufGetippt = useRef(false);
+  const interesseGemeldet = useRef(false);
+  useEffect(() => {
+    if (stand !== 'interesse' || !token) return;
+    if (istAutomat(navigator)) return;
+    const touch = navigator.maxTouchPoints > 0;
+    let eingabe = false;
+    let sichtbarMs = 0;
+    let sichtbarAb: number | null = document.visibilityState === 'visible' ? Date.now() : null;
+    const gesehenMs = () => sichtbarMs + (sichtbarAb === null ? 0 : Date.now() - sichtbarAb);
+    const melden = (ausloeser: Ausloeser) => {
+      if (interesseGemeldet.current || rueckrufGetippt.current) return;
+      interesseGemeldet.current = true;
+      interesseSenden({ token, knopf, herkunft, ausloeser });
+    };
+    const zeichen = (e: Event) => {
+      if (e.isTrusted) eingabe = true;
+    };
+    const zumPortal = (e: Event) => {
+      if (!e.isTrusted) return;
+      const ziel = e.target as Element | null;
+      if (ziel && typeof ziel.closest === 'function' && ziel.closest('[data-zum-portal]')) melden('portal');
+    };
+    const sichtWechsel = (e: Event) => {
+      const weg = e.type === 'pagehide' || document.visibilityState === 'hidden';
+      if (!weg) {
+        if (sichtbarAb === null) sichtbarAb = Date.now();
+        return;
+      }
+      if ((eingabe || touch) && gesehenMs() > 1500) melden(eingabe ? 'eingabe' : 'verlassen');
+      if (sichtbarAb !== null) {
+        sichtbarMs += Date.now() - sichtbarAb;
+        sichtbarAb = null;
+      }
+    };
+    const ZEICHEN = ['pointerdown', 'keydown', 'touchstart', 'mousemove', 'wheel'];
+    for (const z of ZEICHEN) window.addEventListener(z, zeichen, { passive: true });
+    window.addEventListener('click', zumPortal, true);
+    document.addEventListener('visibilitychange', sichtWechsel);
+    window.addEventListener('pagehide', sichtWechsel);
+    window.addEventListener('pageshow', sichtWechsel);
+    return () => {
+      for (const z of ZEICHEN) window.removeEventListener(z, zeichen);
+      window.removeEventListener('click', zumPortal, true);
+      document.removeEventListener('visibilitychange', sichtWechsel);
+      window.removeEventListener('pagehide', sichtWechsel);
+      window.removeEventListener('pageshow', sichtWechsel);
+    };
+  }, [stand, token, knopf, herkunft]);
 
   const senden = async (aktion: string, extra: Record<string, unknown> = {}): Promise<Record<string, unknown> | null> => {
     setBusy(true);
@@ -72,7 +170,7 @@ export default function RueckmeldungPage() {
       const r = await fetch('/api/rueckmeldung', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, knopf, aktion, ...extra }),
+        body: JSON.stringify({ token, knopf, herkunft, aktion, ...extra }),
       });
       if (!r.ok) {
         setStand('fehler');
@@ -97,7 +195,19 @@ export default function RueckmeldungPage() {
     if (await senden('stoppen', { anlass: mitAnlass, text: mitText })) setStand('abgemeldet');
   };
   const rueckruf = async () => {
-    if (await senden('rueckruf')) setStand('rueckruf-ok');
+    rueckrufGetippt.current = true;
+    if (await senden('rueckruf')) {
+      setStand('rueckruf-ok');
+      return;
+    }
+    // Der Rückruf kam nicht an (die Seite zeigt den Fehler). Kam der Kunde über „Ja" bzw. „Anfrage
+    // wieder öffnen", geht wenigstens das Interesse raus: Die Abschluss-Mail entfällt und im Lead
+    // steht ein Ereignis. Geht auch dessen Team-Mail nicht raus, trägt das Ereignis
+    // `team_mail: false`; nachgeholt wird sie erst bei einem neuen Besuch der Seite.
+    if (knopf === 'interesse' && token && !interesseGemeldet.current) {
+      interesseGemeldet.current = true;
+      interesseSenden({ token, knopf, herkunft, ausloeser: 'eingabe' });
+    }
   };
   const grundWaehlen = (a: Anlass) => {
     setAnlass(a);
@@ -108,7 +218,7 @@ export default function RueckmeldungPage() {
       fetch('/api/rueckmeldung', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, knopf, aktion: 'grund', anlass: a }),
+        body: JSON.stringify({ token, knopf, herkunft, aktion: 'grund', anlass: a }),
       }).catch(() => {});
     } else if (SPAETER_ANLAESSE.has(a)) setStand('spaeter');
     else if (a === 'anderer-grund') setStand('freitext');
@@ -141,8 +251,8 @@ export default function RueckmeldungPage() {
       inhalt = (
         <>
           <h1 style={stil.h1}>Schön! Wie machen wir weiter?</h1>
-          <p style={stil.p}>Im Kundenportal sehen Sie Ihr Angebot und die Pflegekräfte, die zu Ihnen passen. Oder Marta ruft Sie an.</p>
-          <a style={stil.primaer} href={`${PORTAL_BASIS}/?token=${encodeURIComponent(token)}`}>Pflegekräfte ansehen</a>
+          <p style={stil.p}>{herkunft === 'nf3' ? 'Ihre Anfrage ist wieder offen. ' : ''}Im Kundenportal sehen Sie Ihr Angebot und die Pflegekräfte, die zu Ihnen passen. Oder Marta ruft Sie an.</p>
+          <a style={stil.primaer} data-zum-portal href={`${PORTAL_BASIS}/?token=${encodeURIComponent(token)}`}>Pflegekräfte ansehen</a>
           <Taste zweit onClick={rueckruf}>Rückruf anfordern</Taste>
           <p style={stil.klein}>Oder rufen Sie an: <a href={TEL_HREF} style={stil.link}>{TELEFON}</a></p>
         </>

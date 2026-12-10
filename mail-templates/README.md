@@ -11,8 +11,9 @@ Diese Regeln gelten mailübergreifend. Beim Bauen/Zurückbauen jeder Mail prüfe
 
 1. **CTA-Buttons benennen den konkreten Nutzen — niemals „Zum Portal".**
    Ein Knopf je Mail, Koralle, über die volle Breite, Wortlaut wie der Portal-Knopf,
-   der dasselbe tut (Vorschau v2, 26.09.2026): „Bewerbungen erhalten" (öffnet die
-   Pflegesituation, `goto=anfragen`), „Angebot prüfen" (öffnet die Bewerbung,
+   der dasselbe tut (Vorschau v2, 26.09.2026): „Pflegesituation vervollständigen" (öffnet
+   die Pflegesituation, `goto=anfragen`; **grün** wie im Portal, seit Registry #198 statt
+   „Bewerbungen erhalten" — Grün nur für diesen Knopf), „Angebot prüfen" (öffnet die Bewerbung,
    `view=application`), „Stand Ihrer Suche ansehen", „{VORNAME} zur Bewerbung
    einladen", „Pflegekräfte einladen" / „Neue Pflegekräfte ansehen" (`goto=matches`).
    Faustregel: **Verb + konkretes Objekt**, kein Ort.
@@ -42,16 +43,19 @@ HTML-Dateien in diesem Ordner zeigen noch den alten Stand.
 
 ```
 0h     Angebot (Angebotskarte wie im Portal, „So geht es weiter" in vier Schritten, bis zu fünf Pflegekräfte, Häufige Fragen; Registry #110, #117)
-+4h    Nudge 1  (bis zu fünf passende Pflegekräfte)
-+28h   Nudge 2  („Soll ich die Angaben mit Ihnen zusammen ausfüllen?")
-+48h   Vier Dinge, die Primundus anders macht
-+72h   Nachfass 2
-+120h  Nachfass 3 (drei Antwortknöpfe → /rueckmeldung)
-+49d   Wechsel-Mail
++4h    Mail 1  profil_nudge_1   Liste „Ihre Pflegekräfte-Auswahl" + Kasten des Portals
++28h   Mail 2  profil_nudge_2   Marta bietet an, die Angaben am Telefon einzutragen
++48h   Mail 3  warum_primundus  „Unverbindlich, bis Sie einer Pflegekraft zusagen" (drei Haken)
++72h   Mail 4  nachfass_2       Nachfrage mit drei Antwortknöpfen → /rueckmeldung (m=nf2)
++120h  Mail 5  nachfass_3       Dank und Abschluss, ein Knopf „Anfrage wieder öffnen" (m=nf3)
 ```
-Alles nachts (21–8 Uhr) auf 8 Uhr. **Stopp:** Nudges, Vier Dinge, Nachfass 2 und 3
-stoppen, sobald die Pflegesituation abgesendet ist (`patient_data_saved`, auch eine
-Bewerbung zählt) oder eingeladen, gebucht, nicht interessiert.
+Stand 10.12.2026 (Registry #198, Fassung 3 von Martin freigegeben). Alles nachts (21–8 Uhr)
+auf 8 Uhr. **Stopp:** Alle fünf stoppen, sobald die Pflegesituation abgesendet ist
+(`patient_data_saved`, auch eine Bewerbung zählt) oder eingeladen, gebucht, nicht
+interessiert. Mail 5 entfällt außerdem, wenn der Kunde auf Mail 4 antwortet (Ja, Rückruf,
+später, abmelden). Nach Mail 5 kommt keine Erinnerung mehr; der Lead-Status bleibt, damit
+neue Bewerbungen weiter erkannt und gemeldet werden. Die Wechsel-Mail (+49 d) ist seit
+Registry #167 gestrichen.
 
 ### B) Nach dem Absenden / Ereignisse
 
@@ -113,11 +117,11 @@ einen dynamischen Wert **verschiebst**, bleibt er dynamisch; wenn du ihn
 | Mail | Betreff |
 |------|---------|
 | Angebot | Ihr Angebot und 5 passende Pflegekräfte *(Zahl = sichtbare Kräfte, bei einer „eine passende Pflegekraft"; Resubmit: „Ihr aktualisiertes Angebot und …"; ohne Kräfte: „Ihr Angebot zur 24-Stunden-Betreuung – Primundus"; Portal-Lead: eigener Betreff)* |
-| Nudge 1 | Fünf passende Pflegekräfte – es fehlen nur 2 Minuten *(Zahl aus mamamia)* |
-| Nudge 2 | Soll ich die Angaben mit Ihnen zusammen ausfüllen? |
-| Vier Dinge | Vier Dinge, die Primundus anders macht |
-| Nachfass 2 | Ihre Betreuung – kann ich Ihnen etwas abnehmen? |
-| Nachfass 3 | Eine letzte Frage: Wie ist der Stand bei Ihnen? |
+| Mail 1 (Nudge 1) | Ihre Pflegekräfte-Auswahl: Maria, Ewa und drei weitere *(Vornamen aus mamamia; ohne Liste: „Ihre Angaben zur 24-Stunden-Pflege sind noch unvollständig“)* |
+| Mail 2 (Nudge 2) | Soll ich die Angaben zur Pflege für Sie eintragen? |
+| Mail 3 (Unverbindlich) | Unverbindlich, bis Sie einer Pflegekraft zusagen |
+| Mail 4 (Nachfrage) | Suchen Sie noch eine Pflegekraft für zu Hause? |
+| Mail 5 (Abschluss) | Zum Abschluss: Danke für Ihre Anfrage |
 | Mail D | Ihre Suche läuft – das passiert jetzt |
 | Stand nach 2 Tagen | Noch keine Bewerbung? So geht es schneller |
 | Neue Pflegekräfte | Neue passende Pflegekräfte für Sie |
