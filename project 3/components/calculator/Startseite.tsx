@@ -176,7 +176,8 @@ export async function Startseite({ thema }: { thema?: ZielseitenThema } = {}) {
             px-5 — Logo im Kopf, Hero und Fußzeile schließen links und rechts gleich ab. */}
         <div className="mx-auto grid w-full max-w-[1256px] items-center lg:grid-cols-[46fr_54fr] lg:gap-12 lg:px-5 xl:gap-16">
 
-          <div className="relative aspect-[1100/941] w-full overflow-hidden bg-[#F8F7F5] lg:order-2 lg:rounded-2xl">
+          {/* Kosten-Zielseite: die Textspalte ist mit dem Vergleich lang; am Computer bleibt das Foto oben statt mittig. */}
+          <div className={`relative aspect-[1100/941] w-full overflow-hidden bg-[#F8F7F5] lg:order-2 lg:rounded-2xl${z?.vergleich ? ' lg:self-start' : ''}`}>
             <WeihnachtsBand foto />
             <Image
               src="/images/PM-Header-Shooting_hero-v3.webp"
