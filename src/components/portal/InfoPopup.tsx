@@ -51,7 +51,7 @@ export const InfoPopup: FC<{ onClose: () => void }> = ({ onClose }) => (
 
           <button
             onClick={onClose}
-            className="w-full bg-[#9B1FA1] hover:bg-[#7B1A85] text-white rounded-xl py-3 text-sm font-bold transition-colors"
+            className="w-full bg-pm-taupe hover:bg-pm-taupe-deep text-white rounded-xl py-3 text-sm font-bold transition-colors"
           >
             Verstanden
           </button>

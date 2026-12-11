@@ -42,10 +42,10 @@ import {
   resolveDeutschWishLevel,
   pickFinalConfirmedJob,
   bestandAusMamamia,
-  standDerBeraterin,
 } from '../lib/mamamia/mappers';
+import { bogenMitStandDerBeraterin } from '../components/portal/pflegesituation';
 import type { MamamiaCustomer } from '../lib/mamamia/types';
-import { mapPatientFormToUpdateCustomerInput, splitCustomerName } from '../lib/mamamia/patientFormMapper';
+import { mapPatientFormToUpdateCustomerInput, mitPortalKopf, splitCustomerName } from '../lib/mamamia/patientFormMapper';
 import { customerSalutation } from '../lib/names';
 import { callMamamia, MamamiaError } from '../lib/mamamia/client';
 import { buildMonthlyBreakdown, formatDeDate } from '../lib/pricing/monthlyBreakdown';
@@ -78,7 +78,7 @@ import { MatchCard } from '../components/portal/MatchCard';
 // „Noch 2 Minuten“, Karten mit „Einladen“ + Schloss, offenes Formular mit „Speichern“); Kopf und Häufige Fragen wie heute.
 import { EinstiegVorSpeichern, WarumSheetVorSpeichern } from '../components/portal/EinstiegVorSpeichern';
 import { EinladenSheetVorSpeichern, EinstiegPflegekraefteZuerst, type VorgemerkteKraft } from '../components/portal/EinstiegPflegekraefteZuerst';
-import { AblaufGutePhase, EinstiegMinimal, LISTE_TITEL, PflegekraftZeile, TestsiegerKopf, ZeilenListe, formularKopf } from '../components/portal/EinstiegMinimal';
+import { AblaufGutePhase, EinstiegMinimal, LISTE_TITEL, PflegekraftZeile, PlatzhalterZeilen, TestsiegerKopf, ZeilenListe, formularKopf } from '../components/portal/EinstiegMinimal';
 import { einladbareVormerkungen, eingeladenHinweis, ladeVormerkungen, MAX_VORMERKUNGEN, speichereVormerkungen } from '../lib/vormerkungen';
 import { DANK_DAUER_MS, useToastWarteschlange } from '../lib/toastWarteschlange';
 import { MatchCardVorSpeichern } from '../components/portal/MatchCardVorSpeichern';
@@ -825,6 +825,9 @@ const CustomerPortalPage: FC = () => {
   // gleiches Ziel wie mmExpired: Selbst-Service-Screen für neuen Link.
   const [saveTokenExpired, setSaveTokenExpired] = useState(false);
   const { data: mmCustomer, loading: mmCustomerLoading, error: mmCustomerError, fertig: mmCustomerFertig } = useCustomer(mmReady);
+  // Registry #196: Mamamia right after this visit's last save (the hook never re-reads); the form reopens from it.
+  const [mmNachSpeichern, setMmNachSpeichern] = useState<MamamiaCustomer | null>(null);
+  const mmFuerBogen = mmNachSpeichern ?? mmCustomer;
   // Registry #130: ab dem zweiten Einsatz die Personen der letzten Annahme aus
   // Mamamia lesen (nur wenn schon ein anderer Einsatz gebucht ist) — für die
   // Vorbelegung des Vertragsformulars. Fehler egal, dann wie bisher.
@@ -1595,6 +1598,8 @@ const CustomerPortalPage: FC = () => {
   // die Stand-Karte würde kurz „noch keine Bewerbung" behaupten.
   const sucheLaeuft =
     patientSaved && !hasPending && (IS_PREVIEW_ANY || (mmReady && !mmApplicationsLoading && !!mmApplications && annahmenBekannt));
+  // Registry #197: saved, applications still loading; the steps box stands as a placeholder.
+  const standLaedt = patientSaved && !hasPending && !sucheLaeuft;
 
   // Bewerbungs-Ereignisse für „Für Sie reserviert bis …" (src/lib/reservierung.ts).
   // Neu laden, sobald sich die Zahl der Bewerbungen ändert.
@@ -3082,7 +3087,7 @@ const CustomerPortalPage: FC = () => {
           kopf={schlicht ? formularKopf() : undefined}
           onMesspunkt={messen}
           lead={lead}
-          mmCustomer={mmCustomer}
+          mmCustomer={mmFuerBogen}
           onPatientSaved={(saved) => {
             // Angaben ändern nach dem Absenden (Martin 25.09.: „sobald man
             // irgendwas anklickt, lädt die ganze Seite neu"): Jede Eingabe
@@ -3212,9 +3217,7 @@ const CustomerPortalPage: FC = () => {
             }
             // Patient ids and person count from the fresh state: a stale count would delete or recreate a person.
             const existingPatientIds = stand?.patients?.map(p => p.id) ?? [];
-            const zuSpeichern = stand && stand !== mmCustomer
-              ? standDerBeraterin(form, mapMamamiaCustomerToPatientForm(mmCustomer ?? null), mapMamamiaCustomerToPatientForm(stand))
-              : form;
+            const zuSpeichern = bogenMitStandDerBeraterin(form, mmFuerBogen ?? null, stand);
 
             const patch = mapPatientFormToUpdateCustomerInput(zuSpeichern, {
               existingPatientIds,
@@ -3285,6 +3288,14 @@ const CustomerPortalPage: FC = () => {
               // Fürs Team sichtbar machen, WORAN Kunden scheitern (Dashboard/Report).
               reportLeadEvent(lead?.token, 'patient_form_save_failed', { error: raw.slice(0, 200) });
               throw err;
+            }
+
+            // Registry #196: a reopened form and the next save start from this save, not from the page-load state.
+            try {
+              const nach = (await callMamamia<{ Customer: MamamiaCustomer | null }>('getCustomer', {})).Customer;
+              if (nach) setMmNachSpeichern(nach);
+            } catch (e) {
+              console.warn('getCustomer after save failed, the form keeps the page-load state:', e);
             }
 
             // Report back to the kostenrechner lead — patient data complete
@@ -3379,7 +3390,7 @@ const CustomerPortalPage: FC = () => {
                   },
                 );
                 if (aiResult.description) {
-                  await updateJobDescriptionMutation.mutate({ text: aiResult.description });
+                  await updateJobDescriptionMutation.mutate({ text: mitPortalKopf(aiResult.description) });
                 }
               } catch (err) {
                 // AI overlay is best-effort. Mechanical job_description
@@ -4077,10 +4088,10 @@ const CustomerPortalPage: FC = () => {
       <div role="status" aria-live="polite" aria-atomic="true" data-toast>
       {toast && (
         <div
-          className="fixed top-5 left-1/2 -translate-x-1/2 z-[60] max-w-[85vw] bg-white border border-[#E8D0EA] text-gray-800 px-4 py-3 rounded-2xl shadow-lg text-sm font-medium flex items-center gap-2.5"
+          className="fixed top-5 left-1/2 -translate-x-1/2 z-[60] max-w-[85vw] bg-white border border-pm-line text-gray-800 px-4 py-3 rounded-2xl shadow-lg text-sm font-medium flex items-center gap-2.5"
           style={{ animation: 'slideDown 0.25s ease-out' }}
         >
-          <div className="w-5 h-5 rounded-full bg-[#9B1FA1] flex items-center justify-center flex-shrink-0" aria-hidden="true">
+          <div className="w-5 h-5 rounded-full bg-pm-green flex items-center justify-center flex-shrink-0" aria-hidden="true">
             <Check className="w-3 h-3 text-white" strokeWidth={3} />
           </div>
           <span className="leading-snug">{toast.replace(/^✓\s*/, '')}</span>
@@ -4502,11 +4513,13 @@ const CustomerPortalPage: FC = () => {
            der Kante des Kopfs, wie vorher die Kostenkarte. ── */}
       {/* ENTWURF 14.11.2026 (Martin: „So geht es weiter … der erledigte Schritt weg … so wie vorher auch, nur dass du jetzt
           einen Schritt weiter bist“): derselbe Kasten wie vor dem Speichern, ab Schritt 2. */}
-      {sucheLaeuft && nachAbsendenNeu && (
+      {/* Registry #197: the box keeps its height while applications load; its button shows while the list loads. */}
+      {(sucheLaeuft || standLaedt) && nachAbsendenNeu && (
         <div id="stand" className="max-w-3xl mx-auto px-3 pt-8 scroll-mt-20">
           <AblaufGutePhase
             ab={1}
-            onEinladen={applications.length === 0 && pflegekraftAuswahl.visibleNurses.length > 0 ? () => document.getElementById('pflegekraefte')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : undefined}
+            platzhalter={!sucheLaeuft}
+            onEinladen={applications.length === 0 && (listeLaedt || pflegekraftAuswahl.visibleNurses.length > 0) ? () => document.getElementById('pflegekraefte')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : undefined}
           />
         </div>
       )}
@@ -4719,7 +4732,15 @@ const CustomerPortalPage: FC = () => {
         {/* Mamamia-Matchings vorübergehend nicht erreichbar / noch am Laden →
             ruhiger Lade-Zustand STATT einer leeren "keine Pflegekräfte"-Seite.
             Auto-Retry (useEffect oben) lädt im Hintergrund nach. */}
-        {!hasPending && listeLaedt && (
+        {/* Registry #197: after saving, the loaded frame with placeholder rows; the small loading card was ~700 px shorter. */}
+        {!hasPending && listeLaedt && nachAbsendenNeu && (
+          <div className="pt-6">
+            <ZeilenListe id="pflegekraefte" titel={LISTE_TITEL} zeile={EINLADEN_ZEILE} laedt>
+              <PlatzhalterZeilen mitKnopf />
+            </ZeilenListe>
+          </div>
+        )}
+        {!hasPending && listeLaedt && !nachAbsendenNeu && (
           <div className="rounded-card px-5 py-8 border border-[#EFEBE4] bg-white text-center">
             <div className="inline-block w-6 h-6 rounded-full border-2 animate-spin mb-3" style={{ borderColor: '#C4B49A', borderTopColor: 'transparent' }} />
             <p className="text-[15px] font-semibold mb-1" style={{ color: '#18181B' }}>Wir laden Ihre Pflegekräfte …</p>
@@ -5293,7 +5314,7 @@ const CustomerPortalPage: FC = () => {
                 </div>
                 <a
                   href={TELEFON_HREF}
-                  className="flex items-center justify-center gap-2 w-full bg-[#9B1FA1] hover:bg-[#7B1A85] text-white rounded-xl py-3 text-sm font-bold transition-colors"
+                  className="flex items-center justify-center gap-2 w-full bg-pm-taupe hover:bg-pm-taupe-deep text-white rounded-xl py-3 text-sm font-bold transition-colors"
                 >
                   <Phone className="w-4 h-4" />
                   Beraterin anrufen: 089 200 000 830

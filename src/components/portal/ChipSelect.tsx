@@ -80,11 +80,13 @@ export const ChipSelect: FC<{
             type="button"
             aria-pressed={selected}
             onClick={(e) => {
+              // Re-tapping the chosen answer keeps it (Martin 10.12.2026): clearing was never saved and cost a required field.
+              if (selected) return;
               const warLeer = value === '';
-              onChange(selected ? '' : o);
+              onChange(o);
               // Nur bei der ersten Antwort weiterscrollen: Wer eine Antwort
               // ändert, will das Feld weiter sehen.
-              if (selected || !warLeer) return;
+              if (!warLeer) return;
               const feld = (e.currentTarget as HTMLElement).closest('[data-field]');
               if (!feld) return;
               const alle = Array.from(document.querySelectorAll('[data-field]'));

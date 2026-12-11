@@ -444,36 +444,60 @@ export function PflegekraftZeile({ nurse, vorgemerkt, onNurseClick, einladen }: 
 
 /** ENTWURF 14.11.2026: dieselbe Liste wie vor dem Speichern (weiße Karte, Überschrift mit Zahl, Satz, Zeilen) für die Seite
  *  nach dem Speichern. */
-export function ZeilenListe({ id, titel, zeile, anzahl, children }: { id?: string; titel: string; zeile: string; anzahl: number; children: ReactNode }) {
+export function ZeilenListe({ id, titel, zeile, anzahl, laedt = false, children }: {
+  id?: string; titel: string; zeile: string;
+  /** Count next to the title; omitted while loading. */
+  anzahl?: number;
+  /** Registry #197: same frame while loading, filled with `PlatzhalterZeilen`, so the page below does not jump. */
+  laedt?: boolean;
+  children: ReactNode;
+}) {
   return (
     <section id={id} style={{ scrollMarginTop: 96 }} aria-labelledby={`${id ?? 'liste'}-titel`} className={`${KARTE} overflow-hidden`}>
       <h2 id={`${id ?? 'liste'}-titel`} className="flex items-center gap-2 px-4 pt-3.5 pb-2.5 text-[18px] font-semibold leading-6 text-pm-ink">
         {titel}
-        <span className="rounded-full bg-pm-grund px-2 py-px text-[13px] font-semibold leading-5 tabular-nums text-pm-muted">{anzahl}</span>
+        {anzahl !== undefined && (
+          <span className="rounded-full bg-pm-grund px-2 py-px text-[13px] font-semibold leading-5 tabular-nums text-pm-muted">{anzahl}</span>
+        )}
       </h2>
       <p className="-mt-1 px-4 pb-3.5 text-[15px] leading-5 text-pm-muted">{zeile}</p>
-      <ul>{children}</ul>
+      {laedt ? <ul aria-busy="true" aria-label="Wir laden Ihre Pflegekräfte …">{children}</ul> : <ul>{children}</ul>}
     </section>
   );
 }
 
 // Platzhalter, solange die Liste lädt (beim Erstbesuch real 8–29 s, Abnahme 07.11.): gleiche Form wie eine Zeile, kein
 // Text, damit der erste Bildschirm nie leer ist.
-function Platzhalterzeile() {
+function Platzhalterzeile({ mitKnopf }: { mitKnopf: boolean }) {
   return (
-    <li className="flex items-center gap-4 border-t border-pm-line-soft px-4 py-4" data-platzhalter>
+    <li className={`flex ${mitKnopf ? 'items-start' : 'items-center'} gap-4 border-t border-pm-line-soft px-4 py-4`} data-platzhalter>
       {/* Registry #193: gleiche Form und Größe wie das Foto, damit die Liste beim Laden nicht springt. */}
       <span className="h-[124px] w-[96px] flex-none animate-pulse rounded-[12px] bg-pm-shell max-[389px]:h-[108px] max-[389px]:w-[84px] max-[359px]:h-[93px] max-[359px]:w-[72px]" />
-      <span className="min-w-0 flex-1">
-        <span className="block h-[14px] w-24 animate-pulse rounded bg-pm-shell" />
-        <span className="mt-[8px] block h-[11px] w-32 max-w-full animate-pulse rounded bg-pm-line-soft" />
-      </span>
+      {mitKnopf ? (
+        // Registry #197: as tall as a row with two facts and the invite button (24 + 2 × 24 + 12 + 40 px).
+        <span className="min-w-0 flex-1" data-platzhalter-knopf>
+          <span className="flex h-6 items-center"><span className="block h-[14px] w-24 animate-pulse rounded bg-pm-shell" /></span>
+          <span className="mt-0.5 flex h-[22px] items-center"><span className="block h-[11px] w-32 max-w-full animate-pulse rounded bg-pm-line-soft" /></span>
+          <span className="mt-0.5 flex h-[22px] items-center"><span className="block h-[11px] w-24 max-w-full animate-pulse rounded bg-pm-line-soft" /></span>
+          <span className="mt-3 block h-10 w-[124px] max-w-full animate-pulse rounded-[12px] bg-pm-line-soft" />
+        </span>
+      ) : (
+        <span className="min-w-0 flex-1">
+          <span className="block h-[14px] w-24 animate-pulse rounded bg-pm-shell" />
+          <span className="mt-[8px] block h-[11px] w-32 max-w-full animate-pulse rounded bg-pm-line-soft" />
+        </span>
+      )}
       {/* 13.11.2026: Platzhalter rechts wie der Pfeil der echten Zeilen, nicht mehr als Knopf („Einladen“ ist weg). */}
       <span className="h-4 w-2.5 flex-none animate-pulse rounded bg-pm-line-soft" />
     </li>
   );
 }
 const PLATZHALTER = 5;
+
+/** Placeholder rows of the list; `mitKnopf` = after saving, where every row carries the invite button. */
+export function PlatzhalterZeilen({ mitKnopf = false }: { mitKnopf?: boolean }) {
+  return <>{Array.from({ length: PLATZHALTER }, (_, i) => <Platzhalterzeile key={i} mitKnopf={mitKnopf} />)}</>;
+}
 
 // ── Kontakt-Reiter (wie die CG-App) ───────────────────────────────────────────────────────────────────────────────────
 // Reiter: weiße Pille am rechten Rand mit Griff, Foto und Punkt (grün 8–20 Uhr, sonst grau); 20 px eingeschoben, beim
@@ -641,12 +665,18 @@ export const SCHRITT_2_NACH_SPEICHERN = {
  *  vorher … nur dass du jetzt einen Schritt weiter bist“, „der erledigte Schritt weg“, „Grün ist nur zu Patientendaten
  *  vervollständigen“): nach dem Speichern derselbe Kasten ab Schritt 2, der aktuelle Schritt ruhig beige hinterlegt (kein
  *  Koralle-Ton, Martin: „sieht aus wie ein Fehler“), nur der Knopf zu den Pflegekräften in Koralle. */
-export function AblaufGutePhase({ onZumFormular, ab = 0, onEinladen }: { onZumFormular?: () => void; ab?: 0 | 1; onEinladen?: () => void }) {
+export function AblaufGutePhase({ onZumFormular, ab = 0, onEinladen, platzhalter = false }: {
+  onZumFormular?: () => void; ab?: 0 | 1; onEinladen?: () => void;
+  /** Registry #197: applications still loading; the box keeps its height as a grey area without unsettled text. */
+  platzhalter?: boolean;
+}) {
   const koralle = ab === 1;
   return (
-    <section aria-labelledby="ablauf-titel" data-ablauf-gute-phase data-ab-schritt={ab + 1}>
+    <section aria-labelledby="ablauf-titel" data-ablauf-gute-phase data-ab-schritt={ab + 1} aria-busy={platzhalter || undefined}>
       <h2 id="ablauf-titel" className="px-1 pb-3 text-[20px] font-bold leading-[26px] text-pm-ink">So geht es weiter</h2>
-      <ol className="overflow-hidden rounded-card border border-pm-line bg-white">
+      <div className="relative">
+      {platzhalter && <div aria-hidden="true" className="absolute inset-0 animate-pulse rounded-card bg-pm-shell" data-kasten-platzhalter />}
+      <ol className={`overflow-hidden rounded-card border border-pm-line bg-white ${platzhalter ? 'invisible' : ''}`} aria-hidden={platzhalter || undefined}>
         {ABLAUF_GUTE_PHASE.map((s, i) => {
           let schritt = s;
           if (i < ab) return null;
@@ -694,6 +724,7 @@ export function AblaufGutePhase({ onZumFormular, ab = 0, onEinladen }: { onZumFo
           );
         })}
       </ol>
+      </div>
     </section>
   );
 }
@@ -790,7 +821,7 @@ export function EinstiegMinimal({
             {(laedt || anzahl > 0) && <p className="-mt-1 px-4 pb-3.5 text-[15px] leading-5 text-pm-muted" data-liste-zeile>{LISTE_ZEILE}</p>}
             {laedt ? (
               <ul aria-busy="true" aria-label="Wir laden Ihre Pflegekräfte …">
-                {Array.from({ length: PLATZHALTER }, (_, i) => <Platzhalterzeile key={i} />)}
+                <PlatzhalterZeilen />
               </ul>
             ) : anzahl > 0 ? (
               <>

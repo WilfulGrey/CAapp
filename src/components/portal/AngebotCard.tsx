@@ -170,11 +170,13 @@ export const AngebotCard: FC<{
   // Mamamia returns null until patient form save → reverse mapper outputs
   // '' for gender so dropdown stays empty. No more patientGenderKnown opt.
   const mmPrefill = mapMamamiaCustomerToPatientForm(mmCustomer ?? null);
-  const savedData: Partial<PatientForm> & { _isDraft?: boolean; _geaendert?: string[] } = storageKey
+  const savedData: Partial<PatientForm> & { _isDraft?: boolean; _geaendert?: string[]; _stand?: string } = storageKey
     ? (() => { try { return JSON.parse(localStorage.getItem(storageKey) || '{}'); } catch { return {}; } })()
     : {};
+  // Registry #196: a draft older than the last submitted form was replaced by that save (e.g. on another device).
+  const ueberholt = savedData._isDraft === true && Date.parse(savedData._stand ?? '') < Date.parse(lead?.patient_form_at ?? '');
   const hasFinalSave = storageKey
-    ? !!localStorage.getItem(storageKey) && savedData._isDraft !== true
+    ? !!localStorage.getItem(storageKey) && (savedData._isDraft !== true || ueberholt)
     : false;
 
   // pick(field) — return the first non-empty value across the three
@@ -183,16 +185,19 @@ export const AngebotCard: FC<{
   // touched yet.
   // Registry #196: only an unsaved draft beats Mamamia. A copy of an earlier save sits below it, since the
   // advisor may have changed Mamamia since (SA portal); saving that copy again overwrote her answers.
-  const entwurf = savedData._isDraft === true;
-  // A draft wins only for answers the customer changed; a draft from before this list counts as all changed.
-  const geaendert = useRef<Set<string>>(new Set(!entwurf ? [] : Array.isArray(savedData._geaendert) ? savedData._geaendert
-    : Object.keys(savedData).filter(k => !k.startsWith('_') && (savedData as Record<string, unknown>)[k] !== '')));
+  const entwurf = savedData._isDraft === true && !ueberholt;
+  // A draft wins only for answers the customer changed and has not submitted since; a draft from before this list counts as all changed.
+  // The live code left `_isDraft: true` after every save, so an answer equal to the last submitted form is no change.
+  const geaendert = useRef<Set<string>>(new Set((!entwurf ? [] : Array.isArray(savedData._geaendert) ? savedData._geaendert
+    : Object.keys(savedData).filter(k => !k.startsWith('_') && (savedData as Record<string, unknown>)[k] !== ''))
+    .filter(k => !lead?.patient_form || zuletzt[k] !== (savedData as Record<string, unknown>)[k])));
   const pick = <K extends keyof PatientForm>(field: K): string => {
     const fromMm = (mmPrefill as Record<string, string | undefined>)[field as string];
     if (mmCustomer && NUR_BERATERIN.includes(field as string)) return fromMm ?? '';
     const fromLocal = savedData[field] as string | undefined;
     const lokal = fromLocal != null && fromLocal !== '';
-    if (entwurf && lokal && geaendert.current.has(field as string)) return fromLocal;
+    // A changed answer wins even when the form emptied it (heben after „Vollständig mobil“, transfer after „Nein“).
+    if (entwurf && fromLocal != null && geaendert.current.has(field as string)) return fromLocal;
     if (fromMm != null && fromMm !== '') return fromMm;
     if (lokal) return fromLocal;
     const fromCalc = (prefill as Record<string, string | undefined>)[field as string];
@@ -360,8 +365,8 @@ export const AngebotCard: FC<{
 
   // Re-hydrate patient state when mmCustomer arrives async (after the
   // initial render with mmCustomer=null). Skip cases:
-  //   - userDirty.current — user is mid-edit in this session, must not
-  //     stomp.
+  //   - answers the customer changed (`geaendert`: draft + this visit) —
+  //     never stomped. Until 09.12.2026 one click skipped the whole merge.
   //   - already merged for this customer.id (fingerprint guard).
   //
   // Per-field merge fills blanks AND known-default seed values
@@ -372,10 +377,6 @@ export const AngebotCard: FC<{
   useEffect(() => {
     if (!mmCustomer) return;
     if (mmMergedFor.current === mmCustomer.id) return;
-    if (userDirty.current) {
-      mmMergedFor.current = mmCustomer.id;
-      return;
-    }
     const fresh = mapMamamiaCustomerToPatientForm(mmCustomer);
     mmMergedFor.current = mmCustomer.id;
     setPatient(prev => {
@@ -383,6 +384,8 @@ export const AngebotCard: FC<{
       let changed = false;
       for (const [k, v] of Object.entries(fresh)) {
         if (v == null || v === '') continue;
+        // Registry #196: what the customer changed (draft or this visit) stays; the rest merges even after a first click.
+        if (geaendert.current.has(k) && !NUR_BERATERIN.includes(k)) continue;
         const cur = (prev as unknown as Record<string, string | undefined>)[k];
         // Registry #196: a copy of an earlier save, or a draft answer the customer did not change, gives way to Mamamia.
         const isDefault = hasFinalSave
@@ -429,7 +432,7 @@ export const AngebotCard: FC<{
     try {
       localStorage.setItem(
         storageKey,
-        JSON.stringify({ ...patient, _isDraft: !saved, ...(saved ? {} : { _geaendert: [...geaendert.current] }) }),
+        JSON.stringify({ ...patient, _isDraft: !saved, ...(saved ? {} : { _geaendert: [...geaendert.current], _stand: new Date().toISOString() }) }),
       );
     } catch (err) {
       // iOS Private Mode / volle Quota: Entwurf kann lokal nicht gehalten
@@ -437,6 +440,13 @@ export const AngebotCard: FC<{
       console.warn('Draft konnte nicht lokal gespeichert werden:', err);
     }
   }, [patient, storageKey, saved]);
+
+  // Registry #196: the parent may unmount the form on success before the effect above runs, so mark the copy final here.
+  const alsFertigMerken = (stand: PatientForm) => {
+    geaendert.current = new Set();
+    if (!storageKey) return;
+    try { localStorage.setItem(storageKey, JSON.stringify({ ...stand, _isDraft: false })); } catch { /* mamamia holds the save */ }
+  };
 
   // ── Pflegesituation 12/2026: Folgen einer Antwort ──────────────────────────────────────────────────────────────────────
   const setze = (k: keyof PatientForm, v: string) => updatePatient(p => mit(p, { [k]: v } as Werte));
@@ -866,6 +876,7 @@ export const AngebotCard: FC<{
       setIsSaving(true);
       try {
         await onSaveToMamamia(zuSpeichern);
+        alsFertigMerken(zuSpeichern);
         speicherAntwort('ok');
         setSaved(true);
         setPatientOpen(false);
@@ -900,6 +911,7 @@ export const AngebotCard: FC<{
       // Mamamia disabled (e.g. local dev) — fall back to
       // the old immediate-collapse path.
       speicherAntwort('ohne_verbindung');
+      alsFertigMerken(zuSpeichern);
       setSaved(true);
       setPatientOpen(false);
       onPatientSaved?.(true);

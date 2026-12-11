@@ -92,8 +92,22 @@ describe('customer save keeps what the advisor entered (Registry #196)', () => {
     expect(r).not.toHaveProperty('job_description_de');
   });
 
-  it('writes the job description while no advisor has worked on the customer', () => {
-    expect(map(makeForm(), bestand({ beraterinHatBearbeitet: false })).job_description).toMatch(/^24-Stunden-Betreuung gesucht/);
+  // Beta 10.12.2026: an advisor who only wrote the description lost it on the customer's next save.
+  it('keeps a description someone else wrote, even with no health text from an advisor', () => {
+    const r = map(makeForm(), bestand({ beraterinHatBearbeitet: false }));
+    expect(r).not.toHaveProperty('job_description');
+    expect(r).not.toHaveProperty('job_description_de');
+  });
+
+  it('rewrites the portal\'s own description while no advisor has worked on the customer', () => {
+    const r = map(makeForm(), bestand({ beraterinHatBearbeitet: false, jobDescription: '24-Stunden-Betreuung gesucht. Pflegegrad 2. Mobilität: mobil.' }));
+    expect(r.job_description).toMatch(/^24-Stunden-Betreuung gesucht\. Pflegegrad 3\./);
+    expect(r.job_description_de).toBe(r.job_description);
+  });
+
+  it('rewrites the portal\'s description without a care level too', () => {
+    const r = map(makeForm(), bestand({ beraterinHatBearbeitet: false, jobDescription: '24-Stunden-Betreuung gesucht. Kein offizieller Pflegegrad.' }));
+    expect(r.job_description).toMatch(/^24-Stunden-Betreuung gesucht\. Pflegegrad 3\./);
   });
 
   it('writes the job description when Mamamia has none, even after an advisor', () => {
@@ -139,7 +153,8 @@ describe('bestandAusMamamia', () => {
       equipmentIds: [1, 6],
       jobDescription: SA_TEXT,
       beraterinHatBearbeitet: true,
-      patients: [{ id: 501, mobilityId: 3, liftDescription: 'Mit Lifter.', demenz: 'Schwer', dementiaDescription: 'Demenzdiagnose: schwer.' }],
+      pflegedienstText: '', aufgaben: '', sonstigeWuensche: '',
+      patients: [{ id: 501, mobilityId: 3, liftDescription: 'Mit Lifter.', nachtText: '', demenz: 'Schwer', dementiaDescription: 'Demenzdiagnose: schwer.' }],
     });
   });
 

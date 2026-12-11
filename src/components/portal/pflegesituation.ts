@@ -2,6 +2,8 @@
 // Die Auswahl-WERTE bestehender Fragen bleiben, wie Mapper und mamamia sie kennen; neue Wortlaute sind nur Anzeige
 // (`…_ANZEIGE`). Neue Fragen haben eigene Schlüssel und speichern lesbaren Text.
 import type { PatientForm } from './shared';
+import type { MamamiaCustomer } from '../../lib/mamamia/types';
+import { mapMamamiaCustomerToPatientForm, standDerBeraterin } from '../../lib/mamamia/mappers';
 
 // ── Seiten ─────────────────────────────────────────────────────────────────
 // Vier Seiten wie im Bogen davor (08.12.2026; die Fassung mit acht Schritten ging nie live). Die Nummer steht auch in den
@@ -146,6 +148,14 @@ export function mitAbgeleitetenFeldern(p: PatientForm): PatientForm {
   const heben = hat(p.mobilitaet) && !nichtMobil(p.mobilitaet) && !hat(p.heben) ? 'Nein' : p.heben;
   const p2 = p.anzahl === '2' && hat(p.p2_mobilitaet) && !nichtMobil(p.p2_mobilitaet) && !hat(p.p2_heben) ? 'Nein' : p.p2_heben;
   return heben === p.heben && p2 === p.p2_heben ? p : { ...p, heben, p2_heben: p2 };
+}
+
+/** Registry #196: the form to save against the advisor's current Mamamia state. Loaded and current state get the same
+ *  derived answers as the form, so a derived „Nein“ to lifting is not mistaken for the customer's answer. */
+export function bogenMitStandDerBeraterin(form: PatientForm, geladen: MamamiaCustomer | null, stand: MamamiaCustomer | null): PatientForm {
+  if (!stand || stand === geladen) return form;
+  const alsBogen = (c: MamamiaCustomer | null) => mitAbgeleitetenFeldern(mapMamamiaCustomerToPatientForm(c) as PatientForm);
+  return standDerBeraterin(form, alsBogen(geladen), alsBogen(stand));
 }
 
 /** Schlüssel der neuen Fragen (stehen nicht in mamamia, sondern im zuletzt abgesendeten Bogen `leads.patient_form`). */

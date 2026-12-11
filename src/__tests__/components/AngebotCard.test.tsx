@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
+import { useState } from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Lead } from '../../lib/supabase';
@@ -406,6 +407,39 @@ describe('AngebotCard – Auswahl-Beschriftungen', () => {
       expect(form.demenz).toBe('Nein');
     });
 
+    // Beta 09.12.2026, Kunde 10181: der Live-Code ließ nach jedem Speichern `_isDraft: true` zurück.
+    describe('Kopie, die nach dem letzten Absenden liegen blieb', () => {
+      const MITTELGRADIG = { dementia: 'yes', dementia_description: 'Demenzdiagnose: mittelgradig.' };
+      const absendenMitLead = async (leadDaten: Record<string, unknown>) => {
+        const onSave = vi.fn(async () => {});
+        const mitBogen = { ...lead, ...leadDaten } as unknown as Lead;
+        render(<AngebotCard lead={mitBogen} mmCustomer={kundeMitBeraterin(MITTELGRADIG)} mamamiaEnabled onSaveToMamamia={onSave} />);
+        await bisZumEnde();
+        await userEvent.click(screen.getByRole('button', { name: /Bewerbungen erhalten|Änderungen speichern/ }));
+        await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+        return onSave.mock.calls[0][0] as Record<string, string>;
+      };
+
+      it('eine Antwort, die schon so abgesendet wurde, weicht der Beraterin', async () => {
+        const abgesendet = { ...VOLL, phone: '0170 1234567', demenz: 'Nein' };
+        entwurf({ ...abgesendet, _isDraft: true });
+        const form = await absendenMitLead({ patient_form: abgesendet, patient_form_at: '2026-12-09T15:00:00Z' });
+        expect(form.demenz).toBe('Mittelgradig');
+      });
+
+      it('eine Antwort, die der Kunde nach dem Absenden geändert hat, bleibt', async () => {
+        entwurf({ ...VOLL, phone: '0170 1234567', demenz: 'Nein', _isDraft: true });
+        const form = await absendenMitLead({ patient_form: { ...VOLL, demenz: 'Schwer' }, patient_form_at: '2026-12-09T15:00:00Z' });
+        expect(form.demenz).toBe('Nein');
+      });
+
+      it('ein Entwurf von vor dem letzten Absenden (anderes Gerät) weicht ganz', async () => {
+        entwurf({ ...VOLL, phone: '0170 1234567', demenz: 'Nein', _isDraft: true, _geaendert: ['demenz'], _stand: '2026-12-09T14:00:00.000Z' });
+        const form = await absendenMitLead({ patient_form: { ...VOLL, demenz: 'Schwer' }, patient_form_at: '2026-12-09T15:00:00+00:00' });
+        expect(form.demenz).toBe('Mittelgradig');
+      });
+    });
+
     it('merkt sich im Entwurf, welche Antworten der Kunde geändert hat', async () => {
       entwurf({ _isDraft: true, anzahl: '1', geschlecht: 'Weiblich', _geaendert: ['geschlecht'] });
       render(<AngebotCard lead={lead} />);
@@ -502,6 +536,25 @@ describe('AngebotCard – Schritte und Speichern', () => {
     expect(onPatientSaved).toHaveBeenLastCalledWith(true);
     // Nach Erfolg ist der Entwurf als fertig markiert.
     await waitFor(() => expect(gespeichert()._isDraft).toBe(false));
+  });
+
+  it('Registry #196: der Bogen gilt als fertig, auch wenn die Seite ihn beim Speichern ausblendet', async () => {
+    // Beta 09.12.2026, Kunde 10181: der Entwurf blieb `_isDraft: true` und überschrieb beim nächsten Speichern die Demenz der Beraterin.
+    entwurf(VOLL);
+    const onSave = vi.fn(async () => {});
+    function Seite() {
+      const [weg, setWeg] = useState(false);
+      return weg ? <p>Ihre Suche läuft</p> : (
+        <AngebotCard lead={lead} mamamiaEnabled onSaveToMamamia={onSave} onPatientSaved={v => { if (v) setWeg(true); }} />
+      );
+    }
+    render(<Seite />);
+    await bisZumEnde();
+    await userEvent.click(screen.getByRole('button', { name: 'Bewerbungen erhalten' }));
+    await screen.findByText('Ihre Suche läuft');
+    expect(gespeichert()._isDraft).toBe(false);
+    expect(gespeichert()._geaendert).toBeUndefined();
+    expect(gespeichert().geschlecht).toBe('Weiblich');
   });
 
   it('Registry #131: Einsatzort aus dem zuletzt abgesendeten Bogen, nicht aus der Zeile des Auftraggebers', async () => {

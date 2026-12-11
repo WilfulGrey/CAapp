@@ -346,6 +346,51 @@ describe('Portal integration: golden paths', () => {
     expect(screen.getByRole('button', { name: /^Änderungen speichern$/ })).toBeInTheDocument();
   }, 20_000);
 
+  it('Registry #196: zweimal speichern in einem Besuch — der Bogen zeigt den eigenen Stand, die Beraterin bleibt stehen', async () => {
+    const person = { id: 12001, gender: 'female', mobility_id: 3, lift_id: 2, night_operations: 'no' };
+    let mm: Record<string, unknown> = { ...sampleCustomer, patients: [{ ...person, dementia: 'no' }] };
+    const patches: Record<string, unknown>[] = [];
+    let gelesenNachSpeichern = 0;
+    server.use(
+      ...defaultHandlers({
+        proxy: {
+          getCustomer: () => { if (patches.length > 0) gelesenNachSpeichern += 1; return { Customer: mm }; },
+          listApplications: () => ({ JobOfferApplicationsWithPagination: { total: 0, data: [] } }),
+          searchLocations: () => ({ LocationsWithPagination: { data: [{ id: 4711, location: 'München', zip_code: '80331', country_code: 'DE' }] } }),
+          updateCustomer: (vars) => {
+            patches.push(vars);
+            // Mamamia now holds the customer's answer.
+            if (patches.length === 1) mm = { ...mm, status: 'active', patients: [{ ...person, dementia: 'yes', dementia_description: 'Demenzdiagnose: schwer.' }] };
+            return { UpdateCustomer: { id: 9001, customer_id: 'ts-18-9001' } };
+          },
+        },
+      }),
+    );
+    entwurfSpeichern(TEST_LEAD_TOKEN, { ...ENTWURF_EINE_PERSON, demenz: 'Schwer' });
+    setLocation(`?token=${TEST_LEAD_TOKEN}`);
+    const user = userEvent.setup();
+    render(<CustomerPortalPage />);
+
+    await weiterBisZumLetztenSchritt(user);
+    await user.click(await screen.findByRole('button', { name: /^Speichern$/ }, { timeout: 5000 }));
+    expect(await screen.findByText('Ihre Suche läuft', {}, { timeout: 5000 })).toBeInTheDocument();
+    await waitFor(() => expect(gelesenNachSpeichern).toBeGreaterThanOrEqual(1));
+    // The advisor changes the answer in the SA portal while the page stays open.
+    mm = { ...mm, patients: [{ ...person, dementia: 'yes', dementia_description: 'Demenzdiagnose: mittelgradig.' }] };
+
+    await user.click(await screen.findByRole('button', { name: /Ihre Pflegesituation/ }, { timeout: 5000 }));
+    await weiterBisSchritt('Pflegebedarf', user);
+    expect(await screen.findByRole('button', { name: 'Schwere Demenz' }, { timeout: 5000 })).toHaveAttribute('aria-pressed', 'true');
+    await weiterBisZumLetztenSchritt(user);
+    await user.click(screen.getByRole('button', { name: /^Änderungen speichern$/ }));
+    await waitFor(() => expect(patches).toHaveLength(2), { timeout: 5000 });
+
+    const p = (patches[1].patients as Record<string, unknown>[])[0];
+    expect(p.dementia).toBe('yes');
+    // Not sent: Mamamia keeps the advisor's „mittelgradig“.
+    expect(p).not.toHaveProperty('dementia_description');
+  }, 25_000);
+
   it('schon abgesendet, neues Gerät, mamamia noch unbekannt: nie der Ausgangszustand', async () => {
     // Review 25.09.: Bis mamamia antwortete, sahen wiederkehrende Kunden ohne
     // lokalen Vermerk das Angebot mit offenem Formular („Unvollständig").
@@ -381,6 +426,51 @@ describe('Portal integration: golden paths', () => {
     // Datum aus mamamia `arrival_at` da.
     expect(document.querySelector('[data-ablauf-gute-phase]')).toHaveAttribute('data-ab-schritt', '2');
     expect(screen.queryByText(/Wunschstart/)).toBeNull();
+  }, 15_000);
+
+  // Registry #197: each part keeps its space until its data arrives, so "Angebot und Pflegesituation" stays put.
+  it('schon abgesendet: Kasten „So geht es weiter“ und Liste halten beim Laden ihren Platz frei', async () => {
+    let bewerbungenDa!: () => void;
+    let kraefteDa!: () => void;
+    const bewerbungen = new Promise<void>((r) => { bewerbungenDa = r; });
+    const kraefte = new Promise<void>((r) => { kraefteDa = r; });
+    server.use(
+      ...defaultHandlers({
+        proxy: {
+          getCustomer: () => ({ Customer: { ...sampleCustomer, status: 'active' } }),
+          listApplications: async () => { await bewerbungen; return { JobOfferApplicationsWithPagination: { total: 0, data: [] } }; },
+          listMatchings: async () => { await kraefte; return { JobOfferMatchingsWithPagination: { total: 1, data: [sampleMatching] } }; },
+        },
+      }),
+    );
+    setLocation('?token=token-abgesendet');
+    render(<CustomerPortalPage />);
+
+    // Applications still loading: the steps box stands as a placeholder.
+    const kasten = await waitFor(() => {
+      const el = document.querySelector('[data-ablauf-gute-phase]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    }, { timeout: 5000 });
+    expect(kasten).toHaveAttribute('aria-busy', 'true');
+    // The list uses its loaded frame with five placeholder rows instead of the small loading card.
+    const liste = document.getElementById('pflegekraefte') as HTMLElement;
+    expect(within(liste).getByRole('heading', { name: /Ihre Pflegekräfte-Auswahl/ })).toBeInTheDocument();
+    expect(liste.querySelectorAll('[data-platzhalter]')).toHaveLength(5);
+    // Rows are as tall as rows with the invite button (below 390 px the photo is shorter than that).
+    expect(liste.querySelectorAll('[data-platzhalter-knopf]')).toHaveLength(5);
+    expect(screen.queryByText('Wir laden Ihre Pflegekräfte …')).toBeNull();
+
+    // Applications loaded, caregivers not yet: the box is done and its button already shows.
+    bewerbungenDa();
+    await waitFor(() => expect(document.querySelector('[data-ablauf-gute-phase]')).not.toHaveAttribute('aria-busy'), { timeout: 5000 });
+    expect(document.querySelector('[data-ablauf-einladen]')).not.toBeNull();
+    expect(document.getElementById('pflegekraefte')!.querySelectorAll('[data-platzhalter]')).toHaveLength(5);
+
+    // Caregivers loaded: real rows replace the placeholders.
+    kraefteDa();
+    await waitFor(() => expect(document.querySelectorAll('[data-platzhalter]')).toHaveLength(0), { timeout: 5000 });
+    expect(document.querySelector('[data-ablauf-einladen]')).not.toBeNull();
   }, 15_000);
 
   it('gebucht, Link aus Mail B (view=application), Annahmen kommen später: keine „aktive Bewerbung“, kein zweites „Angebot prüfen“', async () => {

@@ -125,7 +125,7 @@ export const InviteRateLimitModal: FC<{
 
             <button
               onClick={onClose}
-              className="w-full bg-[#9B1FA1] text-white rounded-xl py-3 text-base font-bold hover:bg-[#7c1881] transition-colors"
+              className="w-full bg-pm-taupe text-white rounded-xl py-3 text-base font-bold hover:bg-pm-taupe-deep transition-colors"
             >
               OK, verstanden
             </button>

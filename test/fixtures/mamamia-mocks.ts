@@ -190,7 +190,7 @@ export function proxyHandler(overrides: ProxyActionHandlers = {}) {
     if (!handler) {
       return HttpResponse.json({ error: `unknown action: ${body.action}` }, { status: 400 });
     }
-    return HttpResponse.json({ data: handler(body.variables ?? {}) });
+    return HttpResponse.json({ data: await handler(body.variables ?? {}) });
   });
 }
 

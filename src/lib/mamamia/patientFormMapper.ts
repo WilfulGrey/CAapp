@@ -617,17 +617,26 @@ export interface CaregiverWishPatch {
 // Mamamia UpdateCustomer mutation only exposes `$job_description` (single
 // string, no locale variants — verified 2026-05-05 via Bug #9 attempt
 // that broke all updateCustomer calls). Stick to DE.
+/** Every description the portal writes starts with this; anything else in Mamamia was written by a person. */
+const PORTAL_KOPF = '24-Stunden-Betreuung gesucht.';
+
+/** The portal's AI text with the portal's first sentence, so the next customer save still recognises it as the portal's. */
+export function mitPortalKopf(text: string): string {
+  const t = text.trim();
+  return t.startsWith(PORTAL_KOPF) ? t : `${PORTAL_KOPF} ${t}`;
+}
+
 function buildJobDescriptionSummary(form: PatientFormShape): string {
   const parts: string[] = [];
 
   // Headline: 24h-Betreuung + Pflegegrad
   const pg = parsePflegegrad(form.pflegegrad);
   if (pg === null) {
-    parts.push('24-Stunden-Betreuung gesucht. Kein offizieller Pflegegrad.');
+    parts.push(`${PORTAL_KOPF} Kein offizieller Pflegegrad.`);
   } else if (pg) {
-    parts.push(`24-Stunden-Betreuung gesucht. Pflegegrad ${pg}.`);
+    parts.push(`${PORTAL_KOPF} Pflegegrad ${pg}.`);
   } else {
-    parts.push('24-Stunden-Betreuung gesucht.');
+    parts.push(PORTAL_KOPF);
   }
 
   // Anzahl + Mobilität
@@ -758,10 +767,15 @@ export interface MamamiaBestand {
   jobDescription: string;
   /** Someone wrote into a patient's features_condition; the portal never does, the SA portal and the panel do. */
   beraterinHatBearbeitet: boolean;
+  /** Texts the customer form no longer asks (the advisor does); non-empty in Mamamia ⇒ not sent. */
+  pflegedienstText?: string;
+  aufgaben?: string;
+  sonstigeWuensche?: string;
   patients: Array<{
     id: number;
     mobilityId: number | null;
     liftDescription: string;
+    nachtText?: string;
     /** Dementia answer as the form reads it back from Mamamia. */
     demenz: string;
     dementiaDescription: string;
@@ -771,10 +785,26 @@ export interface MamamiaBestand {
 /** Drops from the patch what the advisor entered and the customer did not change. */
 function bestandBehalten(patch: MappedCustomerPatch, form: PatientFormShape, bestand: MamamiaBestand): void {
   if (bestand.equipmentIds.length > 0) delete patch.equipment_ids;
-  const jobDescriptionDerBeraterin = bestand.beraterinHatBearbeitet && bestand.jobDescription.trim() !== '';
+  const text = bestand.jobDescription.trim();
+  const jobDescriptionDerBeraterin = text !== '' && (bestand.beraterinHatBearbeitet || !text.startsWith(PORTAL_KOPF));
   if (jobDescriptionDerBeraterin) {
     delete patch.job_description;
     delete patch.job_description_de;
+  }
+  // The SA portal writes some of these only to the base column, some only to _de: reading one and writing both would put an older text back.
+  const vorhanden = (s: string | undefined) => (s ?? '').trim() !== '';
+  if (vorhanden(bestand.pflegedienstText)) {
+    delete patch.day_care_facility_description;
+    delete patch.day_care_facility_description_de;
+  }
+  const wish = patch.customer_caregiver_wish;
+  if (wish && vorhanden(bestand.aufgaben)) {
+    delete wish.tasks;
+    delete wish.tasks_de;
+  }
+  if (wish && vorhanden(bestand.sonstigeWuensche)) {
+    delete wish.other_wishes;
+    delete wish.other_wishes_de;
   }
   const antworten = [
     { mobilitaet: form.mobilitaet, demenz: form.demenz },
@@ -788,6 +818,10 @@ function bestandBehalten(patch: MappedCustomerPatch, form: PatientFormShape, bes
     if (alt.liftDescription.trim() !== '') {
       delete p.lift_description;
       delete p.lift_description_de;
+    }
+    if (vorhanden(alt.nachtText)) {
+      delete p.night_operations_description;
+      delete p.night_operations_description_de;
     }
     if (alt.dementiaDescription.trim() !== '' && antworten[i].demenz === alt.demenz) {
       delete p.dementia_description;

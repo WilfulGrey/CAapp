@@ -8,18 +8,27 @@ beforeAll(() => {
 });
 
 describe('ChipSelect', () => {
-  it('wählt aus, wählt wieder ab und meldet aria-pressed', async () => {
+  it('wählt aus, wechselt und meldet aria-pressed', async () => {
     const onChange = vi.fn();
     const { rerender } = render(<ChipSelect value="" onChange={onChange} options={['Ja', 'Nein']} />);
     await userEvent.click(screen.getByRole('button', { name: 'Ja' }));
     expect(onChange).toHaveBeenLastCalledWith('Ja');
 
     rerender(<ChipSelect value="Ja" onChange={onChange} options={['Ja', 'Nein']} />);
-    const ja = screen.getByRole('button', { name: 'Ja' });
-    expect(ja).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Ja' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Nein' })).toHaveAttribute('aria-pressed', 'false');
-    await userEvent.click(ja);
-    expect(onChange).toHaveBeenLastCalledWith('');
+    await userEvent.click(screen.getByRole('button', { name: 'Nein' }));
+    expect(onChange).toHaveBeenLastCalledWith('Nein');
+  });
+
+  // Martin 10.12.2026 (Beta-Test 10185): wer zur Bestätigung tippt, verlor die Antwort aus dem Rechner
+  // und bekam beim Speichern „Bitte eine Antwort wählen“. Ein Leeren wurde ohnehin nie gespeichert.
+  it('lässt die gewählte Antwort stehen, wenn man sie noch einmal antippt', async () => {
+    const onChange = vi.fn();
+    render(<ChipSelect value="Weiblich" onChange={onChange} options={['Egal', 'Weiblich', 'Männlich']} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Weiblich' }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Weiblich' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('zeigt kurze Beschriftungen, speichert aber den unveränderten Wert', async () => {
