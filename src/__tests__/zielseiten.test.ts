@@ -64,7 +64,7 @@ describe('Zielseiten je Suchabsicht: Texte (Plan 11.12.2026 + Fakten-Regeln)', (
   });
 
   it('das Suchwort steht in H1 oder Unterzeile', () => {
-    const suchwort: Record<string, RegExp> = { kosten: /kost/i, polnisch: /polnisch/i, sofort: /kurzfristig|sofort/i, anbieter: /Anbieter/ };
+    const suchwort: Record<string, RegExp> = { kosten: /kost/i, polnisch: /polnisch/i, sofort: /kurzfristig|sofort/i, anbieter: /24-Stunden-Pflege/ }; // Martin 11.12.2026: H1 „Pflegekräfte … vergleichen“ statt „Anbieter … vergleichen“; „Anbieter“ steht im Themenblock
     for (const t of ZIELSEITEN_THEMEN) expect(`${ZIELSEITEN[t].h1} ${ZIELSEITEN[t].unterzeile}`, t).toMatch(suchwort[t]);
   });
 
@@ -107,9 +107,9 @@ describe('Zielseiten: Martins Vorgaben vom 11.12.2026', () => {
     expect(ZIELSEITEN.sofort.unterzeile).toBe('Sobald Ihr Betreuungsprofil vollständig ist, erhalten Sie innerhalb von 60 Minuten erste Bewerbungen.');
     expect(ZIELSEITEN.sofort.knopf).toBe('Verfügbarkeit prüfen');
     expect(ZIELSEITEN.sofort.block.titel).toBe('Anreise in 3 Tagen möglich');
-    expect(ZIELSEITEN.anbieter.h1).toBe('Anbieter für 24-Stunden-Pflege vergleichen');
+    expect(ZIELSEITEN.anbieter.h1).toBe('Pflegekräfte für 24-Stunden-Pflege vergleichen');
     expect(ZIELSEITEN.anbieter.unterzeile).toBe('Sehen Sie Ihr persönliches Angebot und passende Pflegekräfte, bevor Sie sich entscheiden.');
-    expect(ZIELSEITEN.anbieter.knopf).toBe('Angebot ansehen');
+    expect(ZIELSEITEN.anbieter.knopf).toBe('Pflegekräfte vergleichen');
     expect(AUSZEICHNUNG).toBe('6× Testsieger DIE WELT');
   });
 

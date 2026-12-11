@@ -102,12 +102,12 @@ export const ZIELSEITEN: Record<ZielseitenThema, Zielseite> = {
   },
   anbieter: {
     pfad: '/24-stunden-pflege-anbieter',
-    titel: 'Anbieter für 24-Stunden-Pflege vergleichen | PRIMUNDUS',
+    titel: 'Pflegekräfte für 24-Stunden-Pflege vergleichen | PRIMUNDUS',
     beschreibung:
       'Sehen Sie Ihr persönliches Angebot und passende Pflegekräfte, bevor Sie sich entscheiden.',
-    h1: 'Anbieter für 24-Stunden-Pflege vergleichen',
+    h1: 'Pflegekräfte für 24-Stunden-Pflege vergleichen',
     unterzeile: 'Sehen Sie Ihr persönliches Angebot und passende Pflegekräfte, bevor Sie sich entscheiden.',
-    knopf: 'Angebot ansehen',
+    knopf: 'Pflegekräfte vergleichen',
     auszeichnung: true,
     block: {
       titel: 'Woran Sie einen verlässlichen Anbieter erkennen',
