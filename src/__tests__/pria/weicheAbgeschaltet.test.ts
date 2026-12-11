@@ -32,6 +32,7 @@ describe('Pria abgeschaltet', () => {
     expect(lies('app/layout.tsx')).not.toContain('pria-widget.js');
     expect(lies('app/kosten-berechnen/page.tsx')).not.toContain('pria-widget.js');
     expect(lies('app/page.tsx')).not.toContain('pria-widget.js');
+    expect(lies('components/calculator/Startseite.tsx')).not.toContain('pria-widget.js');
   });
 
   it('die Herkunft der Leads kommt aus der Adresse, nicht aus einem Cookie', () => {

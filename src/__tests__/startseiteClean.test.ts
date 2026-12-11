@@ -9,11 +9,12 @@ import { faqs } from '../../project 3/components/calculator/faqData';
 
 const p3 = join(__dirname, '..', '..', 'project 3');
 const lies = (datei: string) => readFileSync(join(p3, datei), 'utf8');
-const seite = lies('app/page.tsx');
+// Seit 11.12.2026 steht die Startseite als Baustein (app/page.tsx rendert ihn ohne Thema, die Zielseiten je Suchabsicht mit).
+const seite = lies('components/calculator/Startseite.tsx');
 
 describe('Rechner-Startseite (Registry #155)', () => {
   it('eine Reihenfolge für alle Breiten: Ablauf, Stimmen, Garantie und Testsieger, Vergleich, Fragen, Schluss', () => {
-    const reihe = ['<HowItWorks />', 'id="kundenstimmen"', '<BestpriceGuarantee />', '<ComparisonSection />', '<FAQSection />', '<FinalCTA bewertung={bewertung} />'];
+    const reihe = ['<HowItWorks />', 'id="kundenstimmen"', '<BestpriceGuarantee />', '<ComparisonSection />', '<FAQSection ', '<FinalCTA bewertung={bewertung} />'];
     const pos = reihe.map((r) => seite.indexOf(r));
     for (const [i, p] of pos.entries()) expect(p, reihe[i]).toBeGreaterThan(-1);
     for (let i = 1; i < pos.length; i++) expect(pos[i]).toBeGreaterThan(pos[i - 1]);
@@ -56,7 +57,8 @@ describe('Rechner-Startseite (Registry #155)', () => {
       expect(t, datei).toContain('{KNOPF_ANGEBOT}');
       expect(t, datei).not.toMatch(/>\s*Preis & Pflegekräfte ansehen/);
     }
-    expect(lies('components/calculator/MultiStepForm.tsx')).toContain('{KNOPF_ANGEBOT}{"\\u00a0"}→');
+    // Hero-Knopf: KNOPF_ANGEBOT, außer auf den Zielseiten je Suchabsicht (eigener Text aus lib/zielseiten.ts, 11.12.2026).
+    expect(lies('components/calculator/MultiStepForm.tsx')).toContain('{knopfText ?? KNOPF_ANGEBOT}{"\\u00a0"}→');
   });
 
   it('Schluss wie auf primundus.de: Titel, Text, Produktbühne, Punkte wie im Hero, Marta-Band (Registry #168)', () => {

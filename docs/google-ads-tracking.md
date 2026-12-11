@@ -228,3 +228,26 @@ identisch zum Formular:
   (`app/sofortangebot/page.tsx`, ERLAUBTE_HOSTS) — Prod-Schaltung ist ein
   bewusster PR nach Messketten-Abnahme durch SEA. `noindex` bleibt auch
   danach (Kampagnen-Seite).
+
+## Zielseiten je Suchabsicht (Entwurf 11.12.2026, Zweig `feat/ads-zielseiten-2026-12`, NICHT live)
+
+Phase 2 des Ads-Plans vom 11.12.2026 (`seo-reports/analysen/ads-plan-2026-12/`). Vier Adressen rendern die Rechner-Startseite
+(`components/calculator/Startseite.tsx`) mit eigenem Thema; `/` rendert denselben Baustein ohne Thema, im HTML unverändert.
+
+| Pfad | Thema | gedachte Anzeigengruppe |
+|---|---|---|
+| `/24-stunden-pflege-kosten` | `kosten` | PM-Deutschland „Kosten“ (aus der Sammelgruppe) |
+| `/polnische-pflegekraefte` | `polnisch` | PM „Polnische Betreuungskräfte“, High Intent „Polnisch“ |
+| `/betreuung-sofort` | `sofort` | High Intent „Dringend“ |
+| `/24-stunden-pflege-anbieter` | `anbieter` | High Intent „Vertrauen“, PM-Testsieger-Keywords |
+
+- **Texte** nur in `lib/zielseiten.ts` (H1-Zeile, Unterzeile, Hero-Knopf, Themenblock, Tab-Titel). Kopfzeile, Fragebogen,
+  Kontaktformular, Einwilligung und Portalübergang bleiben gleich.
+- **Ohne Beträge** (Plan: keine absoluten Preise/Eigenanteile): mit Thema entfallen Kostenvergleich (`#kostenvergleich`),
+  die Preis-Frage der FAQ (`faqsOhneBetraege`) und das FAQPage-JSON-LD.
+- **Index:** `noindex, follow`, kanonisch `/` (`zielseitenMetadata`). Kein Host-Gate (anders als `/sofortangebot`): die
+  Seiten sollen überall 200 liefern, auch für AdsBot. Middleware-Matcher unverändert.
+- **Messung:** gclid/wbraid/gbraid und `utm_*` landen wie auf `/` in `_prim_ad_params` (pfadunabhängig, `lib/analytics.ts`);
+  `analytics_sessions.landing_page` = Pfad der Zielseite. Anfragen je Thema über `landing_page` bzw. `utm_content` →
+  Anzeige → finale URL. Der anonyme Zähler `wizard_zaehler` kennt das Thema nicht.
+- **Test:** `src/__tests__/zielseiten.test.ts`.

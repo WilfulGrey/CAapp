@@ -1,14 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { faqs } from "./faqData";
+import { faqs, faqsOhneBetraege } from "./faqData";
 import { ABSCHNITT, AUGENBRAUE, H2, SPALTE } from "@/components/calculator/startStil";
 
 /** Häufige Fragen. Die Texte kommen aus faqData.ts (sichtbar und FAQPage-Schema aus einer Quelle).
  *  ENTWURF 16.11.2026: wie primundus.de einzelne weiße Karten, ab md in zwei Spalten über die volle Breite; vorher eine
  *  640 px schmale Liste, rechts daneben blieb am Computer die halbe Seite leer. */
-export function FAQSection() {
+/** `ohnePreis`: auf den Zielseiten für Google Ads (lib/zielseiten.ts) ohne die Frage mit Beträgen („Was kostet …?“), Plan
+ *  11.12.2026: keine absoluten Preise und Eigenanteile auf diesen Seiten. Die erste verbleibende Frage ist offen. */
+export function FAQSection({ ohnePreis = false }: { ohnePreis?: boolean } = {}) {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
+  const liste = ohnePreis ? faqsOhneBetraege() : faqs;
 
   return (
     <section className={ABSCHNITT}>
@@ -19,7 +22,7 @@ export function FAQSection() {
         {/* Am Handy eine Karte mit Trennlinien wie bisher, ab md einzelne Karten in zwei Spalten; items-start: Die offene
             Frage streckt die Karte daneben nicht zu einem leeren weißen Block. */}
         <ul className="mt-8 rounded-[20px] bg-white md:grid md:grid-cols-2 md:items-start md:gap-5 md:bg-transparent">
-          {faqs.map((faq, index) => {
+          {liste.map((faq, index) => {
             const offen = openIndex === index;
             return (
               <li key={faq.question} className="border-b border-[#F0EDE8] last:border-b-0 md:overflow-hidden md:rounded-[20px] md:border-b-0 md:bg-white">

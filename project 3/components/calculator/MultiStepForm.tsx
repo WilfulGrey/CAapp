@@ -193,9 +193,11 @@ interface MultiStepFormProps {
   mode?: 'inline' | 'cta';
   /** Bewertungsstand der Startseite (server-seitig geladen) — die Preisseite zeigt dieselbe Sterne-Zeile. */
   bewertung?: SterneStand | null;
+  /** Nur 'cta': eigener Text des Hero-Knopfs auf den Zielseiten je Suchabsicht (lib/zielseiten.ts); ohne = KNOPF_ANGEBOT. */
+  knopfText?: string;
 }
 
-export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFormProps = {}) {
+export function MultiStepForm({ mode = 'inline', bewertung = null, knopfText }: MultiStepFormProps = {}) {
   const { state, updateState, calculate } = useCalculator();
   const [currentStep, setCurrentStep] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
@@ -1304,7 +1306,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
           // Unter 375 px 16 px: sonst bricht „Angebot & Pflegekräfte ansehen →“ bei 360 px in zwei Zeilen um (Prüfung 09.11.).
           className="w-full rounded-xl bg-[#E76F63] px-4 py-[18px] text-[16px] min-[375px]:text-[17px] font-bold text-white shadow-[0_4px_14px_rgba(231,111,99,0.32)] transition-all duration-200 hover:bg-[#D65E52]"
         >
-          {KNOPF_ANGEBOT}{"\u00a0"}→
+          {knopfText ?? KNOPF_ANGEBOT}{"\u00a0"}→
         </button>
         {/* Zaehler zentriert unter dem Button (Martin 16.08.) — er gehoert
             zum Button, nicht zur linksbuendigen Textspalte darueber. */}

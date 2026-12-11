@@ -20,7 +20,7 @@ const WURZEL = join(__dirname, '..', '..', '..', 'project 3');
 
 describe('Startseite — kein schwebender WhatsApp-Knopf', () => {
   it('bindet keine WhatsAppFloat-Komponente mehr ein', () => {
-    const seite = readFileSync(join(WURZEL, 'app/page.tsx'), 'utf8');
+    const seite = readFileSync(join(WURZEL, 'components/calculator/Startseite.tsx'), 'utf8'); // Baustein seit 11.12.2026
     expect(seite, 'WhatsAppFloat ist zurück — er flackert beim Laden').not.toMatch(/WhatsAppFloat/);
   });
 
