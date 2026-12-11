@@ -7,11 +7,12 @@
  *
  * Regeln aus dem Plan (Abschnitt „Preisstrategie und gemeinsamer Seitenaufbau"):
  * - keine absoluten Preise, Einstiegspreise oder Eigenanteile → auf den Themenseiten entfallen deshalb
- *   der Kostenvergleich mit Pflegeheim (Beträge) und die Preis-Frage in den häufigen Fragen;
+ *   der Kostenvergleich mit Pflegeheim (Beträge) und die Preis-Frage in den häufigen Fragen. Ausnahme (Martin 11.12.):
+ *   die Kosten-Seite zeigt den Pflegeheim-Vergleich mit Beträgen, früh unter dem Knopf (`vergleich`);
  * - `noindex`, kanonisch „/" (die Seiten sind nur für Anzeigen da, kein doppelter Inhalt im Index).
  *
- * Wortlaute: Entwurf, nicht freigegeben. Quelle und Änderungsbegründung:
- * seo-reports/analysen/ads-plan-2026-12/texte-v2.json und phase2-entwuerfe.md. Pur, ohne React/Next-Imports
+ * Wortlaute: Martins Vorgaben vom 11.12.2026 (H1, Knopf, Kernsätze), Rest Entwurf. Quelle und Begründung:
+ * seo-reports/analysen/ads-plan-2026-12/texte-v3.json und phase2-entwuerfe-v2.md. Pur, ohne React/Next-Imports
  * außer dem Metadata-Typ, damit der Root-Vitest die Datei direkt laden kann.
  */
 import type { Metadata } from 'next';
@@ -25,24 +26,38 @@ export interface Zielseite {
   /** Browser-Tab (die Seite ist noindex) */
   titel: string;
   beschreibung: string;
-  /** Hauptzeile der H1 (die Kopfzeile „24-Stunden-Pflege vom Testsieger" bleibt wie auf „/") */
+  /** Hauptzeile der H1 (die Kopfzeile „24-Stunden-Pflege vom Testsieger" bleibt wie auf „/", außer bei `auszeichnung`) */
   h1: string;
   unterzeile: string;
   /** Text des Hero-Knopfs; die Knöpfe weiter unten behalten „Angebot & Pflegekräfte ansehen" */
   knopf: string;
   block: { titel: string; absaetze: readonly string[] };
+  /** Kurzer Pflegeheim-Vergleich MIT Beträgen direkt unter Knopf und Punkten (nur Kosten; Martin 11.12.2026: gezielte
+   *  Ausnahme von der Preisregel, das persönliche Angebot bleibt im Portal). */
+  vergleich?: true;
+  /** Anruf-Link direkt unter dem Hero-Knopf (nur Sofort). */
+  anruf?: true;
+  /** Zeile „6× Testsieger DIE WELT" (Link auf die Testsieger-Karte mit Beleg) statt der Kopfzeile über der H1 (nur Anbieter;
+   *  das WELT-Siegel steht wie auf „/" im Foto darüber). */
+  auszeichnung?: true;
 }
+
+/** Wortlaut wie die einzeilige Form der Testsieger-Linie (Memory testsieger-formulierungslinie, Martin 11.12. bestätigt). */
+export const AUSZEICHNUNG = '6× Testsieger DIE WELT';
+/** Telefon und Zeiten wie im Schluss-Band (FinalCTA) und Memory erreichbarkeit-notfallnummer. */
+export const TELEFON = { anzeige: '089 200 000 830', href: 'tel:+4989200000830', zeiten: 'täglich 8–20 Uhr', frage: 'Lieber direkt sprechen?' } as const;
 
 export const ZIELSEITEN: Record<ZielseitenThema, Zielseite> = {
   kosten: {
     pfad: '/24-stunden-pflege-kosten',
-    titel: 'Was kostet 24-Stunden-Pflege? | PRIMUNDUS',
+    titel: 'Was kostet 24-Stunden-Pflege zu Hause? | PRIMUNDUS',
     beschreibung:
-      'Berechnen Sie Ihre persönlichen Betreuungskosten und sehen Sie, welche Betreuungskräfte zu Ihrem Bedarf passen.',
-    h1: 'Was kostet eine 24-Stunden-Pflege wirklich?',
+      'Berechnen Sie Ihre persönlichen Betreuungskosten und vergleichen Sie sie mit einem Pflegeheim.',
+    h1: 'Was kostet eine 24-Stunden-Pflege zu Hause?',
     unterzeile:
       'Berechnen Sie Ihre persönlichen Betreuungskosten und sehen Sie, welche Betreuungskräfte zu Ihrem Bedarf passen.',
-    knopf: 'Jetzt persönliche Kosten berechnen',
+    knopf: 'Kosten berechnen',
+    vergleich: true,
     block: {
       titel: 'Was bestimmt Ihren Preis?',
       absaetze: [
@@ -53,47 +68,47 @@ export const ZIELSEITEN: Record<ZielseitenThema, Zielseite> = {
   },
   polnisch: {
     pfad: '/polnische-pflegekraefte',
-    titel: 'Polnische Pflegekräfte finden | PRIMUNDUS',
+    titel: 'Polnische Pflegekräfte für Ihr Zuhause | PRIMUNDUS',
     beschreibung:
-      'Beschreiben Sie Ihren Betreuungsbedarf. Im Kundenportal sehen Sie passende Betreuungskräfte aus Polen und Ihr persönliches Angebot.',
-    h1: 'Jetzt verfügbare polnische Pflegekräfte finden',
+      'Unsere Pflegekräfte aus Polen sind bei Primundus angestellt. Im Kundenportal vergleichen Sie Erfahrung und Deutschkenntnisse.',
+    h1: 'Polnische Pflegekräfte für Ihr Zuhause',
     unterzeile:
-      'Beschreiben Sie Ihren Betreuungsbedarf. Im Kundenportal sehen Sie passende Betreuungskräfte aus Polen und Ihr persönliches Angebot.',
-    knopf: 'Passende Pflegekräfte ansehen',
+      'Unsere Pflegekräfte aus Polen sind bei Primundus angestellt. Im Kundenportal vergleichen Sie Erfahrung und Deutschkenntnisse der passenden Kräfte.',
+    knopf: 'Pflegekräfte finden',
     block: {
       titel: 'Wer kommt zu Ihnen nach Hause?',
       absaetze: [
         'Unsere Betreuungskräfte leben während des Einsatzes im Haushalt. Für sie ist ein eigenes Zimmer mit Bett vorgesehen.',
-        'Im Portal sehen Sie, welche Betreuungskraft zu Ihrer Familie passen könnte, und können Erfahrung und Deutschkenntnisse vergleichen.',
+        'Sie sind in Polen sozialversichert. Das belegt die A1-Bescheinigung.',
       ],
     },
   },
   sofort: {
     pfad: '/betreuung-sofort',
-    titel: 'Pflegekraft kurzfristig finden | PRIMUNDUS',
+    titel: 'Kurzfristig eine Pflegekraft finden | PRIMUNDUS',
     beschreibung:
-      'Prüfen Sie, welche Betreuungskräfte für Ihren gewünschten Start infrage kommen und welche Kosten für Ihre Familie entstehen.',
-    h1: 'Sie benötigen kurzfristig eine Pflegekraft?',
-    unterzeile:
-      'Prüfen Sie, welche Betreuungskräfte für Ihren gewünschten Start infrage kommen und welche Kosten für Ihre Familie entstehen. Das gilt auch für die Zeit nach einem Krankenhausaufenthalt.',
-    knopf: 'Jetzt Verfügbarkeit prüfen',
+      'Sobald Ihr Betreuungsprofil vollständig ist, erhalten Sie innerhalb von 60 Minuten erste Bewerbungen. Anreise in 3 Tagen möglich.',
+    h1: 'Kurzfristig eine Pflegekraft finden',
+    unterzeile: 'Sobald Ihr Betreuungsprofil vollständig ist, erhalten Sie innerhalb von 60 Minuten erste Bewerbungen.',
+    knopf: 'Verfügbarkeit prüfen',
+    anruf: true,
     block: {
-      titel: 'So kann die Betreuung starten',
+      titel: 'Anreise in 3 Tagen möglich',
       absaetze: [
         'Beantworten Sie die Fragen im Rechner. Im Portal sehen Sie Ihr Angebot und passende Betreuungskräfte.',
-        'Sobald Sie dort Ihre Pflegesituation vervollständigt haben, können sich verfügbare Kräfte bei Ihnen bewerben. Den möglichen Anreisetermin klären wir anhand Ihrer Situation und der aktuellen Verfügbarkeit.',
+        'Den Anreisetermin stimmen wir mit Ihnen ab, auch für die Zeit nach einem Krankenhausaufenthalt.',
       ],
     },
   },
   anbieter: {
     pfad: '/24-stunden-pflege-anbieter',
-    titel: 'Anbieter für 24-Stunden-Pflege | PRIMUNDUS',
+    titel: 'Anbieter für 24-Stunden-Pflege vergleichen | PRIMUNDUS',
     beschreibung:
-      'Sehen Sie Ihr persönliches Angebot und passende Betreuungskräfte, bevor Sie sich entscheiden.',
-    // Fassung „bei fehlendem Nachweis" aus dem Plan; „24-Stunden-Pflege vom 6-fachen Testsieger" ist Entscheidungsfrage.
+      'Sehen Sie Ihr persönliches Angebot und passende Pflegekräfte, bevor Sie sich entscheiden.',
     h1: 'Anbieter für 24-Stunden-Pflege vergleichen',
-    unterzeile: 'Sehen Sie Ihr persönliches Angebot und passende Betreuungskräfte, bevor Sie sich entscheiden.',
-    knopf: 'Angebot und Pflegekräfte ansehen',
+    unterzeile: 'Sehen Sie Ihr persönliches Angebot und passende Pflegekräfte, bevor Sie sich entscheiden.',
+    knopf: 'Angebot ansehen',
+    auszeichnung: true,
     block: {
       titel: 'Woran Sie einen verlässlichen Anbieter erkennen',
       absaetze: [

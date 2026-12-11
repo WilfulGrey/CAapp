@@ -5,7 +5,7 @@ import { HowItWorks } from "@/components/calculator/HowItWorks";
 import { BestpriceGuarantee } from "@/components/calculator/BestpriceGuarantee";
 import { BestpreisSiegelLink } from "@/components/calculator/BestpreisSiegelLink";
 import { FAQSection } from "@/components/calculator/FAQSection";
-import { ComparisonSection } from "@/components/calculator/ComparisonSection";
+import { ComparisonSection, VergleichKurz } from "@/components/calculator/ComparisonSection";
 import { FinalCTA } from "@/components/calculator/FinalCTA";
 import { Footer } from "@/components/calculator/Footer";
 import { MultiStepForm } from "@/components/calculator/MultiStepForm";
@@ -14,7 +14,7 @@ import { homePageGraph, jsonLdString } from "@/lib/seo-schema";
 import { BewertungsZeile } from "@/components/calculator/BewertungsZeile";
 import { ladeSterneStand } from "@/lib/sterne-zeile-laden";
 import { AUGENBRAUE, H2 } from "@/components/calculator/startStil";
-import { ohneUmbruchTeile, ZIELSEITEN, type ZielseitenThema } from "@/lib/zielseiten";
+import { AUSZEICHNUNG, ohneUmbruchTeile, TELEFON, ZIELSEITEN, type ZielseitenThema } from "@/lib/zielseiten";
 
 // Die Startseite des Rechners als Baustein (seit 11.12.2026). „/" (app/page.tsx) rendert sie ohne Thema, Zeichen für
 // Zeichen wie vorher. Die Zielseiten je Suchabsicht für Google Ads (app/24-stunden-pflege-kosten, …) geben ein Thema mit:
@@ -82,6 +82,27 @@ function WeihnachtsBand({ foto = false }: { foto?: boolean }) {
         <WeihnachtsStern />
       </p>
     </aside>
+  );
+}
+
+// Anruf direkt unter dem Hero-Knopf (Zielseite „sofort“): ganze Zeile tippbar, Nummer bricht nie um. Zeiten wie im
+// Schluss-Band (FinalCTA, Memory erreichbarkeit-notfallnummer).
+function AnrufZeile() {
+  return (
+    <a
+      href={TELEFON.href}
+      aria-label={`Anrufen: ${TELEFON.anzeige}`}
+      className="mt-3 flex min-h-[48px] items-center justify-center gap-2 rounded-xl border-2 border-[#1C1C1C]/15 bg-white px-4 py-2.5 text-[15.5px] text-[#2E2E2E] transition-colors hover:border-[#8B7355]"
+    >
+      <svg className="h-[18px] w-[18px] flex-none text-[#1C1C1C]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.95.68l1.5 4.5a1 1 0 01-.5 1.21l-2.26 1.13a11.04 11.04 0 005.52 5.52l1.13-2.26a1 1 0 011.21-.5l4.5 1.5a1 1 0 01.68.95V19a2 2 0 01-2 2h-1C9.72 21 3 14.28 3 6V5z" />
+      </svg>
+      <span>
+        <span className="max-[374px]:hidden">{TELEFON.frage} </span>
+        <strong className="whitespace-nowrap font-bold text-[#1C1C1C]">{TELEFON.anzeige}</strong>
+        <span className="whitespace-nowrap text-[#5A5A5A]"> · {TELEFON.zeiten}</span>
+      </span>
+    </a>
   );
 }
 
@@ -217,9 +238,17 @@ export async function Startseite({ thema }: { thema?: ZielseitenThema } = {}) {
                   vom Testsieger") — traegt Kategorie, Keyword und
                   Vertrauensanker in EINER Zeile, das Siegel im Foto belegt
                   ihn. Damit steht "24-Stunden-Pflege" wieder IN der H1. */}
+              {/* Zielseite „anbieter“ (Martin 11.12.2026): „6× Testsieger DIE WELT“ statt der Kopfzeile, außerhalb der H1 (dort
+                  bleibt das Suchwort allein), Link auf die Testsieger-Karte mit der Veröffentlichung; Siegel im Foto darüber. */}
+              {z?.auszeichnung && (
+                <a href="#testsieger" className="mb-2.5 inline-block text-[14px] font-semibold uppercase tracking-[0.07em] text-[#E76F63] underline decoration-[#E76F63]/40 underline-offset-4 lg:mb-3 lg:text-[18px] lg:tracking-[0.06em]">
+                  {AUSZEICHNUNG}
+                </a>
+              )}
               <h1 className="mb-3.5 tracking-tight text-[#1C1C1C]">
                 {/* Auf dem Desktop groesser (Martin 16.08.): 14px standen
                     dort unter einer 44px-H1 wie eine Fussnote. */}
+                {!z?.auszeichnung && (
                 <span className="mb-2.5 block text-[14px] font-semibold uppercase tracking-[0.07em] text-[#E76F63] lg:mb-3 lg:text-[18px] lg:tracking-[0.06em]">
                   {/* KEINE Zahl im Hero (Martin 28.08.2026: "hier im Hero
                       nie diese 6x schreiben"). "– 6× in Folge" brach die
@@ -229,6 +258,7 @@ export async function Startseite({ thema }: { thema?: ZielseitenThema } = {}) {
                       wo sie ein Argument stuetzt, nicht in die Ueberschrift. */}
                   24-Stunden-Pflege vom Testsieger
                 </span>
+                )}
                 {/* Wortlaut von Martin (31.10.2026, „der Text darunter bleibt“).
                     Zeilenausgleich: „Passende Pflegekräfte“ ist bei 33 px 355 px
                     breit und passte unter 396 px Breite nicht in eine Zeile; die
@@ -290,7 +320,13 @@ export async function Startseite({ thema }: { thema?: ZielseitenThema } = {}) {
                   Scrollbereich) und funktioniert in jeder Breite.
                   Die Punkte unter dem Button stecken in MultiStepForm. */}
               <div className="mb-7 max-w-md">
-                <MultiStepForm mode="cta" bewertung={bewertung} knopfText={z?.knopf} />
+                <MultiStepForm mode="cta" bewertung={bewertung} knopfText={z?.knopf} unterDemKnopf={z?.anruf ? <AnrufZeile /> : undefined} />
+                {/* Zielseite „kosten“: Pflegeheim-Vergleich mit Beträgen direkt unter Knopf und Punkten, vor den Sternen. */}
+                {z?.vergleich && (
+                  <div className="mt-7">
+                    <VergleichKurz />
+                  </div>
+                )}
                 {/* Bewertungssterne zentriert unter dem letzten Punkt, vor den
                     Logos (Martin 17.09.2026). */}
                 <BewertungsZeile stand={bewertung} />

@@ -243,8 +243,11 @@ Phase 2 des Ads-Plans vom 11.12.2026 (`seo-reports/analysen/ads-plan-2026-12/`).
 
 - **Texte** nur in `lib/zielseiten.ts` (H1-Zeile, Unterzeile, Hero-Knopf, Themenblock, Tab-Titel). Kopfzeile, Fragebogen,
   Kontaktformular, Einwilligung und Portalübergang bleiben gleich.
-- **Ohne Beträge** (Plan: keine absoluten Preise/Eigenanteile): mit Thema entfallen Kostenvergleich (`#kostenvergleich`),
-  die Preis-Frage der FAQ (`faqsOhneBetraege`) und das FAQPage-JSON-LD.
+- **Ohne Beträge** (Plan: keine absoluten Preise/Eigenanteile): mit Thema entfallen der Kostenvergleich-Abschnitt,
+  die Preis-Frage der FAQ (`faqsOhneBetraege`) und das FAQPage-JSON-LD. **Ausnahme Kosten** (Martin 11.12.2026): der
+  Pflegeheim-Vergleich mit Beträgen steht dort kurz direkt unter Knopf und Punkten (`VergleichKurz`, Anker `#kostenvergleich`).
+- **Je Thema zusätzlich:** Sofort = Anruf-Link `tel:+4989200000830` direkt unter dem Hero-Knopf (`unterDemKnopf` in
+  `MultiStepForm`); Anbieter = Zeile „6× Testsieger DIE WELT“ (Link `#testsieger`) statt der Kopfzeile, außerhalb der H1.
 - **Index:** `noindex, follow`, kanonisch `/` (`zielseitenMetadata`). Kein Host-Gate (anders als `/sofortangebot`): die
   Seiten sollen überall 200 liefern, auch für AdsBot. Middleware-Matcher unverändert.
 - **Messung:** gclid/wbraid/gbraid und `utm_*` landen wie auf `/` in `_prim_ad_params` (pfadunabhängig, `lib/analytics.ts`);

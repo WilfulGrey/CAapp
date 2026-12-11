@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ohneUmbruchTeile, ZIELSEITEN, ZIELSEITEN_THEMEN, zielseitenMetadata } from '../../project 3/lib/zielseiten';
+import { AUSZEICHNUNG, ohneUmbruchTeile, TELEFON, ZIELSEITEN, ZIELSEITEN_THEMEN, zielseitenMetadata } from '../../project 3/lib/zielseiten';
 import { faqs, faqsOhneBetraege } from '../../project 3/components/calculator/faqData';
 
 const p3 = join(__dirname, '..', '..', 'project 3');
@@ -92,5 +92,55 @@ describe('Zielseiten je Suchabsicht: Texte (Plan 11.12.2026 + Fakten-Regeln)', (
     expect(faqs.length - ohne.length).toBe(1);
     expect(ohne.map((f) => f.question)).not.toContain('Was kostet eine 24-Stunden-Pflege ungefähr?');
     for (const f of ohne) expect(`${f.question} ${f.answer}`).not.toMatch(/\d\s?(€|Euro)/);
+  });
+});
+
+describe('Zielseiten: Martins Vorgaben vom 11.12.2026', () => {
+  it('H1, Knopf und Kernsätze wörtlich', () => {
+    expect(ZIELSEITEN.kosten.h1).toBe('Was kostet eine 24-Stunden-Pflege zu Hause?');
+    expect(ZIELSEITEN.kosten.knopf).toBe('Kosten berechnen');
+    expect(ZIELSEITEN.polnisch.h1).toBe('Polnische Pflegekräfte für Ihr Zuhause');
+    expect(ZIELSEITEN.polnisch.knopf).toBe('Pflegekräfte finden');
+    expect(ZIELSEITEN.polnisch.unterzeile).toMatch(/bei Primundus angestellt/);
+    expect(ZIELSEITEN.polnisch.unterzeile).toMatch(/Erfahrung und Deutschkenntnisse/);
+    expect(ZIELSEITEN.sofort.h1).toBe('Kurzfristig eine Pflegekraft finden');
+    expect(ZIELSEITEN.sofort.unterzeile).toBe('Sobald Ihr Betreuungsprofil vollständig ist, erhalten Sie innerhalb von 60 Minuten erste Bewerbungen.');
+    expect(ZIELSEITEN.sofort.knopf).toBe('Verfügbarkeit prüfen');
+    expect(ZIELSEITEN.sofort.block.titel).toBe('Anreise in 3 Tagen möglich');
+    expect(ZIELSEITEN.anbieter.h1).toBe('Anbieter für 24-Stunden-Pflege vergleichen');
+    expect(ZIELSEITEN.anbieter.unterzeile).toBe('Sehen Sie Ihr persönliches Angebot und passende Pflegekräfte, bevor Sie sich entscheiden.');
+    expect(ZIELSEITEN.anbieter.knopf).toBe('Angebot ansehen');
+    expect(AUSZEICHNUNG).toBe('6× Testsieger DIE WELT');
+  });
+
+  it('Pflegeheim-Vergleich mit Beträgen nur auf der Kosten-Seite, Anruf nur auf Sofort, Auszeichnung nur auf Anbieter', () => {
+    const mit = (f: 'vergleich' | 'anruf' | 'auszeichnung') => ZIELSEITEN_THEMEN.filter((t) => ZIELSEITEN[t][f]);
+    expect(mit('vergleich')).toEqual(['kosten']);
+    expect(mit('anruf')).toEqual(['sofort']);
+    expect(mit('auszeichnung')).toEqual(['anbieter']);
+    const s = lies('components/calculator/Startseite.tsx');
+    // Vergleich zwischen Knopf/Punkten (MultiStepForm) und Sternen.
+    const knopf = s.indexOf('<MultiStepForm mode="cta"');
+    const vergleich = s.indexOf('<VergleichKurz />');
+    const sterne = s.indexOf('<BewertungsZeile stand={bewertung} />');
+    expect(knopf).toBeGreaterThan(-1);
+    expect(vergleich).toBeGreaterThan(knopf);
+    expect(sterne).toBeGreaterThan(vergleich);
+    expect(s).toContain('unterDemKnopf={z?.anruf ? <AnrufZeile /> : undefined}');
+    // Die Auszeichnung steht vor der H1, nicht in ihr (Hero-Regel 28.08. bleibt für die H1).
+    expect(s.indexOf('{AUSZEICHNUNG}')).toBeLessThan(s.indexOf('<h1'));
+    expect(s).toContain('href="#testsieger"');
+  });
+
+  it('Telefon: Klick-zum-Anrufen, Nummer bricht nicht um', () => {
+    expect(TELEFON.href).toBe('tel:+4989200000830');
+    expect(TELEFON.anzeige).toBe('089 200 000 830');
+    expect(lies('components/calculator/Startseite.tsx')).toContain('<strong className="whitespace-nowrap font-bold text-[#1C1C1C]">{TELEFON.anzeige}</strong>');
+  });
+
+  it('der kurze Vergleich nutzt dieselben Karten und Beträge wie der Abschnitt auf „/“', () => {
+    const v = lies('components/calculator/ComparisonSection.tsx');
+    expect(v.match(/<VergleichKarten /g)).toHaveLength(2);
+    for (const t of ['3.364 €', 'ab ca. 923 €', 'Beim Grundpreis rund 2.440 € weniger im Monat', 'vdek, Stand 1. Juli 2026']) expect(v.split(t)).toHaveLength(2);
   });
 });

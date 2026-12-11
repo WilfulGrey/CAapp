@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, type ReactNode } from "react";
 import { useCalculator, formatEuro } from "@/lib/calculator-context";
 import { CircleCheck as CheckCircle2, Phone } from "lucide-react";
 import Image from "next/image";
@@ -195,9 +195,11 @@ interface MultiStepFormProps {
   bewertung?: SterneStand | null;
   /** Nur 'cta': eigener Text des Hero-Knopfs auf den Zielseiten je Suchabsicht (lib/zielseiten.ts); ohne = KNOPF_ANGEBOT. */
   knopfText?: string;
+  /** Nur 'cta': Zeile direkt unter dem Hero-Knopf (Zielseite „sofort“: Anruf-Link). Ohne = nichts, wie bisher. */
+  unterDemKnopf?: ReactNode;
 }
 
-export function MultiStepForm({ mode = 'inline', bewertung = null, knopfText }: MultiStepFormProps = {}) {
+export function MultiStepForm({ mode = 'inline', bewertung = null, knopfText, unterDemKnopf }: MultiStepFormProps = {}) {
   const { state, updateState, calculate } = useCalculator();
   const [currentStep, setCurrentStep] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
@@ -1308,6 +1310,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null, knopfText }: 
         >
           {knopfText ?? KNOPF_ANGEBOT}{"\u00a0"}→
         </button>
+        {unterDemKnopf}
         {/* Zaehler zentriert unter dem Button (Martin 16.08.) — er gehoert
             zum Button, nicht zur linksbuendigen Textspalte darueber. */}
         {/* Die Plakette ist klickbar und fuehrt dorthin, wohin der Knopf

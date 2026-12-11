@@ -173,7 +173,9 @@ describe('Rechner-Startseite: eine linke Kante (Registry #160), Stil von primund
   it('Kostenvergleich: zwei Karten mit den Punkten von primundus.de, Punkte erst ab md (Registry #168)', () => {
     const vergleich = lies('components/calculator/ComparisonSection.tsx');
     expect((vergleich.match(/text-\[36px\][^"]*lg:text-\[40px\]/g) || []).length).toBe(2);
-    expect((vergleich.match(/hidden gap-2\.5 md:grid/g) || []).length).toBe(2);
+    // Seit 11.12.2026 eine Klasse für beide Listen (Karten auch im kurzen Vergleich der Kosten-Zielseite, dort ohne Listen).
+    expect(vergleich).toContain("'mt-5 hidden gap-2.5 md:grid'");
+    expect((vergleich.match(/<ul className=\{liste\}>/g) || []).length).toBe(2);
     for (const t of ['Umzug in eine fremde Umgebung', 'Im gewohnten Zuhause bleiben', 'Empfohlen']) expect(vergleich).toContain(t);
   });
 
