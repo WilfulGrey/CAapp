@@ -117,8 +117,11 @@ export async function ingestEvents(
         loginAccount: { accountType: "GOOGLE_ADS", accountId: LOGIN_CUSTOMER_ID },
         productDestinationId: destination.productDestinationId,
       }],
-      // Einwilligung kommt vom Cookie-Banner des Kostenrechners; ohne sie
-      // entsteht gar kein gclid-Lead (Erfassung ist consent-gated).
+      // Request-weit GRANTED. ACHTUNG (Registry #200): Die Klick-ID der Sitzung
+      // erfasst der Rechner auch OHNE Banner-Einwilligung (analytics.init →
+      // rememberAdParams) — die frühere Annahme „ohne Einwilligung kein
+      // gclid-Lead" stimmt nicht. Nur `gclid_cookie` ist einwilligungsgebunden.
+      // Korrekte Kennzeichnung je Conversion = offene Entscheidung bei Martin.
       consent: { adUserData: "CONSENT_GRANTED", adPersonalization: "CONSENT_GRANTED" },
       events,
     }),

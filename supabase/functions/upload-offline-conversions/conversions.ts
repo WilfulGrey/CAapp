@@ -42,6 +42,25 @@ export function pickClickId(
   return null;
 }
 
+/**
+ * Klick-IDs eines Leads für den Upload. Registry #200: Trägt die Anfrage selbst
+ * keine (Besucher kam nicht direkt aus der Anzeige), gilt die gclid aus Googles
+ * eigenem Klick-Cookie `_gcl_aw` (`leads.gclid_cookie`, nur mit Marketing-
+ * Einwilligung erfasst). Die Klick-ID der Anfrage hat immer Vorrang.
+ */
+export function klickIdsVomLead(l: {
+  gclid?: string | null;
+  wbraid?: string | null;
+  gbraid?: string | null;
+  gclid_cookie?: string | null;
+}): Pick<QualifiedLeadCandidate, "gclid" | "wbraid" | "gbraid"> {
+  const gclid = l.gclid || null;
+  const wbraid = l.wbraid || null;
+  const gbraid = l.gbraid || null;
+  if (gclid || wbraid || gbraid) return { gclid, wbraid, gbraid };
+  return { gclid: l.gclid_cookie || null, wbraid: null, gbraid: null };
+}
+
 // Data Manager will RFC 3339 (UTC mit Z).
 export function formatRfc3339(iso: string): string {
   const d = new Date(iso);

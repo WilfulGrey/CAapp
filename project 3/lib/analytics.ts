@@ -1,4 +1,5 @@
 import { cookieConsent } from './cookie-consent';
+import { gclidAusGclCookie } from './gcl-cookie';
 
 /*
  * Geschrieben wird ueber die EIGENE Domain, nicht direkt nach Supabase.
@@ -78,7 +79,8 @@ const AD_PARAM_KEYS = [
   'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content',
   'src',
 ] as const;
-type AdParams = Partial<Record<(typeof AD_PARAM_KEYS)[number], string>>;
+// `gclid_cookie` (Registry #200) kommt nie aus der Adresse, nur aus Googles Klick-Cookie — darum nicht in AD_PARAM_KEYS.
+type AdParams = Partial<Record<(typeof AD_PARAM_KEYS)[number] | 'gclid_cookie', string>>;
 const AD_PARAMS_KEY = '_prim_ad_params';
 
 /* Herkunft von der Website primundus.de (Martin, 04.09.2026). Die Knöpfe dort
@@ -570,12 +572,22 @@ class Analytics {
 
   // Für den Lead-Submit: alles, was wir in dieser Session an Ad-Parametern
   // gesehen haben (sessionStorage überlebt die Wizard-Interaktion).
+  // Registry #200: Trägt die Sitzung keine Klick-ID, aber Googles Klick-Cookie
+  // eine gclid (früherer Anzeigenklick), geht sie als `gclid_cookie` mit — nur
+  // mit Marketing-Einwilligung. Eigener Schlüssel, damit der Lead für die
+  // Kanal-Zählung nicht zum Google-Lead wird; nur der Offline-Upload nutzt ihn.
   getAdParams(): AdParams {
+    let params: AdParams = {};
     try {
-      return JSON.parse(sessionStorage.getItem(AD_PARAMS_KEY) || '{}');
+      params = JSON.parse(sessionStorage.getItem(AD_PARAMS_KEY) || '{}');
     } catch {
-      return {};
+      params = {};
     }
+    if (!params.gclid && !params.wbraid && !params.gbraid && cookieConsent.hasCategory('marketing')) {
+      const gclid = gclidAusGclCookie(typeof document === 'undefined' ? null : document.cookie);
+      if (gclid) params = { ...params, gclid_cookie: gclid };
+    }
+    return params;
   }
 
   // Letzte Events vor einer harten Navigation (Bug #33): der Sofort-Redirect
