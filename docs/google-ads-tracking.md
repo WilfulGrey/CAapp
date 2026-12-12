@@ -4,6 +4,27 @@ Stand 14.08.2026 (SEA-Lauf 1, Bug #33). Ziel: Ads-Traffic von Organik
 trennen und Google echte Leads als Conversions zurückmelden, damit Smart
 Bidding auf Leads statt Klicks optimiert.
 
+> **Aktueller Kontostand (Martin, 12.12.2026, Registry #200) — vor allem anderen lesen:**
+>
+> - **Endziel ist das gespeicherte Patientenprofil** (`patient_data_saved`).
+>   Kette bei Google: Klick → Kostenrechner-Anfrage → Profil gespeichert.
+>   Buchungen und alles danach zählen für die Steuerung NICHT (zu viele
+>   Faktoren, die wir selbst beeinflussen) — nicht als Ziel vorschlagen.
+> - **Zwei Suchkampagnen, zwei Gebotsziele** (Kampagnenziele im Konto, seit
+>   Ende November 2026): eine bietet auf **„Qualifizierter Lead
+>   (Patientendaten)“** (= Profil gespeichert, Offline-Upload unten), die
+>   andere auf **„DE – Angebot angefordert“** (= Anfrage, GTM-Tag). Welche
+>   Kampagne welches Ziel hat, steht im Konto (Ziele → Kampagnenziele) — vor
+>   einer Aussage dazu dort nachsehen. Die Angaben „secondary“ unten sind
+>   Stand August und für das Profil-Ziel überholt.
+> - Google ordnet jedes hochgeladene Profil über die Klick-ID dem Klick und
+>   damit der richtigen Kampagne zu. Damit die Profil-Kampagne ihr Signal
+>   schnell, vollständig und sauber bekommt (Registry #200): Upload **alle
+>   3 Stunden** statt täglich, **Testanfragen** gehen nie raus, und ohne
+>   Klick-ID in der Anfrage gilt die gclid aus Googles Klick-Cookie `_gcl_aw`
+>   (`leads.gclid_cookie`, nur mit Marketing-Einwilligung; Abschnitt
+>   „Klick-ID aus dem Klick-Cookie“ unten).
+
 ## Was der Code bereits kann (nach PR „SEA-Tracking")
 
 | Baustein | Wo | Status |
@@ -97,19 +118,21 @@ Anstieg — bei Vergleichen berücksichtigen).
 > request-level GRANTED (Cookie-Banner-gedeckt).
 
 Läuft ohne manuelles Zutun: Edge Function
-`supabase/functions/upload-offline-conversions` (Cron täglich 06:20 UTC,
-Migration `20260814121000`) lädt das jeweils ERSTE `patient_data_saved`
-jedes Leads mit Klick-ID (gclid > wbraid > gbraid) per
+`supabase/functions/upload-offline-conversions` (Cron alle 3 Stunden,
+xx:20 UTC, seit Registry #200 — vorher täglich 06:20 UTC; Migrationen
+`20260814121000`, `20261212120000`) lädt das jeweils ERSTE `patient_data_saved`
+jedes Leads mit Klick-ID (gclid > wbraid > gbraid, ersatzweise `gclid_cookie`)
+ohne Testanfragen (`_shared/echterLead.ts`, dieselbe Regel wie der
+Morgenbericht) per
 Data-Manager-API (`events:ingest`) in die Conversion-Aktion
 **„Qualifizierter Lead (Patientendaten)"**
 (`customers/9240286999/conversionActions/7720728390`, type UPLOAD_CLICKS,
 category QUALIFIED_LEAD, ONE_PER_CLICK, 90-Tage-Fenster — angelegt
 14.08.2026 via API). Details:
 
-- **Secondary** (`primaryForGoal=false`): erscheint in Berichten
-  („Alle Conversions"), beeinflusst Smart Bidding NICHT. Primär schalten
-  ist eine bewusste Bidding-Entscheidung (Google Ads → Ziele), erst nach
-  2–3 Wochen Datenlage.
+- ~~Secondary~~ **Seit Ende November 2026 Gebotsziel einer der beiden
+  Suchkampagnen** (Kampagnenziel, Martin 12.12.2026; siehe Kasten oben). Bis
+  dahin secondary (`primaryForGoal=false`, nur Berichte).
 - Conversion-Wert = **fest 90 €** je Profil (Martins Staffelung: Profil 90, Buchung 250;
   Env `GOOGLE_ADS_QUALIFIED_LEAD_VALUE_EUR`). Bis 03.09. ging der Monats-Bruttopreis
   mit (~2.800 € je Profil) — heute folgenlos, weil Max. Conversions den Wert nicht
@@ -117,8 +140,22 @@ category QUALIFIED_LEAD, ONE_PER_CLICK, 90-Tage-Fenster — angelegt
   Bestell-ID = `lead_id` (Google-seitige Dedup).
 - Status je Lead in `offline_conversion_uploads` (uploaded /
   permanent_failure mit Fehlercode); Leads ohne Zeile = offen, werden
-  täglich erneut versucht (z. B. TOO_RECENT_CLICK). 6h-Mindestabstand
-  zum Event ist eingebaut.
+  beim nächsten Lauf (alle 3 h) erneut versucht (z. B. TOO_RECENT_CLICK).
+  6h-Mindestabstand zum Event ist eingebaut — ein Profil ist damit spätestens
+  nach gut 9 h bei Google (vorher bis zu 30 h). Der Wächter im Morgenbericht
+  (`fetchUploadHealth`) schlägt ab 12 h Wartezeit Alarm (vorher 32 h).
+- **Klick-ID aus dem Klick-Cookie (Registry #200):** Die Klick-ID der
+  Anfrage hält nur die Browser-Sitzung (`sessionStorage`). Wer auf die
+  Anzeige klickt, geht und später direkt oder über primundus.de anfragt,
+  kam bisher ohne Klick-ID an — sein Profil erreichte die Kampagne nie. Jetzt
+  liest der Rechner in dem Fall Googles eigenes Cookie `_gcl_aw`
+  (`GCL.<Zeit>.<gclid>`, 90 Tage, legt der Google-Tag nur mit Einwilligung an)
+  — und nur, wenn unser Banner Marketing erlaubt (`lib/gcl-cookie.ts`,
+  `analytics.getAdParams`). Gespeichert in der **eigenen Spalte
+  `leads.gclid_cookie`** (eigenes best-effort Update in
+  `angebot-anfordern`), NICHT in `gclid`: Die Kanal-Zählung (Morgenbericht,
+  Budgetplan: „Lead mit gclid = Google“) bleibt dadurch gleich. Der Upload
+  nimmt `gclid_cookie` nur, wenn die Anfrage keine eigene Klick-ID trägt.
 - Secrets (nur Prod) liegen im **Supabase Vault**
   (`google_ads_developer_token`, `google_oauth_client_id/_secret`,
   `google_oauth_refresh_token`), gelesen über die service_role-only RPC

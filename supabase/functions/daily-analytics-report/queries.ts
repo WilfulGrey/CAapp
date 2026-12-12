@@ -3,6 +3,7 @@
 // Zeitraum wird via Berlin-Tagesgrenzen berechnet (Helper unten).
 
 import { type SupabaseClient } from "npm:@supabase/supabase-js@2.57.4";
+import { isRealLead, istTestAnfrage } from "../_shared/echterLead.ts";
 
 // Test-Lead-Filter: gleicher Set wie das Live-Dashboard (/api/analytics/stats).
 // Wendet sich auf vorname / nachname / email an, damit interne QA-Submits
@@ -38,22 +39,8 @@ export function portalPreis(source: string | null | undefined): number {
   return PORTAL_PREISE[s.slice("portal:".length)] ?? 0;
 }
 
-export function isRealLead(lead: { vorname?: string | null; nachname?: string | null; email?: string | null } | null | undefined): boolean {
-  if (!lead) return false;
-  const v = (lead.vorname ?? "").toLowerCase();
-  const n = (lead.nachname ?? "").toLowerCase();
-  const e = (lead.email ?? "").toLowerCase();
-  if (v.includes("test")) return false;
-  if (n.includes("test")) return false;
-  if (e.includes("test")) return false;
-  if (e.includes("mailinator")) return false;
-  if (e.includes("example.com")) return false;
-  if (e.includes("wyzzi")) return false;
-  if (e.includes("mamamia")) return false;
-  // Registry #179: interne Adressen wie im Morgenbericht „SEO & SEA“ (beide Mails zählen gleich)
-  if (e.includes("@primundus.de")) return false;
-  return true;
-}
+// Regel für echte Anfragen: EINE Stelle für Morgenbericht und Google-Upload (Registry #200).
+export { isRealLead };
 
 /* Registry #179 (Martin 01.12.2026: „in beiden Mails gleich zählen“): Kanal einer Anfrage, dieselbe Regel wie
    die Leiter im Morgenbericht (seo-reports/morgenbericht.py, kanal_von). utm_source Facebook/Instagram zuerst,
@@ -896,13 +883,15 @@ export async function fetchBuchungHealth(supabase: SupabaseClient): Promise<Buch
 // Upload — egal ob Probelauf, Cron aus, Google-Zugang tot oder Funktion kaputt.
 // Die Auswahl spiegelt `upload-offline-conversions/index.ts`: erstes
 // patient_data_saved bzw. erste Annahme je Lead in 90 Tagen, Lead mit
-// gclid/wbraid/gbraid, noch ohne Zeile in der Statustabelle. Ändert sich die
-// Auswahl dort, gehört sie hier mit.
+// gclid/wbraid/gbraid oder gclid_cookie, keine Testanfrage (`istTestAnfrage`,
+// Registry #200), noch ohne Zeile in der Statustabelle. Ändert sich die Auswahl
+// dort, gehört sie hier mit.
 //
-// 32 h: Der Upload läuft täglich 06:20 UTC und nimmt nur, was mindestens 6 h alt
-// ist. Ein Profil von 00:21 UTC geht erst am Folgetag raus; der Bericht um
-// 06:00 UTC sieht es dann mit knapp 30 h. Was älter ist, ist liegen geblieben.
-export const UPLOAD_ALARM_STUNDEN = 32;
+// 12 h: Der Upload läuft seit Registry #200 alle 3 h (xx:20 UTC) und nimmt nur,
+// was mindestens 6 h alt ist — ein Profil ist spätestens nach gut 9 h bei Google.
+// 12 h lassen einen ausgefallenen Lauf zu; was älter ist, ist liegen geblieben.
+// (Bis #200: täglicher Upload, Grenze 32 h.)
+export const UPLOAD_ALARM_STUNDEN = 12;
 const UPLOAD_FENSTER_TAGE = 90;
 
 export interface UploadHealth {
@@ -937,6 +926,14 @@ export function wartendeUploads(
     if (Number.isFinite(stunden) && stunden > grenzeStunden) alter.push(Math.floor(stunden));
   }
   return alter;
+}
+
+/** Würde `upload-offline-conversions` diesen Lead hochladen? Klick-ID da (auch aus dem
+ *  Klick-Cookie, `gclid_cookie`) und keine Testanfrage — Spiegel von `klickIdsVomLead`
+ *  + `istTestAnfrage` im Upload (Registry #200). */
+export function wirdHochgeladen(l: Record<string, unknown>): boolean {
+  if (!(l.gclid || l.wbraid || l.gbraid || l.gclid_cookie)) return false;
+  return !istTestAnfrage(l as { ist_test?: boolean | null; vorname?: string | null; nachname?: string | null; email?: string | null });
 }
 
 type Seite = { data: unknown[] | null; error: { message: string } | null };
@@ -982,10 +979,11 @@ export async function fetchUploadHealth(supabase: SupabaseClient): Promise<Uploa
     ])];
     const mitKlickId = new Set<string>();
     for (let i = 0; i < offen.length; i += 100) {
-      const { data, error } = await supabase.from("leads").select("id, gclid, wbraid, gbraid").in("id", offen.slice(i, i + 100));
+      const { data, error } = await supabase.from("leads")
+        .select("id, gclid, wbraid, gbraid, gclid_cookie, ist_test, email, vorname, nachname").in("id", offen.slice(i, i + 100));
       if (error) throw new Error(error.message);
       for (const l of (data ?? []) as Array<Record<string, unknown>>) {
-        if (l.gclid || l.wbraid || l.gbraid) mitKlickId.add(String(l.id));
+        if (wirdHochgeladen(l)) mitKlickId.add(String(l.id));
       }
     }
 

@@ -243,6 +243,27 @@ async function handlePost(request: NextRequest) {
       }
     }
 
+    // Klick-ID aus Googles Klick-Cookie (Registry #200): nur wenn die Sitzung selbst keine trägt — der
+    // Client schickt sie nur mit Marketing-Einwilligung. Eigene Spalte `gclid_cookie` (Kanal-Zählung bleibt),
+    // eigenes best-effort Update: fehlt die Spalte noch, darf das die Klick-IDs oben nicht mitreißen.
+    const gclidCookie = adParams && typeof adParams === 'object' ? adParams.gclid_cookie : undefined;
+    if (
+      typeof gclidCookie === 'string' && /^[A-Za-z0-9_-]{10,200}$/.test(gclidCookie)
+      && !clickIds.gclid && !clickIds.wbraid && !clickIds.gbraid
+    ) {
+      try {
+        const { error: cookieIdError } = await supabase
+          .from('leads')
+          .update({ gclid_cookie: gclidCookie })
+          .eq('id', lead.id);
+        if (cookieIdError) {
+          console.error('gclid aus Klick-Cookie nicht gespeichert (Lead existiert trotzdem):', cookieIdError.message);
+        }
+      } catch (e) {
+        console.error('gclid aus Klick-Cookie nicht gespeichert (Lead existiert trotzdem):', e instanceof Error ? e.message : String(e));
+      }
+    }
+
     // Einstieg auf primundus.de (Registry #120): erste Seite und Herkunft des Besuchs, zu JEDER Absendung —
     // auch beim Duplikat, dessen Lead die erste Quelle behält. Best-effort: darf die Anfrage nie blockieren.
     // Karte auf /live (Registry #196): welche Kraft die Familie angefragt hat — zu jeder Absendung, best-effort.

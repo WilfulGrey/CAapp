@@ -1,15 +1,20 @@
 // Supabase Edge Function: upload-offline-conversions
-// Täglich von pg_cron getriggert (Migration
-// 20260814121000_setup_upload_offline_conversions_cron.sql). Lädt ZWEI
-// Offline-Conversion-Arten in Google Ads hoch (beide secondary; beeinflussen
-// Smart Bidding erst, wenn Martin sie primär schaltet):
+// Alle 3 Stunden (xx:20 UTC) von pg_cron getriggert — bis Registry #200 täglich
+// (Migrationen 20260814121000_setup_upload_offline_conversions_cron.sql,
+// 20261212120000_google_profil_signal.sql). Lädt ZWEI Offline-Conversion-Arten
+// in Google Ads hoch:
 //   1. „Qualifizierter Lead" — erstes patient_data_saved je Lead
-//      (Aktion 7720728390, Status: offline_conversion_uploads)
+//      (Aktion 7720728390, Status: offline_conversion_uploads). Das Endziel:
+//      Seit Ende November 2026 bietet eine der beiden Suchkampagnen auf dieses
+//      Ziel (Kampagnenziel im Konto, Martin 12.12.2026), die andere auf die
+//      Anfrage („DE – Angebot angefordert"). Darum zählt hier jede Stunde.
 //   2. „Kunde gebucht" — ERSTE lead_application_acceptances-Zeile je Lead,
 //      fixer Wert 250 € (Aktion 7728914324, Status:
-//      offline_booking_uploads; seit 21.08.2026 — Ziel: wertbasiertes
-//      Bidding auf Bucher statt Profil-Ausfüller)
-// Lead trägt gclid/wbraid/gbraid aus PR #444. Doku: docs/google-ads-tracking.md.
+//      offline_booking_uploads; seit 21.08.2026; secondary, nur Bericht —
+//      für die Steuerung zählt das Profil, Martin 12.12.2026)
+// Lead trägt gclid/wbraid/gbraid aus PR #444, ersatzweise gclid_cookie
+// (Registry #200). Testanfragen (`istTestAnfrage`, gleiche Regel wie der
+// Morgenbericht) gehen nie raus. Doku: docs/google-ads-tracking.md.
 //
 // Verhalten:
 //   - Ohne Google-Secrets (z. B. Staging): 200 {skipped} — bewusst inert.
@@ -27,9 +32,11 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import {
   buildDmEvent,
   isOldEnough,
+  klickIdsVomLead,
   pickClickId,
   type QualifiedLeadCandidate,
 } from "./conversions.ts";
+import { istTestAnfrage } from "../_shared/echterLead.ts";
 import {
   BOOKING_ACTION_ID,
   BOOKING_DESTINATION,
@@ -138,7 +145,7 @@ Deno.serve(async (req: Request) => {
   for (let i = 0; i < ids.length; i += 100) {
     const { data: chunk, error: leadErr } = await supabase
       .from("leads")
-      .select("id, gclid, wbraid, gbraid")
+      .select("id, gclid, wbraid, gbraid, gclid_cookie, ist_test, email, vorname, nachname")
       .in("id", ids.slice(i, i + 100));
     if (leadErr) return json(500, { error: `leads query: ${leadErr.message}` });
     leads.push(...(chunk ?? []));
@@ -148,14 +155,17 @@ Deno.serve(async (req: Request) => {
   const candidates: QualifiedLeadCandidate[] = [];
   let noClickId = 0;
   let tooFresh = 0;
+  let testLeads = 0;
   for (const l of leads) {
+    if (istTestAnfrage(l)) {
+      testLeads++; // Testanfrage — nie zu Google (Registry #200)
+      continue;
+    }
     const conversionAt = firstSaved.get(l.id)!;
     const cand: QualifiedLeadCandidate = {
       leadId: l.id,
       conversionAt,
-      gclid: l.gclid ?? null,
-      wbraid: l.wbraid ?? null,
-      gbraid: l.gbraid ?? null,
+      ...klickIdsVomLead(l),
       value: QUALIFIED_LEAD_VALUE_EUR,
     };
     if (!pickClickId(cand)) {
@@ -193,7 +203,7 @@ Deno.serve(async (req: Request) => {
   for (let i = 0; i < bookingIds.length; i += 100) {
     const { data: chunk, error: leadErr } = await supabase
       .from("leads")
-      .select("id, gclid, wbraid, gbraid")
+      .select("id, gclid, wbraid, gbraid, gclid_cookie, ist_test, email, vorname, nachname")
       .in("id", bookingIds.slice(i, i + 100));
     if (leadErr) return json(500, { error: `booking leads query: ${leadErr.message}` });
     bookingLeads.push(...(chunk ?? []));
@@ -201,13 +211,16 @@ Deno.serve(async (req: Request) => {
   const bookingCandidates: QualifiedLeadCandidate[] = [];
   let bookingNoClickId = 0;
   let bookingTooFresh = 0;
+  let bookingTestLeads = 0;
   for (const l of bookingLeads) {
+    if (istTestAnfrage(l)) {
+      bookingTestLeads++;
+      continue;
+    }
     const cand: QualifiedLeadCandidate = {
       leadId: l.id,
       conversionAt: firstBooked.get(l.id)!,
-      gclid: l.gclid ?? null,
-      wbraid: l.wbraid ?? null,
-      gbraid: l.gbraid ?? null,
+      ...klickIdsVomLead(l),
       value: BOOKING_VALUE_EUR,
     };
     if (!pickClickId(cand)) {
@@ -228,10 +241,12 @@ Deno.serve(async (req: Request) => {
       uploaded: 0,
       withoutClickId: noClickId,
       deferredTooFresh: tooFresh,
+      testLeads,
       bookingCandidates: bookingCandidates.length,
       bookingUploaded: 0,
       bookingWithoutClickId: bookingNoClickId,
       bookingDeferredTooFresh: bookingTooFresh,
+      bookingTestLeads,
     });
   }
 
@@ -414,6 +429,7 @@ Deno.serve(async (req: Request) => {
     retriableFailures: retriable,
     withoutClickId: noClickId,
     deferredTooFresh: tooFresh,
+    testLeads,
     bookings: {
       candidates: bookingCandidates.length,
       uploaded: bookingUploaded,
@@ -421,6 +437,7 @@ Deno.serve(async (req: Request) => {
       retriableFailures: bookingRetriable,
       withoutClickId: bookingNoClickId,
       deferredTooFresh: bookingTooFresh,
+      testLeads: bookingTestLeads,
       persisted: bookingPersisted,
       persistError: bookingPersistError,
     },
