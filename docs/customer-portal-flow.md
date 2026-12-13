@@ -538,6 +538,7 @@ gclid                 text NULL               -- Google-Klick-ID z landing-URL
 email_cc              text NULL               -- Zweite Empfängeradresse (CC) für ALLE Kundenmails; Pflege im SA-Portal (Kontakt-Sync) + CAapp-Admin. Nie Teil der Identität (kein Dedupe, kein mamamia-Feld). lib/empfaenger.ts
 telefon_2             text NULL               -- Zweite Telefonnummer (Portal-Leads: Festnetz+Mobil aus dem HTML-Teil der Pflegehilfe-Mail, Registry #56). Nur bei uns (Admin Kostenrechner) — mamamia kennt EINE Nummer. Eingang setzt, löscht nie; leeren = Admin. docs/portal-leads.md
 wbraid, gbraid        text NULL               -- iOS-Varianty klick-ID
+gclid_cookie          text NULL               -- gclid z ciasteczka Google `_gcl_aw` (tylko z Marketing-Einwilligung, tylko gdy zapytanie nie niesie własnej klick-ID); wyłącznie dla upload-offline-conversions, NIE dla zliczania kanałów. Registry #200, migracja 20261212120000
 ```
 
 **Klick-IDs (Bug #33):** `MultiStepForm` schickt beim Submit
@@ -548,7 +549,11 @@ wbraid, gbraid        text NULL               -- iOS-Varianty klick-ID
 scheitert nie an fehlenden Spalten, Re-Submit mit neuer Klick-ID
 überschreibt (letzter Klick gewinnt). Zweck: Offline-Conversion-Import
 qualifizierter Leads zu Google Ads — Setup-Anleitung in
-[google-ads-tracking.md](google-ads-tracking.md).
+[google-ads-tracking.md](google-ads-tracking.md). **Od Registry #200:** gdy sesja
+nie ma klick-ID, a baner pozwala na marketing, `analytics.getAdParams` dokłada
+`gclid_cookie` z ciasteczka Google `_gcl_aw` (`lib/gcl-cookie.ts`); route pisze je
+OSOBNYM best-effort update do `leads.gclid_cookie` (brak kolumny nie rusza
+`gclid`), tylko gdy zapytanie nie niesie `gclid`/`wbraid`/`gbraid`.
 
 **Status `folge_einsatz` (Bug #25):** ustawiany WYŁĄCZNIE przez fazę discovery
 crona detect — lead z zamkniętym statusem (`vertrag_abgeschlossen` /
