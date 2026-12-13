@@ -171,7 +171,9 @@ jobs:
         if: github.event.inputs.deploy_caapp_function != '' || github.event.inputs.deploy_kostenrechner_function != ''
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          # Fest statt latest (13.12.2026): 3.6.0 lehnte [inbucket] in config.toml ab und
+          # verlangt ohne Terminal --yes — „latest“ hatte damit jeden Deploy still gebrochen.
+          version: 3.6.0
 
       - name: Deploy CAapp edge function to PROD
         if: github.event.inputs.deploy_caapp_function != ''
@@ -182,7 +184,7 @@ jobs:
             exit 1
           fi
           echo "::group::Deploying $FN → PROD ($PROJECT_REF)"
-          supabase functions deploy "$FN" --project-ref "$PROJECT_REF"
+          supabase functions deploy "$FN" --project-ref "$PROJECT_REF" --yes
           echo "::endgroup::"
 
       - name: Deploy kostenrechner edge function to PROD
@@ -201,5 +203,5 @@ jobs:
           cp -r "project 3/supabase/functions" /tmp/kr-deploy/supabase/
           cd /tmp/kr-deploy
           echo "::group::Deploying $FN → PROD ($PROJECT_REF)"
-          supabase functions deploy "$FN" --project-ref "$PROJECT_REF"
+          supabase functions deploy "$FN" --project-ref "$PROJECT_REF" --yes
           echo "::endgroup::"

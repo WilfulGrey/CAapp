@@ -265,7 +265,9 @@ jobs:
       - uses: supabase/setup-cli@v1
         if: steps.changed.outputs.skip != 'true'
         with:
-          version: latest
+          # Fest statt latest (13.12.2026): 3.6.0 lehnte [inbucket] in config.toml ab und
+          # verlangt ohne Terminal --yes — „latest“ hatte damit jeden Deploy still gebrochen.
+          version: 3.6.0
 
       # Tylko funkcje istniejące w repo-root supabase/functions/.
       - name: Deploy functions to STAGING
@@ -280,7 +282,7 @@ jobs:
           fi
           for fn in mamamia-proxy onboard-to-mamamia detect-caregiver-events daily-analytics-report sync-acceptance kraefte-vorschau; do
             echo "::group::Deploying $fn → staging ($STAGING_REF)"
-            supabase functions deploy "$fn" --project-ref "$STAGING_REF"
+            supabase functions deploy "$fn" --project-ref "$STAGING_REF" --yes
             echo "::endgroup::"
           done
 
@@ -316,7 +318,9 @@ jobs:
       - uses: supabase/setup-cli@v1
         if: steps.changed.outputs.skip != 'true'
         with:
-          version: latest
+          # Fest statt latest (13.12.2026): 3.6.0 lehnte [inbucket] in config.toml ab und
+          # verlangt ohne Terminal --yes — „latest“ hatte damit jeden Deploy still gebrochen.
+          version: 3.6.0
 
       - name: Deploy kostenrechner functions to STAGING
         if: steps.changed.outputs.skip != 'true'
@@ -338,6 +342,6 @@ jobs:
           cd /tmp/kr-deploy
           for fn in chat-ai schedule-email send-scheduled-emails; do
             echo "::group::Deploying $fn → staging ($STAGING_REF)"
-            supabase functions deploy "$fn" --project-ref "$STAGING_REF"
+            supabase functions deploy "$fn" --project-ref "$STAGING_REF" --yes
             echo "::endgroup::"
           done
