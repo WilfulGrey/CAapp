@@ -266,10 +266,13 @@ identisch zum Formular:
   bewusster PR nach Messketten-Abnahme durch SEA. `noindex` bleibt auch
   danach (Kampagnen-Seite).
 
-## Zielseiten je Suchabsicht (Entwurf 11.12.2026, Zweig `feat/ads-zielseiten-2026-12`, NICHT live)
+## Zielseiten je Suchabsicht (Registry #203, Plan 11.12.2026)
 
 Phase 2 des Ads-Plans vom 11.12.2026 (`seo-reports/analysen/ads-plan-2026-12/`). Vier Adressen rendern die Rechner-Startseite
 (`components/calculator/Startseite.tsx`) mit eigenem Thema; `/` rendert denselben Baustein ohne Thema, im HTML unverändert.
+Die Seiten sind mit dem Merge erreichbar; Anzeigen zeigen erst nach eigenem Go im Konto auf diese Pfade (Plan Phase 2,
+Schritt 1: neue RSA je Gruppe zusätzlich, bisherige Anzeigen bleiben auf `/`). Änderungen an der Startseite gehören seither
+in `Startseite.tsx`, nicht mehr in `app/page.tsx`.
 
 | Pfad | Thema | gedachte Anzeigengruppe |
 |---|---|---|
@@ -291,3 +294,5 @@ Phase 2 des Ads-Plans vom 11.12.2026 (`seo-reports/analysen/ads-plan-2026-12/`).
   `analytics_sessions.landing_page` = Pfad der Zielseite. Anfragen je Thema über `landing_page` bzw. `utm_content` →
   Anzeige → finale URL. Der anonyme Zähler `wizard_zaehler` kennt das Thema nicht.
 - **Test:** `src/__tests__/zielseiten.test.ts`.
+- **Rückweg:** zuerst die Anzeigen mit den neuen finalen URLs pausieren oder auf `/` stellen, dann den Merge-Commit
+  revertieren. Umgekehrt laufen bezahlte Klicks auf 404.
