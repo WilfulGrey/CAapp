@@ -96,7 +96,7 @@ passiert nichts. Wortlaut: `META_LEAD_TEXTE` in
 | | |
 |---|---|
 | Tabelle | `fb_leads` — Migration `supabase/migrations/20261125120000_fb_leads.sql` (RLS ohne Policies) |
-| Cron | `supabase/migrations/20261125120100_setup_meta_leads_cron.sql` (jede Minute; lag bis zur Freigabe am 27.11.2026 in `supabase/nach-freigabe/`) |
+| Cron | `supabase/migrations/20261125120100_setup_meta_leads_cron.sql` (seit 14.12.2026 alle 5 Minuten, Migration `20261214160000_crony_porzadki.sql`; vorher jede Minute; lag bis zur Freigabe am 27.11.2026 in `supabase/nach-freigabe/`) |
 | Route | `project 3/app/api/cron/meta-leads/route.ts` |
 | Zugang | Env `META_PAGE_ID` + `META_PAGE_TOKEN` (Render) ODER Supabase-Vault `meta_page_id` + `meta_page_token` über RPC `get_meta_leads_secrets` (Migration `20261127190000`, nur service_role). Prod nutzt den Vault, weil die Render-Env des Prod-Kostenrechners nicht in Martins Render-Zugang liegt. Optional `META_LEADS_TO` (Standard info@primundus.de), `META_GRAPH_URL` nur für Tests |
 | Test | `src/__tests__/metaLeads.test.ts` |

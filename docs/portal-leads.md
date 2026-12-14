@@ -11,7 +11,7 @@ Postfach). Beide enden im selben `POST /api/portal-lead`.
 ## Der Weg einer Anfrage
 
 ```
-                         pg_cron (jede Minute, Supabase)
+                         pg_cron (alle 5 Minuten, Supabase)
                          POST /api/portal-abholen (Bearer)
                          app/api/portal-abholen/route.ts
                      ┌───────────────┴────────────────┐
@@ -70,10 +70,12 @@ die Antwort auf „kommt da eigentlich was an?" — ein fehlender Reiter ließe
 offen, ob nichts ankam oder der Abholer steht. Gerade beim Scharfschalten
 die wichtigere Auskunft.
 
-## Takt: jede Minute
+## Takt: alle 5 Minuten
 
 Das Portal gibt dieselbe Anfrage an **bis zu drei Anbieter gleichzeitig**.
-Wer zuerst antwortet, gewinnt — deshalb der enge Takt. Eine Minute fällt
+Wer zuerst antwortet, gewinnt. Bis 14.12.2026 lief der Abholer deshalb jede
+Minute; seitdem alle 5 Minuten (Entscheidung Michał, Migration
+`20261214160000_crony_porzadki.sql`, Registry #203). Fünf Minuten fallen
 gegenüber einem Menschen, der die Mail liest und zurückruft, nicht ins
 Gewicht.
 
