@@ -77,6 +77,23 @@ jobs:
         working-directory: supabase/functions/openai-conversions
         run: deno task test
 
+  # Rückmeldung an Meta (Registry #202, docs/meta-ads-tracking.md): pure Logik
+  # aus capi.ts (Stufen, Verknüpfung, Zeitfenster, Lead-ID als Zahl, Fehler-
+  # Einteilung). Kein required check, läuft auf jedem PR.
+  deno-meta-conversions:
+    name: deno tests (meta-conversions)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: "v2.x"
+
+      - name: Run meta-conversions tests
+        working-directory: supabase/functions/meta-conversions
+        run: deno task test
+
   deno-kraefte-vorschau:
     name: deno tests (kraefte-vorschau)
     runs-on: ubuntu-latest

@@ -1,6 +1,6 @@
 # Meta Ads (Facebook und Instagram) — Messkette
 
-Stand: 23.11.2026. Schwesterdokument zu [openai-ads-tracking.md](openai-ads-tracking.md)
+Stand: 14.12.2026. Schwesterdokument zu [openai-ads-tracking.md](openai-ads-tracking.md)
 und [google-ads-tracking.md](google-ads-tracking.md).
 
 ## Was läuft
@@ -54,6 +54,10 @@ Einwilligung wird `fbevents.js` **gar nicht geholt** — es setzt beim Start
 - `Lead` nach abgeschickter Anfrage: `{ value: 20, currency: 'EUR' }`, `eventID`
   = leadId. Wert = feste Staffelung aus `lib/oaiq.ts` (`WERT_ANFRAGE_EUR`), in
   **ganzen Euro** (anders als OpenAI, das Cent erwartet).
+- Seit Registry #202 zusätzlich vom Server (Conversions API, Edge Function
+  `meta-conversions`): die Stufen der Formular-Leads und für Klick-Leads mit
+  Einwilligung `Lead` + `CompleteRegistration` (= Profil gespeichert) — siehe
+  §„Rückmeldung an Meta“ unten.
 
 Nicht an Meta: Antworten aus dem Rechner (Pflegegrad, Mobilität, Nacht sind
 Gesundheitsangaben), Name, E-Mail, Telefon, Preis. `autoConfig` ist aus, damit
@@ -132,10 +136,77 @@ entsteht auch bei Fehler). So lässt sich zählen, welche Formular-Leads bis zum
 Reihenfolge beim Ausrollen: Migration ZUERST (sonst scheitert das Einfügen neuer Leads an
 der fehlenden Spalte `rechner_token`), dann Merge.
 
+## Rückmeldung an Meta: Kostenrechner und Profil (Registry #202, seit 14.12.2026)
+
+Martin 12./13.12.2026: Meta soll wie Google lernen, welche Leute bis zum
+Kostenrechner und zum gespeicherten Patientenprofil kommen („Nur Lead, dann
+Kostenrechner und dann Profil ausgefüllt. Das reicht.“). Buchungen gehen NICHT an
+Meta. Die Edge Function `meta-conversions` läuft alle 30 Minuten (xx:07 und xx:37,
+pg_cron, nur Prod) und meldet über die Conversions API an den Datensatz
+`2358395084910089` — jedes Ereignis einzeln, jedes nur einmal
+(`meta_conversion_uploads`). An Kampagnen, Budgets und Gebotszielen ändert sie
+nichts: Meta bekommt nur zusätzliche Signale, die Lernphase bleibt unberührt.
+
+**1. Formular-Leads (Sofortformular) — „Conversion Leads“.** Je Kontakt aus
+`fb_leads` drei Stufen, jede als CRM-Ereignis mit NUR der Lead-ID von Meta
+(`user_data.lead_id`, `action_source: system_generated`,
+`custom_data.event_source: crm`, `lead_event_source: Primundus Kostenrechner`):
+
+| Stufe (`event_name`) | Zeitpunkt |
+|---|---|
+| `Formular-Lead` | Eingang des Formulars (`created_time`) |
+| `Kostenrechner ausgefuellt` | Anfrage derselben Person: fester Link `fb_leads.lead_id` (Knopf der Bestätigungsmail, ab dem Klick `rechner_at`), sonst gleiche E-Mail, sonst gleiche Telefonnummer (letzte 9 Ziffern) — erste echte Anfrage NACH dem Formular, höchstens 45 Tage später (gleiche Regel wie der Morgenbericht) |
+| `Profil gespeichert` | erstes `patient_data_saved` dieser Anfrage |
+
+Keine Personendaten: Meta kennt die Person schon aus dem eigenen Formular. Die
+Lead-ID (bis 17 Stellen) wird als JSON-Zahl Ziffer für Ziffer geschrieben
+(`eventsBody`), eine JS-Zahl würde sie runden.
+
+**2. Klick-Leads (Anzeige → Kostenrechner) — Web-Ereignisse.** Mit
+Marketing-Einwilligung liest der Rechner Metas eigene Cookies `_fbc`
+(Anzeigenklick) und `_fbp` (Browser) und schickt sie mit der Anfrage
+(`lib/meta-klick.ts`, `analytics.getAdParams`); die Route speichert sie mit dem
+User-Agent in `leads.meta_fbc` / `meta_fbp` / `meta_ua` (eigenes best-effort
+Update). Ohne Einwilligung gibt es die Cookies gar nicht (der Pixel lädt nicht) —
+dann geht für diesen Lead nichts an Meta.
+
+| Ereignis | Wann | `event_id` | Wert |
+|---|---|---|---|
+| `Lead` | Anfrage, nur bis 36 h danach | leadId = `eventID` des Pixels ⇒ Meta zählt einmal | 20 € |
+| `CompleteRegistration` | erstes `patient_data_saved` (Kundenportal, kein Pixel dort) | `profil-<leadId>` | 90 € (wie Google) |
+
+`user_data` = nur `fbc`, `fbp`, `client_user_agent` — keine E-Mail, kein Telefon,
+kein Name, keine IP.
+
+**Grenzen:** Meta nimmt Ereignisse nur bis 7 Tage zurück (wir: 6). Testanfragen
+(`istTestAnfrage`) und Testkontakte aus dem Lead-Ads-Testtool gehen nie raus.
+Vorläufige Fehler (Zugang abgelaufen, Rechte, Limit, Meta-Störung, Netz) bleiben
+offen und laufen beim nächsten Mal; ein ungültiges Ereignis wird als
+`permanent_failure` mit Meldung gemerkt.
+
+| | |
+|---|---|
+| Function | `supabase/functions/meta-conversions/{index,capi}.ts` |
+| Migration | `20261214120000_meta_profil_signal.sql` (Spalten, `meta_conversion_uploads`, RPC `get_meta_capi_secrets`, Cron nur Prod) |
+| Zugang | Vault `meta_capi_token` (Zugriffsschlüssel der Conversions API für den Datensatz, Events Manager → Datensatz → Einstellungen → Conversions API) über RPC `get_meta_capi_secrets`, oder Env `META_CAPI_TOKEN`. Ohne Zugang: 200 `{skipped}` |
+| Rechner | `project 3/lib/meta-klick.ts`, `lib/analytics.ts`, `app/api/angebot-anfordern/route.ts` |
+| Tests | `supabase/functions/meta-conversions/_tests/capi.test.ts`, `src/__tests__/metaKlick.test.ts` |
+
+Prüfen ohne Wirkung: `POST …/functions/v1/meta-conversions` mit
+`{"dryRun": true}` (zählt nur, geht auch ohne Zugang) oder
+`{"testEventCode": "TEST…"}` (Code aus Events Manager → „Ereignisse testen“;
+erscheint nur dort, nichts wird gemerkt).
+
+Ausrollen auf Prod: Migration (`scripts/apply-migrations.sh ycdwtrklpoqprabtwahi`),
+Function (`supabase functions deploy meta-conversions --project-ref ycdwtrklpoqprabtwahi --yes`),
+Zugang in den Vault, dann Merge (der Rechner speichert die Cookies erst ab Merge).
+Damit Meta auf „Profil gespeichert“ optimieren kann, wählt man die Stufe im Events
+Manager bzw. in der Kampagne — das ist eine Änderung am Werbekonto und braucht
+Martins Freigabe.
+
 ## Offen
 
-- **Server-Weg (Conversions API):** Meta hängt an jeden Anzeigenklick `fbclid`
-  an. Der Rechner speichert es heute nicht (`AD_PARAM_KEYS`). Für eine
-  Messung über die ca. 6 % mit Einwilligung hinaus wäre das der nächste
-  Schritt — wie `oppref`/`openai-conversions` (Registry #64), mit eigener
-  Datenschutzentscheidung.
+- **fbclid ohne Einwilligung:** Meta hängt an jeden Anzeigenklick `fbclid` an.
+  Der Rechner speichert es nicht (`AD_PARAM_KEYS`); der Server-Weg nutzt nur
+  `_fbc`/`_fbp`, also nur Besucher mit Marketing-Einwilligung. Mehr wäre eine
+  eigene Datenschutzentscheidung (wie `oppref`/`openai-conversions`, Registry #64).
