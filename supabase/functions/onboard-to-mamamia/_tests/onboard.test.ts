@@ -1241,6 +1241,35 @@ Deno.test("jobPreis (#113): gebuchter Job, gleicher Preis, ohne Anreise ⇒ nur 
   assertEquals((await jobPreisNachziehen(jobArgs(abgelehnt.fetch))).status, "aktualisiert");
 });
 
+Deno.test("jobPreis (#204): Entwurf — das gelesene \"hide\" geht nie zurück, sondern die Sichtbarkeit nach dem Speichern", async () => {
+  // Mamamia zeigt den Job eines Entwurfs immer als "hide" (beta, Job 34469).
+  const mitListe = fakeMamamia([JOB({ visibility: "hide" }), JOB_UPD]);
+  await jobPreisNachziehen({ ...jobArgs(mitListe.fetch), entwurf: true });
+  assertEquals(mitListe.requests[1].variables.visibility, "public_limited");
+  assertEquals(mitListe.requests[1].variables.visible_caregiver_agency_ids, [77]);
+
+  const ohneListe = fakeMamamia([JOB({ visibility: "hide", visible_caregiver_agencies: [] }), JOB_UPD]);
+  await jobPreisNachziehen({ ...jobArgs(ohneListe.fetch), entwurf: true });
+  assertEquals(ohneListe.requests[1].variables.visibility, "public");
+
+  // Aktiver Kunde mit verborgenem Job (im SA-Portal geschlossen): bleibt verborgen.
+  const aktiv = fakeMamamia([JOB({ visibility: "hide" }), JOB_UPD]);
+  await jobPreisNachziehen(jobArgs(aktiv.fetch));
+  assertEquals(aktiv.requests[1].variables.visibility, "hide");
+});
+
+Deno.test("resync (#204): Kunde draft ⇒ der Jobpreis-Resync schreibt kein \"hide\"", async () => {
+  _resetAgencyTokenCache();
+  const entwurf = readOf([P1]);
+  (entwurf.data.Customer as Record<string, unknown>).status = "draft";
+  const mm = fakeMamamia([LOGIN, entwurf, UPDATED, JOB({ visibility: "hide", visible_caregiver_agencies: [] }), JOB_UPD]);
+  await resyncCustomerFromLead({
+    lead: resyncLead({ weitere_personen: "ja" }), felder: ["weitere_personen"], budget: 2800, jobPreis: true,
+    secrets: SECRETS, fetchFn: mm.fetch,
+  });
+  assertEquals(mm.requests[4].variables.visibility, "public");
+});
+
 Deno.test("resync (#113): budget + jobPreis — erst der Kunde (#55), dann der Job; ohne jobPreis bleibt der Job unberührt", async () => {
   _resetAgencyTokenCache();
   const mm = fakeMamamia([LOGIN, readOf([P1]), UPDATED, JOB(), JOB_UPD]);

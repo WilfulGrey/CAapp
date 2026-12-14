@@ -1042,6 +1042,13 @@ Authorization: Bearer <SUPABASE_SERVICE_ROLE_KEY>          # Pflicht — sonst 4
   `id/customer_id/customer` und ohne nulls + nur der geänderte Key → `budget` ⇒
   `care_budget` + `monthly_salary`. Variablen nur bei `!== undefined` setzen (`null`
   würde gesendet). `pflegegrad` 0 ⇒ `care_level: null` („Keine").
+- **Jobpreis (`jobPreis`, Registry #113):** nach dem Kunden `UpdateJobOffer` als
+  Fetch-Merge, geändert wird nur `salary_offered`; die gelesene Sichtbarkeit und die
+  CGA-Liste gehen zurück. **Ausnahme Entwurf (Registry #204):** für einen Kunden
+  `draft` liefert Mamamia immer `visibility: "hide"` (die gewollte steht getrennt in
+  `temp_visibility`). Dann geht `public_limited` (mit CGA-Liste) bzw. `public` raus,
+  nie das gelesene `hide` — sonst bleibt der Job nach dem ersten Speichern des
+  Patientenbogens verborgen.
 - **Antworten:** 200 `{ customer_id, job_offer_id, resync: { patients_before,
   patients_after, removed_ids, felder } }` · 400 Kontrakt/nicht onboarded · 404 Lead
   unbekannt · 409 `{ error, patient_ids }` (>2 Patienten in MM + Per-Patient-Feld —
