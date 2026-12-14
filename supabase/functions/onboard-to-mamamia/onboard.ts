@@ -652,6 +652,7 @@ interface ResyncPatientRow {
 interface ResyncReadData {
   Customer: {
     id: number;
+    status?: string | null;
     equipments: Array<{ id: number }> | null;
     location_id: number | null;
     customer_contract: { location_id: number | null } | null;
@@ -665,7 +666,7 @@ interface ResyncReadData {
 const RESYNC_READ = /* GraphQL */ `
   query ResyncCustomer($id: Int!) {
     Customer(id: $id) {
-      id
+      id status
       equipments { id }
       location_id
       customer_contract { location_id }
@@ -737,7 +738,18 @@ const RESYNC_CUSTOMER = /* GraphQL */ `
    leert Mamamia die Liste (QA 02.09., Job 35894); departure_at nur, wenn
    gesetzt; description wird nicht gesendet (bleibt). Geändert wird nur
    salary_offered. Gebuchter Job (final_confirmation ohne rejected_at): nichts
-   anfassen — die Buchung hat ihren eigenen Preis. */
+   anfassen — die Buchung hat ihren eigenen Preis.
+
+   Registry #204 — Entwurf (Kunde `draft`, Bogen noch nie gespeichert): Mamamia
+   liefert für dessen Job IMMER visibility "hide" und merkt sich die gewollte
+   Sichtbarkeit getrennt (temp_visibility; beta 14.12.2026, Job 34469). Das
+   gelesene "hide" zurückzuschreiben überschreibt genau diesen Merker — nach dem
+   ersten Speichern des Bogens ist der Kunde `active`, der Job bleibt verborgen:
+   keine Agentur sieht ihn, Einladen scheitert mit „Unauthorized", das SA-Portal
+   sortiert ihn in die Historie (prod 14.12.2026, Kunde 12351). Für einen
+   Entwurf geht deshalb die Sichtbarkeit raus, die er nach dem Speichern haben
+   soll: mit CGA-Liste public_limited, sonst public (Regel wie
+   mamamia-proxy/wiederOeffnen.ts:jobOeffnenVariablen). */
 const RESYNC_JOB_READ = /* GraphQL */ `
   query ResyncJobRead($id: Int!) {
     JobOffer(id: $id) {
@@ -797,8 +809,10 @@ export async function jobPreisNachziehen(args: {
   token: string;
   endpoint: string;
   fetchFn: typeof fetch;
+  /** Kunde ist `draft` — siehe Registry #204 oben. */
+  entwurf?: boolean;
 }): Promise<JobPreisErgebnis> {
-  const { jobOfferId, preis, token, endpoint, fetchFn } = args;
+  const { jobOfferId, preis, token, endpoint, fetchFn, entwurf } = args;
   const job = (await mamamiaRequest<JobPreisRead>({
     endpoint, token, query: RESYNC_JOB_READ, variables: { id: jobOfferId }, fetchFn,
   })).JobOffer;
@@ -817,10 +831,15 @@ export async function jobPreisNachziehen(args: {
     salary_offered: preis,
     salary_commission: job.salary_commission,
     arrival_at: anreise,
-    visibility: job.visibility,
   };
   const cga = (job.visible_caregiver_agencies ?? []).map((a) => a.id).filter((id) => Number.isInteger(id) && id > 0);
   if (cga.length) vars.visible_caregiver_agency_ids = cga;
+  // ponytail: ein Entwurf, dessen Job jemand bewusst verbergen wollte, wird so
+  // beim Aktivieren sichtbar — exakt wäre temp_visibility zu lesen (auf prod
+  // als GraphQL-Feld nicht belegt; erst dort prüfen, dann umstellen).
+  vars.visibility = entwurf && job.visibility === "hide"
+    ? (cga.length ? "public_limited" : "public")
+    : job.visibility;
   const abreise = nurDatum(job.departure_at);
   if (abreise) vars.departure_at = abreise;
 
@@ -1154,6 +1173,7 @@ export async function resyncCustomerFromLead(args: {
       token: agencyToken,
       endpoint: secrets.mamamiaEndpoint,
       fetchFn,
+      entwurf: first.data.Customer?.status === "draft",
     });
   }
 
