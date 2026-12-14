@@ -54,3 +54,9 @@ export const faqs: FAQItem[] = [
     answer: "Alle Betreuungskräfte werden von uns persönlich geprüft. Sie verfügen über Erfahrung in der häuslichen Pflege und werden anhand Ihres individuellen Bedarfs ausgewählt."
   }
 ];
+
+/** Fragen ohne Beträge — für die Zielseiten je Suchabsicht (lib/zielseiten.ts; Plan 11.12.2026: keine absoluten Preise und
+ *  Eigenanteile auf diesen Seiten). Fällt heute nur „Was kostet eine 24-Stunden-Pflege ungefähr?“ heraus. */
+export function faqsOhneBetraege(liste: FAQItem[] = faqs): FAQItem[] {
+  return liste.filter((f) => !/\d\s?(€|Euro)/.test(`${f.question} ${f.answer}`));
+}

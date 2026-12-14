@@ -265,3 +265,34 @@ identisch zum Formular:
   (`app/sofortangebot/page.tsx`, ERLAUBTE_HOSTS) — Prod-Schaltung ist ein
   bewusster PR nach Messketten-Abnahme durch SEA. `noindex` bleibt auch
   danach (Kampagnen-Seite).
+
+## Zielseiten je Suchabsicht (Registry #203, Plan 11.12.2026)
+
+Phase 2 des Ads-Plans vom 11.12.2026 (`seo-reports/analysen/ads-plan-2026-12/`). Vier Adressen rendern die Rechner-Startseite
+(`components/calculator/Startseite.tsx`) mit eigenem Thema; `/` rendert denselben Baustein ohne Thema, im HTML unverändert.
+Die Seiten sind mit dem Merge erreichbar; Anzeigen zeigen erst nach eigenem Go im Konto auf diese Pfade (Plan Phase 2,
+Schritt 1: neue RSA je Gruppe zusätzlich, bisherige Anzeigen bleiben auf `/`). Änderungen an der Startseite gehören seither
+in `Startseite.tsx`, nicht mehr in `app/page.tsx`.
+
+| Pfad | Thema | gedachte Anzeigengruppe |
+|---|---|---|
+| `/24-stunden-pflege-kosten` | `kosten` | PM-Deutschland „Kosten“ (aus der Sammelgruppe) |
+| `/polnische-pflegekraefte` | `polnisch` | PM „Polnische Betreuungskräfte“, High Intent „Polnisch“ |
+| `/betreuung-sofort` | `sofort` | High Intent „Dringend“ |
+| `/24-stunden-pflege-anbieter` | `anbieter` | High Intent „Vertrauen“, PM-Testsieger-Keywords |
+
+- **Texte** nur in `lib/zielseiten.ts` (H1-Zeile, Unterzeile, Hero-Knopf, Themenblock, Tab-Titel). Kopfzeile, Fragebogen,
+  Kontaktformular, Einwilligung und Portalübergang bleiben gleich.
+- **Ohne Beträge** (Plan: keine absoluten Preise/Eigenanteile): mit Thema entfallen der Kostenvergleich-Abschnitt,
+  die Preis-Frage der FAQ (`faqsOhneBetraege`) und das FAQPage-JSON-LD. **Ausnahme Kosten** (Martin 11.12.2026): der
+  Pflegeheim-Vergleich mit Beträgen steht dort kurz direkt unter Knopf und Punkten (`VergleichKurz`, Anker `#kostenvergleich`).
+- **Je Thema zusätzlich:** Sofort = Anruf-Link `tel:+4989200000830` direkt unter dem Hero-Knopf (`unterDemKnopf` in
+  `MultiStepForm`); Anbieter = Zeile „6× Testsieger DIE WELT“ (Link `#testsieger`) statt der Kopfzeile, außerhalb der H1.
+- **Index:** `noindex, follow`, kanonisch `/` (`zielseitenMetadata`). Kein Host-Gate (anders als `/sofortangebot`): die
+  Seiten sollen überall 200 liefern, auch für AdsBot. Middleware-Matcher unverändert.
+- **Messung:** gclid/wbraid/gbraid und `utm_*` landen wie auf `/` in `_prim_ad_params` (pfadunabhängig, `lib/analytics.ts`);
+  `analytics_sessions.landing_page` = Pfad der Zielseite. Anfragen je Thema über `landing_page` bzw. `utm_content` →
+  Anzeige → finale URL. Der anonyme Zähler `wizard_zaehler` kennt das Thema nicht.
+- **Test:** `src/__tests__/zielseiten.test.ts`.
+- **Rückweg:** zuerst die Anzeigen mit den neuen finalen URLs pausieren oder auf `/` stellen, dann den Merge-Commit
+  revertieren. Umgekehrt laufen bezahlte Klicks auf 404.

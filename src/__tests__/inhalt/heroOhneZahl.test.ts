@@ -11,7 +11,8 @@ import { join } from 'node:path';
 // Der Test bewacht NUR die H1 der Startseite — auf der uebrigen Seite und
 // in der Testsieger-Sektion bleibt die Zahl ausdruecklich erwuenscht.
 
-const STARTSEITE = join(__dirname, '..', '..', '..', 'project 3', 'app', 'page.tsx');
+// Seit 11.12.2026 Baustein components/calculator/Startseite.tsx (app/page.tsx rendert ihn).
+const STARTSEITE = join(__dirname, '..', '..', '..', 'project 3', 'components', 'calculator', 'Startseite.tsx');
 
 describe('Hero der Startseite', () => {
   it('traegt keine Zahl im Kicker', () => {
