@@ -77,6 +77,23 @@ jobs:
         working-directory: supabase/functions/openai-conversions
         run: deno task test
 
+  # Rückmeldung an Meta (Registry #202, docs/meta-ads-tracking.md): pure Logik
+  # aus capi.ts (Stufen, Verknüpfung, Zeitfenster, Lead-ID als Zahl, Fehler-
+  # Einteilung). Kein required check, läuft auf jedem PR.
+  deno-meta-conversions:
+    name: deno tests (meta-conversions)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: "v2.x"
+
+      - name: Run meta-conversions tests
+        working-directory: supabase/functions/meta-conversions
+        run: deno task test
+
   deno-kraefte-vorschau:
     name: deno tests (kraefte-vorschau)
     runs-on: ubuntu-latest
@@ -265,7 +282,9 @@ jobs:
       - uses: supabase/setup-cli@v1
         if: steps.changed.outputs.skip != 'true'
         with:
-          version: latest
+          # Fest statt latest (13.12.2026): 3.6.0 lehnte [inbucket] in config.toml ab und
+          # verlangt ohne Terminal --yes — „latest“ hatte damit jeden Deploy still gebrochen.
+          version: 3.6.0
 
       # Tylko funkcje istniejące w repo-root supabase/functions/.
       - name: Deploy functions to STAGING
@@ -280,7 +299,7 @@ jobs:
           fi
           for fn in mamamia-proxy onboard-to-mamamia detect-caregiver-events daily-analytics-report sync-acceptance kraefte-vorschau; do
             echo "::group::Deploying $fn → staging ($STAGING_REF)"
-            supabase functions deploy "$fn" --project-ref "$STAGING_REF"
+            supabase functions deploy "$fn" --project-ref "$STAGING_REF" --yes
             echo "::endgroup::"
           done
 
@@ -316,7 +335,9 @@ jobs:
       - uses: supabase/setup-cli@v1
         if: steps.changed.outputs.skip != 'true'
         with:
-          version: latest
+          # Fest statt latest (13.12.2026): 3.6.0 lehnte [inbucket] in config.toml ab und
+          # verlangt ohne Terminal --yes — „latest“ hatte damit jeden Deploy still gebrochen.
+          version: 3.6.0
 
       - name: Deploy kostenrechner functions to STAGING
         if: steps.changed.outputs.skip != 'true'
@@ -338,6 +359,6 @@ jobs:
           cd /tmp/kr-deploy
           for fn in chat-ai schedule-email send-scheduled-emails; do
             echo "::group::Deploying $fn → staging ($STAGING_REF)"
-            supabase functions deploy "$fn" --project-ref "$STAGING_REF"
+            supabase functions deploy "$fn" --project-ref "$STAGING_REF" --yes
             echo "::endgroup::"
           done

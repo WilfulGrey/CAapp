@@ -201,6 +201,12 @@ describe('Einsatz und Anreise', () => {
     const test = { ...ANREISE, metadata: { ...ANREISE.metadata!, test: true } };
     expect(gebuchtDatenAusPortal(eingabe({ ereignisse: [fremd, test] })).anreise).toBeNull();
   });
+  it('Einsatz in mamamia verschoben, Anreise-Eintrag noch mit altem Datum ⇒ Datum des Jobs gilt (Registry #199)', () => {
+    const e = eingabe({ jobs: [job({ anreise: '2026-11-03' })] });
+    const d = gebuchtDatenAusPortal(e);
+    expect(d.anreise).toBeNull();
+    expect(gebuchtStand({ heute: d.heute, einsatz: d.einsatz, anreise: d.anreise, vertrag: d.vertrag.stand }).anreiseDatum).toBe('2026-11-03');
+  });
   it('Spiegel lead_jobs fehlt ⇒ Daten aus dem Job, Status unbekannt, Anreise-Eintrag nicht verwendet', () => {
     const d = gebuchtDatenAusPortal(eingabe({ jobs: null }));
     expect(d.einsatz).toEqual({ id: null, status: null, anreise: '2026-11-01', abreise: '2026-12-20' });

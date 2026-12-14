@@ -160,6 +160,12 @@ describe('anreiseAusEreignissen (Spez. 7, Regel 2)', () => {
     expect(anreiseAusEreignissen([ev({ anreise_bis: null })], 777, 'gebucht')?.bis).toBeNull();
     expect(anreiseAusEreignissen([ev({ anreise_bis: 'abends' })], 777, 'gebucht')?.bis).toBeNull();
   });
+  it('Einsatz verschoben: Datensatz mit anderem Datum als der Job gilt nicht (Registry #199)', () => {
+    const e = [ev({ anreise_datum: '2026-12-12' })];
+    expect(anreiseAusEreignissen(e, 777, 'gebucht', '2026-12-14')).toBeNull();
+    expect(anreiseAusEreignissen(e, 777, 'gebucht', '2026-12-12')?.datum).toBe('2026-12-12');
+    expect(anreiseAusEreignissen(e, 777, 'gebucht', null)?.datum).toBe('2026-12-12');
+  });
   it('Job-ID darf als Text kommen', () => {
     expect(anreiseAusEreignissen([ev({ mamamia_job_offer_id: '777' })], 777, 'gebucht')).not.toBeNull();
   });

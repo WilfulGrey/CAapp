@@ -538,6 +538,9 @@ gclid                 text NULL               -- Google-Klick-ID z landing-URL
 email_cc              text NULL               -- Zweite Empfängeradresse (CC) für ALLE Kundenmails; Pflege im SA-Portal (Kontakt-Sync) + CAapp-Admin. Nie Teil der Identität (kein Dedupe, kein mamamia-Feld). lib/empfaenger.ts
 telefon_2             text NULL               -- Zweite Telefonnummer (Portal-Leads: Festnetz+Mobil aus dem HTML-Teil der Pflegehilfe-Mail, Registry #56). Nur bei uns (Admin Kostenrechner) — mamamia kennt EINE Nummer. Eingang setzt, löscht nie; leeren = Admin. docs/portal-leads.md
 wbraid, gbraid        text NULL               -- iOS-Varianty klick-ID
+gclid_cookie          text NULL               -- gclid z ciasteczka Google `_gcl_aw` (tylko z Marketing-Einwilligung, tylko gdy zapytanie nie niesie własnej klick-ID); wyłącznie dla upload-offline-conversions, NIE dla zliczania kanałów. Registry #200, migracja 20261212120000
+meta_fbc, meta_fbp    text NULL               -- ciasteczka Meta `_fbc` (klik w reklamę) / `_fbp` (przeglądarka), tylko z Marketing-Einwilligung; wyłącznie dla edge fn meta-conversions. Registry #202, migracja 20261214120000
+meta_ua               text NULL               -- User-Agent zapytania (pole obowiązkowe Meta CAPI), zapisywany TYLKO gdy jest meta_fbc lub meta_fbp. Registry #202
 ```
 
 **Klick-IDs (Bug #33):** `MultiStepForm` schickt beim Submit
@@ -548,7 +551,15 @@ wbraid, gbraid        text NULL               -- iOS-Varianty klick-ID
 scheitert nie an fehlenden Spalten, Re-Submit mit neuer Klick-ID
 überschreibt (letzter Klick gewinnt). Zweck: Offline-Conversion-Import
 qualifizierter Leads zu Google Ads — Setup-Anleitung in
-[google-ads-tracking.md](google-ads-tracking.md).
+[google-ads-tracking.md](google-ads-tracking.md). **Od Registry #200:** gdy sesja
+nie ma klick-ID, a baner pozwala na marketing, `analytics.getAdParams` dokłada
+`gclid_cookie` z ciasteczka Google `_gcl_aw` (`lib/gcl-cookie.ts`); route pisze je
+OSOBNYM best-effort update do `leads.gclid_cookie` (brak kolumny nie rusza
+`gclid`), tylko gdy zapytanie nie niesie `gclid`/`wbraid`/`gbraid`. **Od Registry #202:**
+z Marketing-Einwilligung `getAdParams` dokłada też `meta_fbc`/`meta_fbp` z ciasteczek
+Meta `_fbc`/`_fbp` (`lib/meta-klick.ts`); route zapisuje je razem z User-Agentem
+(`meta_ua`) KOLEJNYM osobnym best-effort update — tylko gdy jest co najmniej jedno
+ciasteczko. Czyta je wyłącznie edge fn `meta-conversions` (docs/meta-ads-tracking.md).
 
 **Status `folge_einsatz` (Bug #25):** ustawiany WYŁĄCZNIE przez fazę discovery
 crona detect — lead z zamkniętym statusem (`vertrag_abgeschlossen` /
@@ -705,7 +716,7 @@ Content-Type: application/json
   - **umowa per opiekunka** (spec 5.2): podpis w tej sesji albo wiersz akceptu z `contract_snapshot` dla TEJ `caregiver_id` = `unterschrieben`; `canCompleteContract` = `offen`; lead ma umowę, ale dla innej opiekunki = `anderer` (decyzja 5 B, bez kosztów); inaczej `vorbereitung`. Data = `contract_snapshot.datum`, inaczej `accepted_at`. PDF = `/api/contract-pdf/<lead>?token=…&application_id=<ta Bewerbung>` (przy agencyjnym `fc-<id>` liczba za `fc-`);
   - **stawka dzienna** tylko przy `unterschrieben`: `contract_snapshot.tagessatz` („EUR 95,00“), inaczej wylistowana (nie syntetyczna, nie `fc-`) Bewerbung Monat/30 — nigdy `JobOffer.salary_offered`; brak źródła ⇒ brak wiersza kosztów;
   - **einsatz** = wiersz `lead_jobs` joba sesji (`mmJobOffer.id`), bez lustra daty z JobOffer i status nieznany (wtedy bez danych przyjazdu); lista `lead_jobs` zasila „Folgeeinsatz“ i „Ihr aktueller/nächster Einsatz“;
-  - **przyjazd** wyłącznie z GET bridge'a (`fetchLeadEventsOderNull(token, ['caregiver_arrival_scheduled'])`; `null` = bridge nie odpowiedział ⇒ `brueckeOk=false`), tylko dla joba w statusie `gebucht`, bez wpisów `test`;
+  - **przyjazd** wyłącznie z GET bridge'a (`fetchLeadEventsOderNull(token, ['caregiver_arrival_scheduled'])`; `null` = bridge nie odpowiedział ⇒ `brueckeOk=false`), tylko dla joba w statusie `gebucht`, bez wpisów `test` i tylko gdy data wpisu = `lead_jobs.anreise` (Registry #199: po przesunięciu Einsatzu w Mamamii stary wpis nie liczy się, strona pokazuje datę joba z „geplant”);
   - **zdanie o mailu** (`bekommtMail`) tylko z adresem i nie dla vermittlerów;
   - **numer alarmowy** z RPC `notfall_telefon(p_token)` (`src/lib/supabase.ts:fetchNotfallTelefon`, migracja 20261024150000): tylko prawdziwy lead, nigdy w trybach podglądu, nigdy w logach; brak/błąd ⇒ `null` ⇒ brak pola. Ta sama wartość w Hilfe-Blatt (`ContactPopup vorKontakt`, `zeiten` „täglich 8–20 Uhr“) i bez „sofort verfügbar“ w profilu (`ohneVerfuegbarkeit`).
   Strona renderuje się dopiero, gdy są annahmy (`annahmenBekannt`), `lead_jobs` (dane lub błąd) i odpowiedź bridge'a (maks. 4 s, potem `null`); do tego czasu spinner bez tekstu — bez stanu pośredniego, który zaraz by się przełączył. Handlery: profil opiekunki; „Vertrag jetzt abschließen →“ = `setContractApp(acceptedApp)` tylko przy `canCompleteContract`; „Unterschriebenen Vertrag ansehen →“ (modal umowy z tej sesji) tylko gdy brak linku PDF; link do innego einsatzu `/?token=…&job=<lead_jobs.id>` (jak `JobsOverviewPage`). Różnica do `BookedScreen`: gdy einsatz wg dat jest zakończony (`B`), a umowa otwarta, strona nie pokazuje przycisku dopisania umowy (reguła `schritte()` w `lib/gebuchtStand.ts`).

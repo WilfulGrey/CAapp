@@ -85,7 +85,7 @@ export interface GebuchtEingabe {
 export interface GebuchtStand {
   zustand: GebuchtZustand;
   zeit: Zeitstand;
-  /** Angezeigtes Anreisedatum: Datensatz vor Job (Spez. 5.1, Befund 1). */
+  /** Angezeigtes Anreisedatum: Datensatz vor Job (Spez. 5.1, Befund 1); der Datensatz gilt nur bei gleichem Datum (#199). */
   anreiseDatum: string | null;
   abreiseDatum: string | null;
   /** true = Ankunft/Verkehrsmittel/Adresse stehen in der Karte (nur vor bzw. am Anreisetag). */
@@ -153,11 +153,16 @@ function text(wert: unknown): string | null {
  * neueste je Job (bei „Geänderte Anreisedaten" kommt ein neues), Job-Status `gebucht`. Liest nur die Felder der Mail
  * (Datum, Uhrzeiten, Verkehrsmittel, Straße, PLZ/Ort) — `hinweis` und alles andere bleibt draußen. Ist das neueste
  * Ereignis unvollständig (Datum, Beginn oder Verkehrsmittel fehlt), gilt kein Datensatz: kein älterer Stand, nichts geraten.
+ *
+ * Registry #199: Hat der Job ein Anreisedatum (`jobAnreise`, aus lead_jobs) und weicht der Datensatz davon ab, gilt er
+ * nicht. Der Einsatz wurde dann in mamamia verschoben, ohne dass die Anreisedaten nachgezogen sind (gleiche Regel wie
+ * `datum_konflikt` in detect): Die Seite zeigt das Datum des Jobs mit „geplant", wie „Alle meine Einsätze".
  */
 export function anreiseAusEreignissen(
   ereignisse: readonly AnreiseEreignis[] | null | undefined,
   jobOfferId: number | null,
   jobStatus: string | null,
+  jobAnreise: string | null = null,
 ): AnreiseDatensatz | null {
   if (!ereignisse || jobOfferId === null || jobStatus !== 'gebucht') return null;
   const passend = ereignisse
@@ -171,6 +176,8 @@ export function anreiseAusEreignissen(
   const bis = text(m.anreise_bis);
   const verkehrsmittel = text(m.verkehrsmittel);
   if (!datum || !DATUM.test(datum) || !von || !ZEIT.test(von) || !verkehrsmittel) return null;
+  const jobTag = isoTag(jobAnreise);
+  if (jobTag && jobTag !== datum) return null;
   return {
     datum,
     von,

@@ -114,7 +114,7 @@ export function gebuchtDatenAusPortal(e: GebuchtPortalEingabe): GebuchtSeiteDate
     kopf: e.kopf,
     einsatz,
     pflegekraft: e.app.nurse,
-    anreise: e.ereignisse ? anreiseAusEreignissen(e.ereignisse, e.jobOfferId, zeile?.status ?? null) : null,
+    anreise: e.ereignisse ? anreiseAusEreignissen(e.ereignisse, e.jobOfferId, zeile?.status ?? null, zeile?.anreise ?? null) : null,
     brueckeOk: e.ereignisse !== null,
     bekommtMail: !!e.lead?.email?.trim() && !e.lead?.vermittler,
     vertrag: { stand, datum, pdfHref },
