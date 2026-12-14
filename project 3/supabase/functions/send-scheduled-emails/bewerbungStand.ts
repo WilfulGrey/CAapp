@@ -22,6 +22,13 @@
 // liefen die Erinnerungen der alten (mit ihrem alten Countdown) neben denen der neuen weiter.
 // Zeilen ohne `application_id` behalten die Regel je Pflegekraft. Fehler (Timeout, HTTP, GraphQL) werfen —
 // „nicht gefragt“ ist nie „weg“ (Lehre Registry #89); der Aufrufer verschiebt die Zeile.
+//
+// Registry #205 (14.12.2026): dieselbe Abfrage liefert das Foto der Pflegekraft (promo → retouched → avatar,
+// wie detect und Portal). Die mamamia-URLs leben 30 Minuten; bisher trug detect alle 15 Minuten frische URLs
+// in die wartenden Zeilen nach (`refreshReminderPhotos`) — mit der Rotation alle 120 Minuten wären sie beim
+// Versand tot. Die Fotofelder sind die aus `LIST_APPLICATIONS` / `LIST_INTERESTS_FOR_OFFER` (detect, auf PROD
+// bewährt), `hp_caregiver_id` steht in jeder Caregiver-Abfrage. Neu: `interesseStand` für `interest_reminder` —
+// ein gelöschtes Interesse hat kein Ereignis (`Interest::destroy`), also fragt auch hier der Versand selbst.
 import { sendezeitIso } from "./quietHours.ts";
 
 export interface StandDeps {
@@ -37,9 +44,32 @@ export interface StandDeps {
 
 export type BewerbungStand = "aktiv" | "weg";
 
+interface Foto {
+  aws_url?: string | null;
+}
+
 export interface BewerbungZeile {
   id?: number | null;
   caregiver_id?: number | string | null;
+  /** Nur bei Interessen (`JobOffer.interests`). */
+  rejected_at?: string | null;
+  caregiver?: {
+    avatar_retouched_promo?: Foto | null;
+    avatar_retouched?: Foto | null;
+    avatar?: Foto | null;
+  } | null;
+}
+
+/** Stand und frisches Foto (30 Minuten gültig; `null` = die Kraft hat keines). */
+export interface StandErgebnis {
+  stand: BewerbungStand;
+  fotoUrl: string | null;
+}
+
+/** Foto-Reihenfolge wie detect (`index.ts`) und Portal (`mappers.ts`): promo → retouched → Roh-Avatar. */
+export function fotoAus(z: BewerbungZeile | null | undefined): string | null {
+  const c = z?.caregiver;
+  return c?.avatar_retouched_promo?.aws_url ?? c?.avatar_retouched?.aws_url ?? c?.avatar?.aws_url ?? null;
 }
 
 /** Pure: steht die Bewerbung noch in der Liste? Mit `applicationId` genau diese (Registry #136),
@@ -47,14 +77,19 @@ export interface BewerbungZeile {
 export function standAus(
   zeilen: BewerbungZeile[], caregiverId: number | string, applicationId: number | string | null = null,
 ): BewerbungStand {
+  return zeileFuer(zeilen, caregiverId, applicationId) ? "aktiv" : "weg";
+}
+
+/** Die Zeile, die `standAus` meint (für das Foto), oder null. */
+export function zeileFuer(
+  zeilen: BewerbungZeile[], caregiverId: number | string, applicationId: number | string | null = null,
+): BewerbungZeile | null {
   const cg = String(caregiverId);
   const app = applicationId == null ? "" : String(applicationId);
   if (app) {
-    return zeilen.some((z) => z.id != null && String(z.id) === app && (z.caregiver_id == null || String(z.caregiver_id) === cg))
-      ? "aktiv"
-      : "weg";
+    return zeilen.find((z) => z.id != null && String(z.id) === app && (z.caregiver_id == null || String(z.caregiver_id) === cg)) ?? null;
   }
-  return zeilen.some((z) => z.caregiver_id != null && String(z.caregiver_id) === cg) ? "aktiv" : "weg";
+  return zeilen.find((z) => z.caregiver_id != null && String(z.caregiver_id) === cg) ?? null;
 }
 
 /** Keine Antwort von mamamia: neuer Versuch in zehn Minuten, höchstens dreimal — danach
@@ -85,11 +120,33 @@ const LOGIN_AGENCY = /* GraphQL */ `
   }
 `;
 
+// hp_caregiver_id MUSS in jeder Caregiver-Abfrage stehen (mamamia lädt hp_*-Felder sonst nicht mit).
+const FOTO = /* GraphQL */ `
+  caregiver {
+    id
+    hp_caregiver_id
+    avatar_retouched_promo { aws_url }
+    avatar_retouched { aws_url }
+    avatar { aws_url }
+  }
+`;
+
 const LISTE = /* GraphQL */ `
   query StandListApplications($job_offer_id: Int!, $limit: Int, $page: Int) {
     JobOfferApplicationsWithPagination(job_offer_id: $job_offer_id, limit: $limit, page: $page) {
       total
-      data { id caregiver_id }
+      data { id caregiver_id ${FOTO} }
+    }
+  }
+`;
+
+// Eigene Abfrage je Job (nie Felder in GET_CUSTOMER_JOB_OFFERS, gotcha #16); Felder wie
+// `LIST_INTERESTS_FOR_OFFER` in detect. `rejected_at` gibt es hier — anders als bei den Bewerbungen.
+const INTERESSEN = /* GraphQL */ `
+  query StandListInterests($id: Int!) {
+    JobOffer(id: $id) {
+      id
+      interests { id caregiver_id rejected_at ${FOTO} }
     }
   }
 `;
@@ -139,35 +196,52 @@ async function agenturToken(deps: StandDeps, f: typeof fetch, timeoutMs: number)
   return token;
 }
 
+/** Eine Abfrage mit Agentur-Token; abgelaufener Token (Instanz lebt länger als die 23 h) ⇒ einmal neu anmelden. */
+async function frage<T>(deps: StandDeps, query: string, variables: Record<string, unknown>): Promise<T> {
+  const f = deps.fetchFn ?? fetch;
+  const timeoutMs = deps.timeoutMs ?? 12_000;
+  const token = await agenturToken(deps, f, timeoutMs);
+  try {
+    return await graphql<T>(f, deps.endpoint, { query, variables }, token, timeoutMs);
+  } catch (e) {
+    if (!/HTTP 401|Unauthenticated/i.test(e instanceof Error ? e.message : String(e))) throw e;
+    tokenCache = null;
+    return await graphql<T>(f, deps.endpoint, { query, variables }, await agenturToken(deps, f, timeoutMs), timeoutMs);
+  }
+}
+
 /**
  * Fragt mamamia, ob die Bewerbung (bzw. ohne `applicationId` irgendeine Bewerbung der
- * Pflegekraft) auf dem Job noch steht.
+ * Pflegekraft) auf dem Job noch steht, und liefert ihr frisches Foto.
  * Wirft bei jedem Fehler — der Aufrufer entscheidet (verschieben, nicht abbrechen).
  */
 export async function bewerbungStand(
   deps: StandDeps, jobOfferId: number, caregiverId: number | string, applicationId: number | string | null = null,
-): Promise<BewerbungStand> {
-  const f = deps.fetchFn ?? fetch;
-  const timeoutMs = deps.timeoutMs ?? 12_000;
+): Promise<StandErgebnis> {
   const zeilen: BewerbungZeile[] = [];
-  let token = await agenturToken(deps, f, timeoutMs);
   for (let page = 1; page <= MAX_SEITEN; page++) {
-    let d: { JobOfferApplicationsWithPagination?: { data?: BewerbungZeile[] | null } | null };
-    try {
-      d = await graphql(f, deps.endpoint, { query: LISTE, variables: { job_offer_id: jobOfferId, limit: SEITE, page } }, token, timeoutMs);
-    } catch (e) {
-      // Abgelaufener Token (Instanz lebt länger als die 23 h): einmal neu anmelden.
-      if (page === 1 && tokenCache && /HTTP 401|Unauthenticated/i.test(e instanceof Error ? e.message : String(e))) {
-        tokenCache = null;
-        token = await agenturToken(deps, f, timeoutMs);
-        d = await graphql(f, deps.endpoint, { query: LISTE, variables: { job_offer_id: jobOfferId, limit: SEITE, page } }, token, timeoutMs);
-      } else {
-        throw e;
-      }
-    }
+    const d = await frage<{ JobOfferApplicationsWithPagination?: { data?: BewerbungZeile[] | null } | null }>(
+      deps, LISTE, { job_offer_id: jobOfferId, limit: SEITE, page },
+    );
     const data = d.JobOfferApplicationsWithPagination?.data ?? [];
     zeilen.push(...data);
     if (data.length < SEITE) break;
   }
-  return standAus(zeilen, caregiverId, applicationId);
+  const zeile = zeileFuer(zeilen, caregiverId, applicationId);
+  return { stand: zeile ? "aktiv" : "weg", fotoUrl: fotoAus(zeile) };
+}
+
+/**
+ * Für `interest_reminder`: Steht das Interesse der Pflegekraft am Job noch (vorhanden und nicht abgelehnt)?
+ * Wurde daraus inzwischen eine Bewerbung, bleibt die Erinnerung am Leben — dieselbe Regel wie der Sweep in
+ * detect (`cancelOrphanedReminders`). Wirft bei jedem Fehler, auch wenn mamamia den Job nicht liefert.
+ */
+export async function interesseStand(
+  deps: StandDeps, jobOfferId: number, caregiverId: number | string,
+): Promise<StandErgebnis> {
+  const d = await frage<{ JobOffer?: { interests?: BewerbungZeile[] | null } | null }>(deps, INTERESSEN, { id: jobOfferId });
+  if (!d.JobOffer) throw new Error("mamamia: JobOffer fehlt in der Antwort");
+  const zeile = zeileFuer((d.JobOffer.interests ?? []).filter((i) => !i.rejected_at), caregiverId);
+  if (zeile) return { stand: "aktiv", fotoUrl: fotoAus(zeile) };
+  return await bewerbungStand(deps, jobOfferId, caregiverId);
 }

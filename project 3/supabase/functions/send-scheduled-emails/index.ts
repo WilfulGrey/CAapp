@@ -75,7 +75,7 @@ import {
 } from "./stopRegeln.ts";
 // Registry #125: vor jeder Bewerbungs-Erinnerung bei mamamia nachfragen, ob die Bewerbung
 // noch steht (Rausnahme im SA-Portal kurz vor der Sendezeit rutschte am Detect-Sweep vorbei).
-import { type BewerbungStand, bewerbungStand, standDepsAusEnv, standNochmalUm } from "./bewerbungStand.ts";
+import { bewerbungStand, interesseStand, type StandErgebnis, standDepsAusEnv, standNochmalUm } from "./bewerbungStand.ts";
 import { deutschStufe } from "./deutschStufe.ts";
 import { anreiseTestUmleitung, testphaseUmleitung } from "./testphase.ts";
 // Empfehlung fuer die Angebotsmail (Martin, 31.08.2026): echte gematchte
@@ -2558,15 +2558,62 @@ Deno.serve(async (req: Request) => {
             }
           }
 
+          // Registry #125 (16.10.2026): Führt mamamia die Bewerbung noch? Der Detect-Sweep bricht
+          // Erinnerungen zu verschwundenen Bewerbungen ab, aber eine Rausnahme im SA-Portal kurz vor
+          // der Sendezeit rutschte durch („… noch 2 Tage für Sie reserviert" zu einer zurückgezogenen
+          // Bewerbung). Deshalb fragt der Versand selbst nach. Keine Antwort ⇒ Zeile zehn Minuten
+          // später noch einmal (höchstens dreimal), danach wie bisher senden — „nicht gefragt" ist
+          // nie „weg" (Registry #89).
+          // Registry #205 (14.12.2026): dieselbe Abfrage liefert das frische Foto (die mamamia-URL
+          // lebt 30 Minuten; detect trägt sie nicht mehr nach), und `interest_reminder` fragt genauso
+          // nach dem Interesse — ein gelöschtes Interesse hat kein Ereignis.
+          const standDeps = standDepsAusEnv();
+          // Nur mit dem Job der Zeile prüfen. Ein Rückfall auf den Standard-Job des Leads würde bei
+          // Mehr-Job-Kunden die falsche Liste lesen und eine Bewerbung fälschlich als „weg" melden.
+          const standJob = meta.mamamia_job_offer_id ?? null;
+          let lageMm: StandErgebnis | null = null;
+          if (!standDeps) {
+            console.warn(`[erinnerung] Lead ${scheduledEmail.lead_id}: MAMAMIA_*-Secrets fehlen — Stand und Foto nicht bei mamamia geholt`);
+          } else if (standJob != null) {
+            try {
+              lageMm = variant === "interest"
+                ? await interesseStand(standDeps, Number(standJob), cgId)
+                : await bewerbungStand(standDeps, Number(standJob), cgId, meta.application_id ?? null);
+            } catch (e) {
+              const grund = e instanceof Error ? e.message : String(e);
+              const fehlschlaege = Number(meta.stand_fehlschlaege ?? 0) + 1;
+              const nochmal = standNochmalUm(fehlschlaege, new Date());
+              if (nochmal) {
+                await supabase.from("scheduled_emails").update({
+                  status: "pending", scheduled_for: nochmal, updated_at: new Date().toISOString(),
+                  metadata: { ...meta, stand_fehlschlaege: fehlschlaege },
+                  error_message: `Stand-Versuch ${fehlschlaege}: ${grund}`,
+                }).eq("id", scheduledEmail.id);
+                console.warn(`[erinnerung] Lead ${scheduledEmail.lead_id}: mamamia ohne Antwort (${grund}), neuer Versuch ${nochmal}`);
+                results.push({ id: scheduledEmail.id, success: true });
+                continue;
+              }
+              console.warn(`[erinnerung] Lead ${scheduledEmail.lead_id}: mamamia nach ${fehlschlaege} Versuchen ohne Antwort (${grund}) — Erinnerung geht wie bisher raus`);
+            }
+            if (lageMm?.stand === "weg") {
+              await zeileAbbrechen(supabase, scheduledEmail, "application_no_longer_active", { caregiver_id: cgId, quelle: "versand" });
+              results.push({ id: scheduledEmail.id, success: true });
+              continue;
+            }
+          }
+          // Frisches Foto aus der Antwort; die URL aus den Metadaten nur, wenn mamamia nicht gefragt
+          // werden konnte (meist abgelaufen ⇒ Initialen, wie vor #205).
+          const fotoUrl = lageMm ? lageMm.fotoUrl : meta.caregiver_photo_url;
+
           if (variant === "interest") {
-            // Interesse-Erinnerung (+1 h nach „interessiert sich"): unverändert.
+            // Interesse-Erinnerung (+1 h nach „interessiert sich"); Stand und Foto von oben.
             const cgName = meta.caregiver_name || "Ihre Pflegekraft";
             const firstName = cgName.split(/\s+/)[0] || cgName;
             subject = `${firstName} würde sich gern bei Ihnen vorstellen`;
             const portalUrl = (portalBase && (lead as Lead).token)
               ? appendJobParam(buildPortalUrl(portalBase, (lead as Lead).token), leadJobUuid)
               : smtpConfig.siteUrl;
-            const inline = await fetchInlinePhotoDeno(meta.caregiver_photo_url);
+            const inline = await fetchInlinePhotoDeno(fotoUrl);
             html = buildReminderHtml(lead as Lead, meta, portalUrl, smtpConfig.siteUrl, variant, inline?.cid ?? null, "1h");
             text = buildReminderText(lead as Lead, meta, portalUrl, variant, "1h");
             (scheduledEmail as any).__reminderInline = inline;
@@ -2575,45 +2622,6 @@ Deno.serve(async (req: Request) => {
             // Karte „Neue Bewerbung", Knopf „Angebot prüfen" öffnet sie.
             // Alte Typen (+1 h/+4 h/+12 h/+70 h) laufen durch denselben Baustein; zu dichte
             // oder zu späte fallen weg (stopRegeln.ts).
-
-            // Registry #125 (16.10.2026): Führt mamamia die Bewerbung noch? Der Detect-Sweep
-            // (alle 15 Min.) bricht Erinnerungen zu verschwundenen Bewerbungen ab, aber eine
-            // Rausnahme im SA-Portal kurz vor der Sendezeit rutschte durch („… noch 2 Tage für
-            // Sie reserviert" zu einer zurückgezogenen Bewerbung). Deshalb fragt der Versand
-            // selbst nach. Keine Antwort ⇒ Zeile zehn Minuten später noch einmal (höchstens
-            // dreimal), danach wie bisher senden — „nicht gefragt" ist nie „weg" (Registry #89).
-            const standDeps = standDepsAusEnv();
-            // Nur mit dem Job der Zeile prüfen. Ein Rückfall auf den Standard-Job des Leads würde bei
-            // Mehr-Job-Kunden die falsche Liste lesen und eine Bewerbung fälschlich als „weg" melden.
-            const standJob = meta.mamamia_job_offer_id ?? null;
-            if (!standDeps) {
-              console.warn(`[erinnerung] Lead ${scheduledEmail.lead_id}: MAMAMIA_*-Secrets fehlen — Bewerbung nicht gegen mamamia geprüft`);
-            } else if (standJob != null) {
-              let stand: BewerbungStand | null = null;
-              try {
-                stand = await bewerbungStand(standDeps, Number(standJob), cgId, meta.application_id ?? null);
-              } catch (e) {
-                const grund = e instanceof Error ? e.message : String(e);
-                const fehlschlaege = Number(meta.stand_fehlschlaege ?? 0) + 1;
-                const nochmal = standNochmalUm(fehlschlaege, new Date());
-                if (nochmal) {
-                  await supabase.from("scheduled_emails").update({
-                    status: "pending", scheduled_for: nochmal, updated_at: new Date().toISOString(),
-                    metadata: { ...meta, stand_fehlschlaege: fehlschlaege },
-                    error_message: `Stand-Versuch ${fehlschlaege}: ${grund}`,
-                  }).eq("id", scheduledEmail.id);
-                  console.warn(`[erinnerung] Lead ${scheduledEmail.lead_id}: mamamia ohne Antwort (${grund}), neuer Versuch ${nochmal}`);
-                  results.push({ id: scheduledEmail.id, success: true });
-                  continue;
-                }
-                console.warn(`[erinnerung] Lead ${scheduledEmail.lead_id}: mamamia nach ${fehlschlaege} Versuchen ohne Antwort (${grund}) — Erinnerung geht wie bisher raus`);
-              }
-              if (stand === "weg") {
-                await zeileAbbrechen(supabase, scheduledEmail, "application_no_longer_active", { caregiver_id: cgId, quelle: "versand" });
-                results.push({ id: scheduledEmail.id, success: true });
-                continue;
-              }
-            }
 
             const stufe = erinnerungStufe(scheduledEmail.email_type) ?? "1";
             const lage = await bewerbungsLage(
@@ -2635,7 +2643,7 @@ Deno.serve(async (req: Request) => {
               results.push({ id: scheduledEmail.id, success: true });
               continue;
             }
-            const inline = await fetchInlinePhotoDeno(meta.caregiver_photo_url);
+            const inline = await fetchInlinePhotoDeno(fotoUrl);
             const url = k.portal({ job: leadJobUuid, view: "application", m: stufe === "letzte" ? "er3" : `er${stufe}` });
             neu(erinnerungMail(k, {
               stufe,
@@ -2656,6 +2664,7 @@ Deno.serve(async (req: Request) => {
             }));
             (scheduledEmail as any).__reminderInline = inline;
           }
+          console.log(`[erinnerung] Lead ${scheduledEmail.lead_id} ${scheduledEmail.email_type}: Foto ${(scheduledEmail as any).__reminderInline ? "eingebettet" : "keins"} (${lageMm ? "Stand und URL frisch von mamamia" : "URL aus den Metadaten"})`);
           eventTypeSent = `email_${scheduledEmail.email_type}_sent`;
           eventTypeFailed = `email_${scheduledEmail.email_type}_failed`;
         } else if (scheduledEmail.email_type === "warum_primundus") {

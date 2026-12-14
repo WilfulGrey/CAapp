@@ -31,6 +31,7 @@ import { requireEnv } from "../_shared/env.ts";
 // @ts-ignore npm specifier (jak w daily-analytics-report)
 import nodemailer from "npm:nodemailer@6.9.10";
 import {
+  istUeberfaellig,
   KOLEJKA_MAX_PROB,
   type LeadStan,
   type ListonoszFns,
@@ -164,14 +165,6 @@ export interface DetectSupabase {
   fetchActiveLeads(): Promise<LeadRow[]>;
   fetchPastEvents(leadId: string): Promise<EventRow[]>;
   fetchAppStatusEvents(leadId: string): Promise<AppStatusEventRow[]>;
-  // Aktualisiert caregiver_photo_url in den noch offenen Reminder-Rows
-  // (scheduled_emails) mit frischen presigned URLs. Mamamia-Foto-URLs
-  // laufen nach ~30 Min ab; da der Reminder erst 1h+ später feuert wäre
-  // die beim Bewerbungseingang gespeicherte URL tot → Initialen-Fallback.
-  // detect läuft alle 15 Min, der Versand-Cron alle 5 Min — refreshte URL
-  // ist beim Versand also ≤15 Min alt und damit gültig. Liefert Anzahl
-  // aktualisierter Rows.
-  refreshReminderPhotos(leadId: string, photoByCaregiver: Map<number, string>): Promise<number>;
   // Reminder-Stopp (Martin, 2026-07-11): Bewerbungen, die
   // in mamamia nicht mehr aktiv sind (Panel-/SA-Ablehnung LOESCHT die
   // Application, Portal-Reject setzt rejected_at), duerfen keine weiteren
@@ -1135,7 +1128,6 @@ export async function detect(
     cap_deferred: 0,
     annahme_errors: 0,
   };
-  const photoByCaregiver = new Map<number, string>();
   // Aktive Engagements (lead-weit, ueber alle gescannten Jobs) fuer den
   // Orphan-Cancel-Sweep: nur wer hier drinsteht, darf weiter Reminder
   // bekommen.
@@ -1187,7 +1179,6 @@ export async function detect(
           || liveStatusByJob.get(jobOfferId) === "geplant",
         statusEvents,
         counts,
-        photoByCaregiver,
         activeCg,
         jk,
       });
@@ -1275,12 +1266,8 @@ export async function detect(
     }
   }
 
-  // Reminder photo refresh — once, aggregated across all jobs.
-  try {
-    await supabase.refreshReminderPhotos(lead.id, photoByCaregiver);
-  } catch (e) {
-    console.error(`refreshReminderPhotos failed (lead ${lead.id}):`, e instanceof Error ? e.message : String(e));
-  }
+  // Fotos der Erinnerungen: holt der Versand selbst frisch (send-scheduled-emails/bewerbungStand.ts,
+  // Registry #205) — hier wird nichts mehr in scheduled_emails nachgetragen.
 
   // Reminder-Stopp fuer abgelehnte/verschwundene Bewerbungen — NUR wenn alle
   // Jobs fehlerfrei gescannt wurden: ein API-Schluckauf (leere App-Liste)
@@ -1341,13 +1328,12 @@ async function detectForJob(
       reminders_cancelled?: number;
       cap_deferred: number;
     };
-    photoByCaregiver: Map<number, string>;
     activeCg: { apps: Set<number>; interests: Set<number> };
     jk: (job: number, cg: number) => string;
   },
 ): Promise<void> {
   const { secrets } = deps;
-  const { seenApps, seenAppIds, pairsWithAppId, seenInterests, notify, statusEvents, counts, photoByCaregiver, activeCg, jk } = ctx;
+  const { seenApps, seenAppIds, pairsWithAppId, seenInterests, notify, statusEvents, counts, activeCg, jk } = ctx;
 
   const [appsRes, interestsRes] = await Promise.all([
     mamamiaRequest<ListApplicationsResponse>({
@@ -1489,21 +1475,13 @@ async function detectForJob(
     }
   }
 
-  // Collect fresh presigned photo URLs (lead-scoped, keyed by caregiver) for the
-  // reminder-photo refresh the caller runs once after all jobs.
   for (const a of apps) {
-    const url = a.caregiver?.avatar_retouched_promo?.aws_url ?? a.caregiver?.avatar_retouched?.aws_url ?? a.caregiver?.avatar?.aws_url;
-    if (a.caregiver_id != null && url) photoByCaregiver.set(a.caregiver_id, url);
     // Aktiv = vorhanden und nicht abgelehnt. Panel-/SA-Ablehnungen LOESCHEN
     // die Application (siehe Dashboard-Feed-Fix 2026-07-11) — die fehlt hier
     // dann einfach und faellt aus dem Set.
     if (a.caregiver_id != null && !a.rejected_at) activeCg.apps.add(a.caregiver_id);
   }
   for (const i of interests) {
-    const url = i.caregiver?.avatar_retouched_promo?.aws_url ?? i.caregiver?.avatar_retouched?.aws_url ?? i.caregiver?.avatar?.aws_url;
-    if (i.caregiver_id != null && url && !photoByCaregiver.has(i.caregiver_id)) {
-      photoByCaregiver.set(i.caregiver_id, url);
-    }
     if (i.caregiver_id != null && !i.rejected_at) activeCg.interests.add(i.caregiver_id);
   }
 
@@ -2109,34 +2087,6 @@ function makeRealSupabase(url: string, serviceKey: string): DetectSupabase & Lis
         application_id: extractMetadataInt(row.metadata, "application_id"),
       }));
     },
-    async refreshReminderPhotos(leadId: string, photoByCaregiver: Map<number, string>) {
-      if (photoByCaregiver.size === 0) return 0;
-      const { data, error } = await client
-        .from("scheduled_emails")
-        .select("id, metadata")
-        .eq("lead_id", leadId)
-        .eq("status", "pending")
-        .in("email_type", REMINDER_TYPES);
-      if (error) throw new Error(`supabase refreshReminderPhotos select: ${error.message}`);
-      let updated = 0;
-      for (const row of (data ?? []) as { id: string; metadata: unknown }[]) {
-        const md = (row.metadata ?? {}) as Record<string, unknown>;
-        const cgId = extractCaregiverId(md);
-        if (cgId == null) continue;
-        const fresh = photoByCaregiver.get(cgId);
-        if (!fresh || md.caregiver_photo_url === fresh) continue;
-        const { error: uErr } = await client
-          .from("scheduled_emails")
-          .update({ metadata: { ...md, caregiver_photo_url: fresh } })
-          .eq("id", row.id);
-        if (uErr) {
-          console.error(`refreshReminderPhotos update row ${row.id} failed:`, uErr.message);
-          continue;
-        }
-        updated += 1;
-      }
-      return updated;
-    },
     async cancelOrphanedReminders(leadId: string, active: { apps: Set<number>; interests: Set<number> }) {
       const { data, error } = await client
         .from("scheduled_emails")
@@ -2292,6 +2242,15 @@ function makeRealSupabase(url: string, serviceKey: string): DetectSupabase & Lis
       const row = Array.isArray(data) ? data[0] : data;
       return { dodane: row?.dodane ?? 0, usuniete: row?.usuniete ?? 0, przyciete: row?.przyciete ?? 0 };
     },
+    async odbiorStatus() {
+      const { data, error } = await client
+        .from("detect_queue_status")
+        .select("last_ok_at, lag_ms, luka_at")
+        .eq("id", 1)
+        .maybeSingle();
+      if (error) throw new Error(`detect_queue_status: ${error.message}`);
+      return (data as { last_ok_at: string | null; lag_ms: number | null; luka_at: string | null } | null) ?? null;
+    },
     async runStart(mode, seconds) {
       const { data, error } = await client.rpc("detect_run_start", { p_mode: mode, p_seconds: seconds });
       if (error) throw new Error(`detect_run_start: ${error.message}`);
@@ -2326,7 +2285,7 @@ function makeRealSupabase(url: string, serviceKey: string): DetectSupabase & Lis
     },
     async gesundheit() {
       const [stan, runs] = await Promise.all([
-        client.from("detect_lead_state").select("lead_id, ok_at, interwal_min, fehler_n"),
+        client.from("detect_lead_state").select("lead_id, ok_at, next_at, interwal_min, fehler_n"),
         client.from("detect_runs").select("mode, last_ok_at"),
       ]);
       if (stan.error) throw new Error(`gesundheit state: ${stan.error.message}`);
@@ -2335,13 +2294,13 @@ function makeRealSupabase(url: string, serviceKey: string): DetectSupabase & Lis
       let ueberfaellig = 0, quarantaene = 0;
       const beispiele: string[] = [];
       // ponytail: liczone w Deno na ≤ ~1000 wierszach (limit PostgREST); przy większym zbiorze → RPC z count.
-      for (const r of (stan.data ?? []) as Array<{ lead_id: string; ok_at: string; interwal_min: number; fehler_n: number }>) {
+      for (const r of (stan.data ?? []) as Array<{ lead_id: string; ok_at: string; next_at: string; interwal_min: number; fehler_n: number }>) {
         if (r.fehler_n >= 12) {
           quarantaene += 1;
           if (beispiele.length < 10) beispiele.push(`${r.lead_id} (Quarantäne)`);
           continue;
         }
-        if (jetzt - Date.parse(r.ok_at) > 2 * r.interwal_min * 60_000 + 5 * 60_000) {
+        if (istUeberfaellig(r, jetzt)) {
           ueberfaellig += 1;
           if (beispiele.length < 10) beispiele.push(r.lead_id);
         }

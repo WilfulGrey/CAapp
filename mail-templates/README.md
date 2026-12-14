@@ -89,7 +89,13 @@ zu derselben Bewerbung. „Noch keine Bewerbung?" entfällt mit Bewerbung oder I
 Vor jeder Bewerbungs-Erinnerung fragt der Versand bei mamamia nach, ob die Bewerbung noch
 steht (Registry #125): weg ⇒ Zeile abgebrochen (`application_no_longer_active`, `quelle:
 versand`); keine Antwort ⇒ zehn Minuten später noch einmal, höchstens dreimal, danach wie
-bisher senden. Der Detect-Sweep (alle 15 Min., Registry #124) bleibt als zweites Netz.
+bisher senden. Der Detect-Sweep (Registry #124) bleibt als zweites Netz — seit Registry #205
+kommt er bei gesundem Ereignis-Empfang nur noch alle 120 Minuten vorbei (sonst alle 15).
+Dieselbe Abfrage liefert seit Registry #205 das Foto der Pflegekraft frisch (promo →
+retouched → Roh-Avatar; die mamamia-URL lebt 30 Minuten) — die URL aus den Metadaten der
+Zeile dient nur noch, wenn mamamia nicht antwortet. Auch die Interesse-Erinnerung
+(`interest_reminder`) fragt jetzt vor dem Versand nach: Interesse gelöscht oder abgelehnt
+und keine Bewerbung derselben Kraft auf dem Job ⇒ Zeile abgebrochen (gleiche Begründung).
 Alles davon gilt je Bewerbung (Registry #136): Jede Erinnerungs-Zeile trägt die
 `application_id`; eine Zu- oder Absage zählt nur mit derselben `application_id` oder wenn
 sie nach dem Eingang dieser Bewerbung liegt. Bewirbt sich dieselbe Pflegekraft nach einer
