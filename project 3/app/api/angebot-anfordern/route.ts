@@ -13,6 +13,7 @@ import { parseCustomerName } from '@/lib/calculation';
 import { scheduleEmail, flushScheduledEmails } from '@/lib/lead-mails';
 import { quelleBereinigen } from '@/lib/lead-quelle';
 import { FB_TOKEN_MUSTER } from '@/lib/fb-kontakt';
+import { metaKlickFuerLead } from '@/lib/meta-klick';
 import { alarmErlaubt, verloreneAnfrageMail } from '@/lib/lead-alarm';
 
 function getSupabaseClient() {
@@ -261,6 +262,19 @@ async function handlePost(request: NextRequest) {
         }
       } catch (e) {
         console.error('gclid aus Klick-Cookie nicht gespeichert (Lead existiert trotzdem):', e instanceof Error ? e.message : String(e));
+      }
+    }
+
+    // Metas Cookies _fbc/_fbp + User-Agent (Registry #202): der Client schickt die Cookies nur mit
+    // Marketing-Einwilligung. Nur die Edge Function meta-conversions liest sie. Eigenes best-effort Update
+    // wie gclid_cookie: fehlen die Spalten noch, darf das nichts anderes mitreißen.
+    const metaKlick = metaKlickFuerLead(adParams, request.headers.get('user-agent'));
+    if (metaKlick) {
+      try {
+        const { error: metaFehler } = await supabase.from('leads').update(metaKlick).eq('id', lead.id);
+        if (metaFehler) console.error('Meta-Cookies nicht gespeichert (Lead existiert trotzdem):', metaFehler.message);
+      } catch (e) {
+        console.error('Meta-Cookies nicht gespeichert (Lead existiert trotzdem):', e instanceof Error ? e.message : String(e));
       }
     }
 

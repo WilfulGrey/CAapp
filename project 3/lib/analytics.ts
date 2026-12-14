@@ -1,5 +1,6 @@
 import { cookieConsent } from './cookie-consent';
 import { gclidAusGclCookie } from './gcl-cookie';
+import { metaKlickAusCookies } from './meta-klick';
 
 /*
  * Geschrieben wird ueber die EIGENE Domain, nicht direkt nach Supabase.
@@ -80,7 +81,8 @@ const AD_PARAM_KEYS = [
   'src',
 ] as const;
 // `gclid_cookie` (Registry #200) kommt nie aus der Adresse, nur aus Googles Klick-Cookie — darum nicht in AD_PARAM_KEYS.
-type AdParams = Partial<Record<(typeof AD_PARAM_KEYS)[number] | 'gclid_cookie', string>>;
+// `meta_fbc`/`meta_fbp` (Registry #202) ebenso: nur aus Metas Cookies `_fbc`/`_fbp`, nur mit Marketing-Einwilligung.
+type AdParams = Partial<Record<(typeof AD_PARAM_KEYS)[number] | 'gclid_cookie' | 'meta_fbc' | 'meta_fbp', string>>;
 const AD_PARAMS_KEY = '_prim_ad_params';
 
 /* Herkunft von der Website primundus.de (Martin, 04.09.2026). Die Knöpfe dort
@@ -586,6 +588,10 @@ class Analytics {
     if (!params.gclid && !params.wbraid && !params.gbraid && cookieConsent.hasCategory('marketing')) {
       const gclid = gclidAusGclCookie(typeof document === 'undefined' ? null : document.cookie);
       if (gclid) params = { ...params, gclid_cookie: gclid };
+    }
+    // Registry #202: Metas Klick-/Browser-Cookie für die Rückmeldung an Meta (Profil gespeichert) — nur mit Einwilligung.
+    if (cookieConsent.hasCategory('marketing')) {
+      params = { ...params, ...metaKlickAusCookies(typeof document === 'undefined' ? null : document.cookie) };
     }
     return params;
   }

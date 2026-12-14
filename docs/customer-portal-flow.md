@@ -539,6 +539,8 @@ email_cc              text NULL               -- Zweite Empfängeradresse (CC) f
 telefon_2             text NULL               -- Zweite Telefonnummer (Portal-Leads: Festnetz+Mobil aus dem HTML-Teil der Pflegehilfe-Mail, Registry #56). Nur bei uns (Admin Kostenrechner) — mamamia kennt EINE Nummer. Eingang setzt, löscht nie; leeren = Admin. docs/portal-leads.md
 wbraid, gbraid        text NULL               -- iOS-Varianty klick-ID
 gclid_cookie          text NULL               -- gclid z ciasteczka Google `_gcl_aw` (tylko z Marketing-Einwilligung, tylko gdy zapytanie nie niesie własnej klick-ID); wyłącznie dla upload-offline-conversions, NIE dla zliczania kanałów. Registry #200, migracja 20261212120000
+meta_fbc, meta_fbp    text NULL               -- ciasteczka Meta `_fbc` (klik w reklamę) / `_fbp` (przeglądarka), tylko z Marketing-Einwilligung; wyłącznie dla edge fn meta-conversions. Registry #202, migracja 20261214120000
+meta_ua               text NULL               -- User-Agent zapytania (pole obowiązkowe Meta CAPI), zapisywany TYLKO gdy jest meta_fbc lub meta_fbp. Registry #202
 ```
 
 **Klick-IDs (Bug #33):** `MultiStepForm` schickt beim Submit
@@ -553,7 +555,11 @@ qualifizierter Leads zu Google Ads — Setup-Anleitung in
 nie ma klick-ID, a baner pozwala na marketing, `analytics.getAdParams` dokłada
 `gclid_cookie` z ciasteczka Google `_gcl_aw` (`lib/gcl-cookie.ts`); route pisze je
 OSOBNYM best-effort update do `leads.gclid_cookie` (brak kolumny nie rusza
-`gclid`), tylko gdy zapytanie nie niesie `gclid`/`wbraid`/`gbraid`.
+`gclid`), tylko gdy zapytanie nie niesie `gclid`/`wbraid`/`gbraid`. **Od Registry #202:**
+z Marketing-Einwilligung `getAdParams` dokłada też `meta_fbc`/`meta_fbp` z ciasteczek
+Meta `_fbc`/`_fbp` (`lib/meta-klick.ts`); route zapisuje je razem z User-Agentem
+(`meta_ua`) KOLEJNYM osobnym best-effort update — tylko gdy jest co najmniej jedno
+ciasteczko. Czyta je wyłącznie edge fn `meta-conversions` (docs/meta-ads-tracking.md).
 
 **Status `folge_einsatz` (Bug #25):** ustawiany WYŁĄCZNIE przez fazę discovery
 crona detect — lead z zamkniętym statusem (`vertrag_abgeschlossen` /
