@@ -160,7 +160,6 @@ function fakes(opts: {
     fetchActiveLeads: () => Promise.reject(new Error("Batch darf im Anreise-Modus nicht laufen")),
     fetchPastEvents: () => Promise.resolve([]),
     fetchAppStatusEvents: () => Promise.resolve([]),
-    refreshReminderPhotos: () => Promise.resolve(0),
     fetchAnreiseKandidaten: () => Promise.resolve(opts.kandidaten ?? [KANDIDAT]),
     fetchAnreiseStand: () => Promise.resolve(opts.stand ?? []),
   };

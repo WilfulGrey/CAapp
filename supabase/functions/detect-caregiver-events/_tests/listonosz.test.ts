@@ -1,12 +1,15 @@
 // Listonosz: rotacja, wizyta u leada, tryb retry, alarmy (docs/mm-events-plan.md, PR 3).
 import { assert, assertEquals } from "@std/assert";
 import {
+  aktivInterwal,
   type Gesundheit,
   istAktiv,
   istDiscovery,
+  istUeberfaellig,
   type LeadStan,
   type ListonoszFns,
   type ListonoszSupabase,
+  type OdbiorStatus,
   odswiez,
   przetworzKolejke,
   pruefeGesundheit,
@@ -68,6 +71,8 @@ interface Zapis {
   runs: string[];
   alarme: string[];
   maile: string[];
+  /** p_aktiv_min kolejnych wywołań detect_sync_state. */
+  sync: number[];
 }
 
 function fakeSupa(opts: {
@@ -81,8 +86,9 @@ function fakeSupa(opts: {
   lockFrei?: boolean;
   kolejkaDue?: QueueRow[];
   busyLeads?: string[];
+  odbior?: OdbiorStatus | "blad";
 } = {}): { supa: ListonoszSupabase & Record<string, unknown>; zapis: Zapis } {
-  const zapis: Zapis = { zamkniete: [], ponowione: [], releases: [], runs: [], alarme: [], maile: [] };
+  const zapis: Zapis = { zamkniete: [], ponowione: [], releases: [], runs: [], alarme: [], maile: [], sync: [] };
   const kolejka = [...(opts.kolejka ?? [])];
   const supa = {
     // minimalny DetectSupabase (router)
@@ -90,7 +96,6 @@ function fakeSupa(opts: {
     fetchActiveLeads: () => Promise.resolve([]),
     fetchPastEvents: () => Promise.resolve([]),
     fetchAppStatusEvents: () => Promise.resolve([]),
-    refreshReminderPhotos: () => Promise.resolve(0),
     // Listonosz
     fetchLeadStan: (id: string) => Promise.resolve(opts.leads?.[id] ?? null),
     detectClaim: () => {
@@ -113,7 +118,11 @@ function fakeSupa(opts: {
       zapis.releases.push({ lead: id, wynik, nextAt });
       return Promise.resolve();
     },
-    detectSyncState: () => Promise.resolve({ dodane: 0, usuniete: 0, przyciete: 0 }),
+    detectSyncState: (aktivMin: number) => {
+      zapis.sync.push(aktivMin);
+      return Promise.resolve({ dodane: 0, usuniete: 0, przyciete: 0 });
+    },
+    odbiorStatus: () => opts.odbior === "blad" ? Promise.reject(new Error("db weg")) : Promise.resolve(opts.odbior ?? null),
     runStart: (mode: string) => {
       zapis.runs.push(`start:${mode}`);
       return Promise.resolve(opts.busyRuns?.includes(mode) ? null : `run-${mode}`);
@@ -254,6 +263,67 @@ Deno.test("runEvents: odwiedza leady z kolejki po kolei i zwalnia z wynikiem", a
   assertEquals(r.odwiedzone, 2);
   assertEquals(zapis.releases.map((x) => `${x.lead}:${x.wynik}`), ["A:ok", "B:ok"]);
   assert(zapis.runs.includes("end:events:true"));
+});
+
+// ─── Interwał rotacji (plan §2, §8, §10; Registry #205) ─────────────────────
+
+const ZDROWY: OdbiorStatus = { last_ok_at: "2026-12-01T09:59:30Z", lag_ms: 0, luka_at: null };
+
+Deno.test("aktivInterwal: 120 min tylko przy live i zdrowym odbiorze, w każdym innym razie 15", () => {
+  const t = JETZT.getTime();
+  assertEquals(aktivInterwal("live", ZDROWY, t), 120);
+  assertEquals(aktivInterwal("aus", ZDROWY, t), 15);
+  assertEquals(aktivInterwal("schatten", ZDROWY, t), 15);
+  assertEquals(aktivInterwal("live", null, t), 15, "stan nieznany");
+  assertEquals(aktivInterwal("live", { ...ZDROWY, last_ok_at: null }, t), 15, "odbiór nigdy nie przeszedł");
+  assertEquals(aktivInterwal("live", { ...ZDROWY, last_ok_at: "2026-12-01T09:49:00Z" }, t), 15, "ostatni udany odbiór > 10 min temu");
+  assertEquals(aktivInterwal("live", { ...ZDROWY, lag_ms: null }, t), 15, "zaległość nieznana");
+  assertEquals(aktivInterwal("live", { ...ZDROWY, lag_ms: 5 * 60_000 + 1 }, t), 15, "zaległość > 5 min");
+  assertEquals(aktivInterwal("live", { ...ZDROWY, lag_ms: 5 * 60_000 }, t), 120);
+  assertEquals(aktivInterwal("live", { ...ZDROWY, luka_at: "2026-12-01T09:30:00Z" }, t), 15, "luka w ostatniej godzinie");
+  assertEquals(aktivInterwal("live", { ...ZDROWY, luka_at: "2026-12-01T08:59:00Z" }, t), 120, "luka starsza niż godzina");
+});
+
+Deno.test("runEvents: live + zdrowy odbiór → sync zbioru z 120 pod własnym lease; chory albo błąd odczytu → 15", async () => {
+  const teraz = () => JETZT.getTime();
+  const z2 = fakeSupa({ odbior: ZDROWY });
+  assertEquals((await runEvents(deps(z2.supa), fakeFns(), teraz, "live")).aktiv_min, 120);
+  assertEquals(z2.zapis.sync, [120]);
+  assert(z2.zapis.runs.includes("start:sync_120"), "zmiana interwału nie czeka na lease drugiego");
+
+  const chory = fakeSupa({ odbior: { ...ZDROWY, lag_ms: 20 * 60_000 } });
+  assertEquals((await runEvents(deps(chory.supa), fakeFns(), teraz, "live")).aktiv_min, 15);
+  assertEquals(chory.zapis.sync, [15]);
+  assert(chory.zapis.runs.includes("start:sync"));
+
+  const blad = fakeSupa({ odbior: "blad" });
+  assertEquals((await runEvents(deps(blad.supa), fakeFns(), teraz, "live")).aktiv_min, 15);
+  assertEquals(blad.zapis.sync, [15]);
+
+  // aus: stanu odbioru nikt nie czyta, zawsze 15
+  const aus = fakeSupa({ odbior: "blad" });
+  assertEquals((await runEvents(deps(aus.supa), fakeFns(), teraz, "aus")).aktiv_min, 15);
+});
+
+Deno.test("istUeberfaellig: liczone z interwału wiersza; skrócenie 120 → 15 nie robi alarmu z leada z nowym terminem", () => {
+  const t = JETZT.getTime();
+  const przed = (min: number) => new Date(t - min * 60_000).toISOString();
+  const za = (min: number) => new Date(t + min * 60_000).toISOString();
+  const w = (o: Partial<{ ok_at: string; next_at: string; interwal_min: number; fehler_n: number }>) =>
+    ({ ok_at: przed(10), next_at: za(5), interwal_min: 15, fehler_n: 0, ...o });
+  assert(!istUeberfaellig(w({}), t));
+  // rotacja nie dociera: termin minął ponad interwał + 5 min temu
+  assert(istUeberfaellig(w({ next_at: przed(21) }), t));
+  assert(!istUeberfaellig(w({ next_at: przed(19) }), t));
+  assert(!istUeberfaellig(w({ interwal_min: 120, ok_at: przed(200), next_at: przed(100) }), t), "przy 120 próg to 125 min po terminie");
+  assert(istUeberfaellig(w({ interwal_min: 120, ok_at: przed(250), next_at: przed(126) }), t));
+  // właśnie skrócony z 120 na 15: ostatnia udana wizyta 100 min temu, nowy termin za 7 min → cisza
+  assert(!istUeberfaellig(w({ ok_at: przed(100), next_at: za(7) }), t));
+  // lead po błędach: termin ponownej próby jest zawsze blisko, liczy się brak sukcesu od 2× interwał
+  assert(istUeberfaellig(w({ fehler_n: 3, ok_at: przed(36), next_at: za(5) }), t));
+  assert(!istUeberfaellig(w({ fehler_n: 3, ok_at: przed(34), next_at: za(5) }), t));
+  assert(!istUeberfaellig(w({ fehler_n: 2, interwal_min: 120, ok_at: przed(200), next_at: za(5) }), t));
+  assert(istUeberfaellig(w({ fehler_n: 2, interwal_min: 120, ok_at: przed(246), next_at: za(5) }), t));
 });
 
 Deno.test("runEvents: poprzedni przebieg trwa → busy, nikt nie odwiedzony", async () => {

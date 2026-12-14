@@ -23,6 +23,8 @@ export interface ListonoszSupabase {
   detectLock(leadId: string): Promise<string | null>;
   detectRelease(leadId: string, token: string, wynik: Wynik, nextAt?: Date | null): Promise<void>;
   detectSyncState(aktivMin: number, discovery: boolean): Promise<{ dodane: number; usuniete: number; przyciete: number }>;
+  /** Zdrowie odbioru strumienia (detect_queue_status, jeden wiersz). */
+  odbiorStatus(): Promise<OdbiorStatus | null>;
   runStart(mode: string, seconds: number): Promise<string | null>;
   runEnd(mode: string, token: string, ok: boolean): Promise<void>;
   alarmClaim(klucz: string, minuten: number): Promise<boolean>;
@@ -53,13 +55,55 @@ export type MmEvents = "aus" | "schatten" | "live";
 export function mmEventsModus(v: string | undefined | null): MmEvents {
   return v === "live" || v === "schatten" ? v : "aus";
 }
+
+/** Stan odbioru strumienia `ev:domain` (pisze go cron A, `/api/mm-events`). */
+export interface OdbiorStatus {
+  last_ok_at: string | null;
+  lag_ms: number | null;
+  luka_at: string | null;
+}
+
+export const AKTIV_MIN = 15; // rotacja niesie wszystko sama (zdarzenia wyłączone albo odbiór chory)
+export const AKTIV_MIN_ZDARZENIA = 120; // zdarzenia niosą zmiany, rotacja tylko uzgadnia (plan §2, §8, §10)
+const ODBIOR_SWIEZY_MS = 10 * 60_000; // cron A biegnie co minutę
+const ODBIOR_LAG_MS = 5 * 60_000;
+const LUKA_KARENCJA_MS = 60 * 60_000;
+
+/**
+ * Interwał rotacji dla active-setu: 120 min tylko przy `live` i zdrowym odbiorze (ostatni udany przebieg ≤ 10 min
+ * temu, zaległość ≤ 5 min, bez luki w ostatniej godzinie), w każdym innym razie — także gdy stanu nie znamy — 15 min.
+ * Leady z jobem `gebucht` i anreise ≥ dziś−30 trzyma przy 15 min `detect_sync_state` (SQL), niezależnie od tej liczby.
+ */
+export function aktivInterwal(modus: MmEvents, s: OdbiorStatus | null, jetzt: number): number {
+  if (modus !== "live" || !s?.last_ok_at || s.lag_ms == null) return AKTIV_MIN;
+  const gesund = jetzt - Date.parse(s.last_ok_at) <= ODBIOR_SWIEZY_MS &&
+    s.lag_ms <= ODBIOR_LAG_MS &&
+    (!s.luka_at || jetzt - Date.parse(s.luka_at) > LUKA_KARENCJA_MS);
+  return gesund ? AKTIV_MIN_ZDARZENIA : AKTIV_MIN;
+}
+
+/**
+ * Czy lead wypadł z rotacji (alarm, plan §8). Liczone z interwału zapisanego w wierszu:
+ * - po błędach: brak udanej wizyty od ponad 2× interwał (termin ponownej próby jest wtedy zawsze blisko),
+ * - bez błędów: termin minął ponad interwał temu. Przy stałym interwale to ten sam próg (`next_at = ok_at +
+ *   interwał`), ale skrócenie 120 → 15 nie robi alarmu z leada sprawdzonego godzinę temu, który ma już nowy termin.
+ */
+export function istUeberfaellig(
+  r: { ok_at: string; next_at: string; interwal_min: number; fehler_n: number },
+  jetzt: number,
+): boolean {
+  const okno = r.interwal_min * 60_000;
+  const zapas = 5 * 60_000;
+  return r.fehler_n > 0 ? jetzt - Date.parse(r.ok_at) > 2 * okno + zapas : jetzt - Date.parse(r.next_at) > okno + zapas;
+}
+
 export const KOLEJKA_PORCJA = 200;
 export const KOLEJKA_MAX_PROB = 6;
 
 export type Wynik = "ok" | "fehler" | "odroczone";
 
 export interface Gesundheit {
-  /** Leady (bez kwarantanny) nieodwiedzone z sukcesem dłużej niż 2× ich interwał. */
+  /** Leady (bez kwarantanny), które wypadły z rotacji — reguła: `istUeberfaellig`. */
   ueberfaellig: number;
   ueberfaelligBeispiele: string[];
   /** Leady w kwarantannie (fehler_n ≥ 12). */
@@ -90,7 +134,6 @@ export interface RetryOpts {
   unlock?: (leadId: string, token: string) => Promise<void>;
 }
 
-const AKTIV_MIN = 15; // przed włączeniem zdarzeń (PR 3b: 120 przy zdrowym odbiorze)
 const RUN_SEKUNDEN = 150; // lease: gateway ubija workera po 150 s
 const ZAPAS_MS = 30_000; // nowego leada nie bierzemy, gdy do terminu < 30 s
 const ARBEIT_MS = 100_000; // termin przebiegu = start + 100 s
@@ -279,6 +322,8 @@ export interface EventsResult {
   odwiedzone: number;
   bledy: number;
   sync: { dodane: number; usuniete: number; przyciete: number } | null;
+  /** Interwał rotacji active-setu w tym przebiegu (15 albo 120). */
+  aktiv_min: number;
   alarmy: string[];
 }
 
@@ -288,7 +333,7 @@ export async function runEvents(
   now: () => number = Date.now,
   modus: MmEvents = "aus",
 ): Promise<EventsResult> {
-  const out: EventsResult = { mode: "events", odwiedzone: 0, bledy: 0, sync: null, alarmy: [] };
+  const out: EventsResult = { mode: "events", odwiedzone: 0, bledy: 0, sync: null, aktiv_min: AKTIV_MIN, alarmy: [] };
   const supa = supaOf(deps);
   if (!supa) return out;
   const runToken = await supa.runStart("events", RUN_SEKUNDEN);
@@ -296,10 +341,18 @@ export async function runEvents(
   const deadline = now() + ARBEIT_MS;
   let ok = false;
   try {
-    // Zbiór leadów raz na 15 min (lease „sync” nigdy nie jest zamykany — wygasa sam).
-    if (await supa.runStart("sync", SYNC_CO_SEKUND)) {
+    if (modus === "live") {
       try {
-        out.sync = await supa.detectSyncState(AKTIV_MIN, true);
+        out.aktiv_min = aktivInterwal(modus, await supa.odbiorStatus(), now());
+      } catch (e) {
+        console.error(`[listonosz] odbior_status failed (interwał ${AKTIV_MIN}): ${(e as Error).message}`);
+      }
+    }
+    // Zbiór leadów raz na 15 min (lease nigdy nie jest zamykany — wygasa sam). Każdy interwał ma własny lease,
+    // więc zmiana 120 ↔ 15 (odbiór zachorował albo wyzdrowiał) synchronizuje zbiór od razu, nie po kwadransie.
+    if (await supa.runStart(out.aktiv_min === AKTIV_MIN ? "sync" : `sync_${out.aktiv_min}`, SYNC_CO_SEKUND)) {
+      try {
+        out.sync = await supa.detectSyncState(out.aktiv_min, true);
       } catch (e) {
         console.error(`[listonosz] sync_state failed: ${(e as Error).message}`);
       }
@@ -345,7 +398,7 @@ export async function runEvents(
     await supa.runEnd("events", runToken, ok).catch((e) => console.error(`[listonosz] runEnd: ${(e as Error).message}`));
   }
   const k = out.kolejka;
-  console.log(`[listonosz] events modus=${modus}${k && k.wiersze ? ` kolejka=${k.wiersze}/zamkn=${k.zamkniete}/bez_leada=${k.bez_leada}/ponow=${k.ponowione}` : ""} odwiedzone=${out.odwiedzone} bledy=${out.bledy} alarmy=${out.alarmy.join(",") || "-"}`);
+  console.log(`[listonosz] events modus=${modus} interwal=${out.aktiv_min}${k && k.wiersze ? ` kolejka=${k.wiersze}/zamkn=${k.zamkniete}/bez_leada=${k.bez_leada}/ponow=${k.ponowione}` : ""} odwiedzone=${out.odwiedzone} bledy=${out.bledy} alarmy=${out.alarmy.join(",") || "-"}`);
   return out;
 }
 

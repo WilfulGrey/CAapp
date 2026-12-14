@@ -4,6 +4,8 @@ import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/
 import {
   _standTokenCacheLeeren,
   bewerbungStand,
+  fotoAus,
+  interesseStand,
   STAND_WIEDERHOLUNGEN,
   standAus,
   standDepsAusEnv,
@@ -86,17 +88,21 @@ Deno.test("bewerbungStand: Login, dann Liste des Jobs — aktiv / weg; Token wir
     if (a.url.endsWith("/auth")) return json({ data: { LoginAgency: { token: "tok-1" } } });
     const vars = a.body.variables as { job_offer_id: number };
     const data = vars.job_offer_id === 38118
-      ? [{ id: 14789, caregiver_id: 32527 }, { id: 14746, caregiver_id: 15184 }]
+      ? [
+        { id: 14789, caregiver_id: 32527, caregiver: { avatar_retouched: { aws_url: "https://s3.test/32527-retouched" }, avatar: { aws_url: "https://s3.test/32527-roh" } } },
+        { id: 14746, caregiver_id: 15184, caregiver: { avatar_retouched_promo: null, avatar_retouched: null, avatar: null } },
+      ]
       : [];
     return json({ data: { JobOfferApplicationsWithPagination: { total: data.length, data } } });
   });
-  assertEquals(await bewerbungStand({ ...DEPS, fetchFn: f }, 38118, 32527), "aktiv");
-  assertEquals(await bewerbungStand({ ...DEPS, fetchFn: f }, 38118, 36358), "weg");
+  // Registry #205: das frische Foto der gemeinten Bewerbung kommt mit (retouched vor Roh-Avatar)
+  assertEquals(await bewerbungStand({ ...DEPS, fetchFn: f }, 38118, 32527), { stand: "aktiv", fotoUrl: "https://s3.test/32527-retouched" });
+  assertEquals(await bewerbungStand({ ...DEPS, fetchFn: f }, 38118, 36358), { stand: "weg", fotoUrl: null });
   // Job-genau: dieselbe Pflegekraft auf einem anderen Job zählt nicht
-  assertEquals(await bewerbungStand({ ...DEPS, fetchFn: f }, 38673, 32527), "weg");
-  // Registry #136: Zeile kennt ihre Bewerbung — nur genau diese zählt
-  assertEquals(await bewerbungStand({ ...DEPS, fetchFn: f }, 38118, 15184, 14746), "aktiv");
-  assertEquals(await bewerbungStand({ ...DEPS, fetchFn: f }, 38118, 15184, 14728), "weg");
+  assertEquals((await bewerbungStand({ ...DEPS, fetchFn: f }, 38673, 32527)).stand, "weg");
+  // Registry #136: Zeile kennt ihre Bewerbung — nur genau diese zählt; Kraft ohne Foto ⇒ null
+  assertEquals(await bewerbungStand({ ...DEPS, fetchFn: f }, 38118, 15184, 14746), { stand: "aktiv", fotoUrl: null });
+  assertEquals((await bewerbungStand({ ...DEPS, fetchFn: f }, 38118, 15184, 14728)).stand, "weg");
   const logins = aufrufe.filter((a) => a.url.endsWith("/auth"));
   assertEquals(logins.length, 1, "ein Login je warmer Instanz");
   const listen = aufrufe.filter((a) => !a.url.endsWith("/auth"));
@@ -105,6 +111,9 @@ Deno.test("bewerbungStand: Login, dann Liste des Jobs — aktiv / weg; Token wir
   assertEquals((listen[0].body.variables as Record<string, unknown>).limit, 100);
   assertStringIncludes(String(listen[0].body.query), "JobOfferApplicationsWithPagination");
   assert(!String(listen[0].body.query).includes("rejected_at"), "rejected_at bricht auf PROD jede Abfrage (11.–13.07.)");
+  for (const feld of ["hp_caregiver_id", "avatar_retouched_promo { aws_url }", "avatar_retouched { aws_url }", "avatar { aws_url }"]) {
+    assertStringIncludes(String(listen[0].body.query), feld);
+  }
 });
 
 Deno.test("bewerbungStand: Fehler werfen — HTTP, GraphQL-Fehler, Login ohne Token (nie „weg“ raten)", async () => {
@@ -138,7 +147,7 @@ Deno.test("bewerbungStand: abgelaufener Token ⇒ einmal neu anmelden", async ()
     if (a.auth === "Bearer tok-1") return json({}, 401);
     return json({ data: { JobOfferApplicationsWithPagination: { total: 1, data: [{ id: 1, caregiver_id: 7 }] } } });
   });
-  assertEquals(await bewerbungStand({ ...DEPS, fetchFn: f }, 5, 7), "aktiv");
+  assertEquals((await bewerbungStand({ ...DEPS, fetchFn: f }, 5, 7)).stand, "aktiv");
   assertEquals(logins, 2);
 });
 
@@ -152,12 +161,64 @@ Deno.test("bewerbungStand: volle Seite ⇒ nächste Seite lesen", async () => {
       : [{ id: 101, caregiver_id: 42 }];
     return json({ data: { JobOfferApplicationsWithPagination: { total: 101, data } } });
   });
-  assertEquals(await bewerbungStand({ ...DEPS, fetchFn: f }, 5, 42), "aktiv");
+  assertEquals((await bewerbungStand({ ...DEPS, fetchFn: f }, 5, 42)).stand, "aktiv");
   assertEquals(aufrufe.filter((a) => !a.url.endsWith("/auth")).length, 2);
+});
+
+Deno.test("fotoAus: promo → retouched → Roh-Avatar, sonst null (Reihenfolge wie detect und Portal)", () => {
+  const u = (aws_url: string | null) => ({ aws_url });
+  assertEquals(fotoAus({ caregiver: { avatar_retouched_promo: u("p"), avatar_retouched: u("r"), avatar: u("a") } }), "p");
+  assertEquals(fotoAus({ caregiver: { avatar_retouched_promo: u(null), avatar_retouched: u("r"), avatar: u("a") } }), "r");
+  assertEquals(fotoAus({ caregiver: { avatar_retouched_promo: null, avatar_retouched: null, avatar: u("a") } }), "a");
+  assertEquals(fotoAus({ caregiver: null }), null);
+  assertEquals(fotoAus(null), null);
+});
+
+// Registry #205: interest_reminder fragt vor dem Versand nach dem Interesse (Interest::destroy hat kein Ereignis).
+function interessenFetch(interests: unknown[] | null, bewerbungen: unknown[] = []) {
+  return fakeFetch((a) => {
+    if (a.url.endsWith("/auth")) return json({ data: { LoginAgency: { token: "t" } } });
+    if (String(a.body.query).includes("StandListInterests")) {
+      return json({ data: { JobOffer: interests === null ? null : { id: 7, interests } } });
+    }
+    return json({ data: { JobOfferApplicationsWithPagination: { total: bewerbungen.length, data: bewerbungen } } });
+  });
+}
+
+Deno.test("interesseStand: Interesse steht ⇒ aktiv mit frischem Foto, eine Abfrage", async () => {
+  _standTokenCacheLeeren();
+  const { f, aufrufe } = interessenFetch([
+    { id: 1, caregiver_id: 99, rejected_at: null, caregiver: { avatar_retouched_promo: { aws_url: "https://s3.test/99-promo" } } },
+  ]);
+  assertEquals(await interesseStand({ ...DEPS, fetchFn: f }, 7, 99), { stand: "aktiv", fotoUrl: "https://s3.test/99-promo" });
+  const abfragen = aufrufe.filter((a) => !a.url.endsWith("/auth"));
+  assertEquals(abfragen.length, 1);
+  assertEquals(abfragen[0].body.variables, { id: 7 });
+  for (const feld of ["interests", "rejected_at", "hp_caregiver_id", "avatar_retouched_promo { aws_url }"]) {
+    assertStringIncludes(String(abfragen[0].body.query), feld);
+  }
+});
+
+Deno.test("interesseStand: Interesse gelöscht oder abgelehnt ⇒ weg; daraus wurde eine Bewerbung ⇒ aktiv", async () => {
+  _standTokenCacheLeeren();
+  assertEquals(await interesseStand({ ...DEPS, fetchFn: interessenFetch([]).f }, 7, 99), { stand: "weg", fotoUrl: null });
+  const abgelehnt = [{ id: 1, caregiver_id: 99, rejected_at: "2026-12-14 09:00:00" }];
+  assertEquals((await interesseStand({ ...DEPS, fetchFn: interessenFetch(abgelehnt).f }, 7, 99)).stand, "weg");
+  // dieselbe Regel wie der Sweep in detect: die Erinnerung lebt weiter, wenn die Kraft sich inzwischen beworben hat
+  const beworben = interessenFetch([], [{ id: 500, caregiver_id: 99, caregiver: { avatar: { aws_url: "https://s3.test/99-roh" } } }]);
+  assertEquals(await interesseStand({ ...DEPS, fetchFn: beworben.f }, 7, 99), { stand: "aktiv", fotoUrl: "https://s3.test/99-roh" });
+});
+
+Deno.test("interesseStand: mamamia liefert den Job nicht ⇒ Fehler (nie „weg“ raten)", async () => {
+  _standTokenCacheLeeren();
+  await assertRejects(() => interesseStand({ ...DEPS, fetchFn: interessenFetch(null).f }, 7, 99), Error, "JobOffer fehlt");
 });
 
 Deno.test("Quelltext-Wächter: der Versand fragt im Erinnerungs-Zweig nach und bricht bei „weg“ ab", async () => {
   const src = await Deno.readTextFile(new URL("../index.ts", import.meta.url));
+  // Registry #205: beide Erinnerungsarten fragen nach und nehmen das frische Foto, nicht die URL aus den Metadaten
+  assertStringIncludes(src, "await interesseStand(");
+  assertEquals(src.split("fetchInlinePhotoDeno(fotoUrl)").length - 1, 2);
   assertStringIncludes(src, 'from "./bewerbungStand.ts"');
   assertStringIncludes(src, "await bewerbungStand(");
   assertStringIncludes(src, 'stand === "weg"');

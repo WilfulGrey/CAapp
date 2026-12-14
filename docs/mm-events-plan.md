@@ -14,6 +14,20 @@ paczki `redis`; luka po `max-deleted-entry-id` zamiast `first-entry`; §5 pkt 5�
 nie-due, wiersze `rotacja`) i interwał 120 min odłożone; crony z `timeout_milliseconds := 150000`. Wyniki testów na becie:
 CLAUDE.md Registry #178.
 
+## Stan 2026-12-14 (Registry #205)
+
+Zbudowane §9 (przypomnienia biorą zdjęcie i stan z MM przy wysyłce, także `interest_reminder`; `refreshReminderPhotos`
+usunięte z `detect`) i interwał 120 min z §2, §8, §10. Odstępstwa od planu:
+- zdrowie odbioru liczy funkcja (`aktivInterwal` w `listonosz.ts`), nie SQL: `MM_EVENTS=live`, `last_ok_at` ≤ 10 min,
+  `lag_ms` ≤ 5 min, `luka_at` starsza niż 60 min; RPC `detect_sync_state` dostaje gotową liczbę;
+- zamiast `detect_spread` (ściągałby też leady discovery) terminy rozkłada sam `detect_sync_state` przy zmianie
+  interwału: dłuższy ⇒ `ok_at + losowo 0..interwał`, krótszy ⇒ najpóźniej za losowe 0..15 min; zmianę widać w najbliższej
+  minucie, bo każdy interwał ma własny lease synchronizacji (`sync`, `sync_120`);
+- alarm „lead nie jest sprawdzany” (§8): po błędach `now − ok_at > 2 × interwal`, bez błędów `now − next_at > interwal`
+  (+5 min zapasu) — przy stałym interwale ten sam próg, a skrócenie 120 → 15 nie alarmuje o leadach z nowym terminem.
+
+Nadal otwarte: §5 pkt 5–6, sprzątanie z §11 pkt 8 (kod batcha i `anreise` w routerze, discovery po `job_offer.published`).
+
 ## 1. Cel i zasada
 
 Dziś `detect-caregiver-events` co 15 min odpytuje GraphQL o wszystkich aktywnych klientów po kolei (281 leadów, ~0,7 s na
