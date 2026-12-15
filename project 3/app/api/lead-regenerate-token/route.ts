@@ -19,6 +19,12 @@ import { generateToken, getTokenExpiry } from '@/lib/calculation';
 //    (admin will hand off the URL via own channel). `admin-with-email`
 //    rotates AND sends the same magic-link email the portal path uses.
 //
+// Zastąpiony token (Registry #206): token, który KIEDYŚ należał do leada
+// (tabela lead_alte_tokens, wypełnia ją wyzwalacz na leads), też jest dowodem
+// tożsamości na ścieżce portalu. Klient dostaje mailem aktualny link; rotacja
+// tylko wtedy, gdy aktualny token też już wygasł. Stary token nigdy nie
+// otwiera portalu.
+//
 // Dedupe: within 60 seconds of a previous token_regenerated lead_event
 // row, we re-use the just-rotated token + skip the email. Three rapid
 // portal clicks ⇒ one email + one rotation. Admin can still force a
@@ -87,11 +93,30 @@ async function handlePost(request: NextRequest) {
   const leadQuery = token
     ? supabase.from('leads').select('*').eq('token', token).maybeSingle()
     : supabase.from('leads').select('*').eq('id', leadId!).maybeSingle();
-  const { data: lead, error: leadErr } = await leadQuery;
+  const { data: gefunden, error: leadErr } = await leadQuery;
 
   if (leadErr) {
     console.error('lead lookup failed:', leadErr.message);
     return jsonError(500, 'lookup_failed');
+  }
+  let lead = gefunden;
+  // Zastąpiony token: lead po starym tokenie (pełnym, a dla rotacji sprzed
+  // #206 po 8-znakowym prefiksie). Błąd odczytu (np. brak tabeli przed
+  // migracją) = jak dotąd unknown_token.
+  let ueberAltenToken = false;
+  if (!lead && token) {
+    const { data: alt, error: altErr } = await supabase
+      .from('lead_alte_tokens')
+      .select('lead_id')
+      .in('token', [token, token.slice(0, 8)])
+      .limit(1)
+      .maybeSingle();
+    if (altErr) console.error('lead_alte_tokens lookup failed:', altErr.message);
+    if (alt?.lead_id) {
+      const { data: perAlt } = await supabase.from('leads').select('*').eq('id', alt.lead_id).maybeSingle();
+      lead = perAlt;
+      ueberAltenToken = Boolean(perAlt);
+    }
   }
   if (!lead) {
     return jsonError(404, 'unknown_token');
@@ -133,23 +158,32 @@ async function handlePost(request: NextRequest) {
     );
   }
 
+  // Klient przyszedł ze starym tokenem, a aktualny jest jeszcze ważny: nie
+  // rotujemy (nie zabijamy linku, który ktoś właśnie dostał) — mail niesie
+  // aktualny token.
+  const behalten = ueberAltenToken
+    && typeof lead.token === 'string' && lead.token.length > 0
+    && Boolean(lead.token_expires_at) && new Date(lead.token_expires_at) > new Date();
+
   // Generate + write the new token.
-  const newToken = generateToken();
-  const newExpiry = getTokenExpiry();
+  const newToken: string = behalten ? lead.token : generateToken();
+  const newExpiry = behalten ? new Date(lead.token_expires_at) : getTokenExpiry();
 
-  const { error: updateErr } = await supabase
-    .from('leads')
-    .update({
-      token: newToken,
-      token_expires_at: newExpiry.toISOString(),
-      token_used: false,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', lead.id);
+  if (!behalten) {
+    const { error: updateErr } = await supabase
+      .from('leads')
+      .update({
+        token: newToken,
+        token_expires_at: newExpiry.toISOString(),
+        token_used: false,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', lead.id);
 
-  if (updateErr) {
-    console.error('lead token update failed:', updateErr.message);
-    return jsonError(500, 'rotation_failed');
+    if (updateErr) {
+      console.error('lead token update failed:', updateErr.message);
+      return jsonError(500, 'rotation_failed');
+    }
   }
 
   // Den Token-Spiegel auf dem Mamamia-Kunden nachziehen (Gotcha #10): das
@@ -166,7 +200,7 @@ async function handlePost(request: NextRequest) {
   // Fire-and-forget wie die Mail unten: der Kunde soll nach "Neuen Link
   // senden" nicht ~3 s auf die Panel-Kette (csrf → LoginAgency → Mutation)
   // warten. Ergebnis steht in den Render-Logs; der Push selbst wirft nie.
-  if (lead.mamamia_customer_id) {
+  if (lead.mamamia_customer_id && !behalten) {
     fetch(`${supabaseUrl}/functions/v1/onboard-to-mamamia`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${supabaseServiceKey}` },
@@ -199,8 +233,9 @@ async function handlePost(request: NextRequest) {
     metadata: {
       source,
       sent_email: shouldSendEmail,
-      old_token_prefix: typeof lead.token === 'string' ? lead.token.slice(0, 8) : null,
+      old_token_prefix: !behalten && typeof lead.token === 'string' ? lead.token.slice(0, 8) : null,
       new_token_expires_at: newExpiry.toISOString(),
+      ...(ueberAltenToken ? { ueber_alten_token: true, rotiert: !behalten } : {}),
     },
   });
   if (eventErr) {

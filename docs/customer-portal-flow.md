@@ -636,6 +636,15 @@ portal pokazuje „Kurze technische Störung” z „Erneut versuchen” i telef
 #189 błąd bazy kończył się ekranem „Ihr Link ist abgelaufen”, a „Neuen Link senden”
 dawał 500.
 
+**Stary link po rotacji nie odcina klienta (Registry #206).** Każda zmiana `leads.token`
+zapisuje poprzedni token w `lead_alte_tokens` (wyzwalacz `lead_alten_token_merken` na
+`leads`, niezależnie od tego, który kod rotuje). „Neuen Link senden” ze starym tokenem
+znajduje po nim leada i wysyła link na adres z leada: aktualny token, jeśli jest jeszcze
+ważny (bez rotacji), w innym razie nowy. Stary token sam nie otwiera portalu. Rotacje
+sprzed #206 są rozpoznawane po 8 pierwszych znakach (`token_regenerated.old_token_prefix`,
+wpisane do tabeli migracją). Token nigdy niewydany ⇒ jak dotąd „Link nicht erkannt”;
+lead w statusie zamkniętym (`CLOSED_STATUSES`) ⇒ jak dotąd „Auftrag abgeschlossen”.
+
 ### B.2 Onboard do mamamii
 
 `src/hooks/useMamamiaSession.ts:51` → `src/lib/mamamia/client.ts:44`:
