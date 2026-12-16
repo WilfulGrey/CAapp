@@ -19,6 +19,7 @@ import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { sendEmail } from '@/lib/email';
 import { findOrCreateLead, logEvent } from '@/lib/lead-management';
+import { wirdWeiterverwendet } from '@/lib/rechner-bestaetigung-server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -91,7 +92,16 @@ export async function POST(request: Request) {
   let leadNeu = false;
   if (!leadId && mailOk) {
     try {
-      const { lead, isNew } = await findOrCreateLead(email, 'info_requested', {
+      /* Registry #207: Diese Route kennt keine Bestätigung des Postfachs. Gibt es zur Adresse schon einen
+         Lead, wird an ihm NICHTS überschrieben (Name, Telefon) — die Rückrufbitte steht im Ereignis und in
+         der Team-Mail. Ohne `db` gibt es auch keinen Lead (findOrCreateLead bräuchte dieselbe Datenbank). */
+      if (!db) throw new Error('keine Datenbank');
+      const { data: schonDa, error: leseFehler } = await db.from('leads').select('status').eq('email', email)
+        .order('created_at', { ascending: false }).limit(1);
+      if (leseFehler) throw new Error(leseFehler.message);
+      // Genau die Stati, bei denen findOrCreateLead den jüngsten Lead weiterverwendet statt neu anzulegen.
+      const bekannt = wirdWeiterverwendet((schonDa as any)?.[0]?.status);
+      const { lead, isNew } = await findOrCreateLead(email, 'info_requested', bekannt ? undefined : {
         vorname: name, telefon,
       });
       leadId = lead.id;
@@ -199,6 +209,8 @@ export async function POST(request: Request) {
   return NextResponse.json({
     ok: true,
     lead: leadId ? (leadNeu ? 'neu' : 'vorhanden') : 'keiner',
-    leadId: leadId ?? null,
+    // Registry #207: die id nur für einen HIER angelegten Lead. Die id eines bestehenden Leads öffnet über
+    // /api/kalkulation/<id> dessen Portal — wer nur die E-Mail-Adresse kennt, bekommt sie nicht.
+    leadId: leadNeu ? leadId : null,
   });
 }

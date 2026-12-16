@@ -16,7 +16,7 @@ import { fruehereBuchung, vertragVorbelegung } from '../lib/vertragVorbelegung';
 import { rankComparator } from '../lib/mamamia/matchingsRanking';
 import { prefetchCaregivers } from '../lib/mamamia/caregiverCache';
 import { isAboutDeStale, regenerateGermanDescription } from '../lib/mamamia/caregiverAbout';
-import { feedbackInRuhezeit, reportLeadEvent, fetchLeadEvents, fetchLeadEventsOderNull, KOSTENRECHNER_URL } from '../lib/leadEvents';
+import { feedbackInRuhezeit, reportLeadEvent, rechnerLinkMelden, fetchLeadEvents, fetchLeadEventsOderNull, KOSTENRECHNER_URL } from '../lib/leadEvents';
 import type { CaregiverSnapshot, EinladenQuelle, FormularQuelle, LeadEventMetadata, Messpunkt, ProfilQuelle } from '../lib/leadEvents';
 import { identifyClarity } from '../lib/clarity';
 import { portalToken } from '../lib/portalToken';
@@ -566,7 +566,14 @@ const CustomerPortalPage: FC = () => {
       setLeadLoading(false);
       return;
     }
-    fetchLeadByToken(token).then(({ lead: l, error, stoerung }) => {
+    // `m` ist die Quell-Markierung aus den Mail-Links. `best` = Bestätigungsmail des Rechners (Registry #207):
+    // erst die wartende Anfrage abschicken lassen, dann das Angebot laden.
+    const mailSource = new URLSearchParams(window.location.search).get('m');
+    (mailSource === 'best' ? rechnerLinkMelden(token) : Promise.resolve(true)).then((linkOk) => (
+      // Ungewiss, ob die neuen Angaben angekommen sind: Störungsseite („Erneut versuchen“ lädt neu und meldet
+      // den Link noch einmal) statt des alten Angebots.
+      linkOk ? fetchLeadByToken(token) : { lead: null, error: 'rechner-link', stoerung: true }
+    )).then(({ lead: l, error, stoerung }) => {
       if (stoerung) {
         // Datenbank/Netz gestört: der Link ist nicht geprüft, also nicht „abgelaufen“ sagen
         // und keinen neuen Link anbieten (der scheitert in der Störung genauso). Registry #189.
@@ -587,7 +594,6 @@ const CustomerPortalPage: FC = () => {
         // the customer reached the portal. Fire-and-forget. `m` ist die
         // Quell-Markierung aus den Nachfass-Mail-Links (pn1/pn2/pn3/wp) —
         // damit wird messbar, welche Mail den Besuch gebracht hat.
-        const mailSource = new URLSearchParams(window.location.search).get('m');
         reportLeadEvent(l.token, 'portal_opened', mailSource ? { mail_source: mailSource } : undefined);
         // Jedes Öffnen zählen: portal_opened wird serverseitig auf das ERSTE
         // Öffnen dedupliziert (Handoff nach dem Wizard), deshalb waren

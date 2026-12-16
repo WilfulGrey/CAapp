@@ -26,6 +26,8 @@ import { FB_SPEICHER_KEY, FB_TOKEN_MUSTER, kontaktFertigVorausgefuellt, tokenAus
 import { kontaktStandard, kontaktVariante, KNOPF_KONTAKT, STUFEN, STUFEN_FEHLER, type KontaktStufe, type KontaktVariante } from "@/lib/kontakt-stufen";
 import { antwortPortal, EinleitungKraftPortal, EinleitungPortal, FortschrittPortal, KNOPF_ANGEBOT, KONTAKT_FERTIG, KOPF_FRAGEN, KopfleistePortal, MINI_ABLAUF, PM, SCHATTEN_LIFT, SheetGrundPortal, TitelPortal, UnterDemFormularPortal, UnterDemKnopfPortal, UnterDemKontaktPortal, usePortalLook } from "@/components/calculator/FormularPortal";
 import { leseLiveKraft, liveKraftTitel, type LiveKraft } from "@/lib/live-kraft";
+import { BestaetigungFenster } from "@/components/calculator/BestaetigungFenster";
+import type { BestaetigungStatus } from "@/lib/rechner-bestaetigung";
 
 const EMAIL_MUSTER = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -242,6 +244,17 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
   // Kontaktseite hinter dem Preis: Fehler je Feld (erst beim Klick geprüft) + Server-Fehler am Knopf.
   const [kontaktFehler, setKontaktFehler] = useState<Record<KontaktFeld, string>>({ name: '', email: '', phone: '' });
   const [kontaktServerFehler, setKontaktServerFehler] = useState('');
+  // Registry #207: Zur Adresse gibt es schon ein Kundenportal ⇒ Fenster mit Code-Eingabe. `erneut` ist das
+  // Absenden, das unterbrochen wurde (je Kontakt-Variante ein anderes); Code und Einwilligung gehen über die Ref mit.
+  const [bestaetigung, setBestaetigung] = useState<{ status: BestaetigungStatus; erneut: () => void } | null>(null);
+  const bestaetigungRef = useRef<{ code?: string; mailsErlauben?: boolean; offen?: boolean }>({});
+  // Scheitert das Absenden, während das Fenster offen ist (Netz, Server), zeigt das FENSTER den Fehler —
+  // die Fehlerzeilen des Formulars liegen dahinter. `true` = im Fenster gemeldet.
+  const fehlerImFenster = () => {
+    if (!bestaetigungRef.current.offen) return false;
+    setBestaetigung((b) => (b ? { ...b, status: 'fehler' } : b));
+    return true;
+  };
   // Ablauf-Test (Registry #80): `preis` = Preisseite vor dem Kontakt, `stufen` = kein Preis, drei Kontaktschritte.
   const zaehlVariante = () => (vorschauAktivRef.current ? 'vorschau' : ablaufRef.current === 'preis' ? 'preis' : kontaktVarRef.current);
   const [kraefteVorschau, setKraefteVorschau] = useState<VorschauKraft[] | null>(null);
@@ -776,7 +789,10 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
     analytics.trackEvent('wizard', 'preis_gesehen', {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentStep, preisModus, kontaktOffen]);
-  const erzeugeLead = async (opts: { telefon: string | null; telefonSpaeter: boolean }) => {
+  type LeadErgebnis =
+    | { bestaetigung: BestaetigungStatus }
+    | { bestaetigung?: undefined; data: { leadId: string; portalUrl: string; token: string | null }; kalkulation: any };
+  const erzeugeLead = async (opts: { telefon: string | null; telefonSpaeter: boolean }): Promise<LeadErgebnis> => {
     const formularDaten = formularDatenAusAntworten();
 
     // Preis zuerst (Registry #77): die Kalkulation der Preisseite wiederverwenden —
@@ -810,6 +826,9 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
         telefonSpaeter: opts.telefonSpaeter,
         kontaktVariante: kontaktVarRef.current,
         ablauf: ablaufRef.current,
+        // Registry #207: Code aus der Bestätigungsmail bzw. „Ja, E-Mails wieder erlauben“.
+        ...(bestaetigungRef.current.code ? { bestaetigungscode: bestaetigungRef.current.code } : {}),
+        ...(bestaetigungRef.current.mailsErlauben ? { mailsErlauben: true } : {}),
         // Registry #172: Schlüssel aus der Facebook-Formular-Mail, die Route verknüpft fb_leads mit dem Lead.
         ...(fbTokenRef.current ? { fbToken: fbTokenRef.current } : {}),
         // Registry #196: Karte auf /live, von der die Familie kam — Marta sieht den Namen in der Team-Mail.
@@ -840,9 +859,15 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
       throw new Error('Fehler beim Senden');
     }
     const data = await response.json();
+    // Registry #207: kein Lead, kein Schlüssel — erst das Postfach bestätigen. Kein Fehler, sondern ein Zustand.
+    if (data.bestaetigung && typeof data.bestaetigung.status === 'string') {
+      return { bestaetigung: data.bestaetigung.status as BestaetigungStatus };
+    }
     if (!(data.success && data.leadId)) {
       throw new Error('Fehler beim Anfordern des Angebots');
     }
+    setBestaetigung(null);
+    bestaetigungRef.current = {};
     // No portalUrl from server is a deploy/config bug — surface it so
     // the issue is visible instead of hidden behind a fallback UI.
     if (typeof data.portalUrl !== 'string' || data.portalUrl.length === 0) {
@@ -933,7 +958,9 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
     zaehle('absenden_geklickt', zaehlVariante());
     setIsSubmitting(true);
     try {
-      const { data, kalkulation } = await erzeugeLead({ telefon: formData.phone, telefonSpaeter: false });
+      const r = await erzeugeLead({ telefon: formData.phone, telefonSpaeter: false });
+      if (r.bestaetigung) { bestaetigungRef.current.offen = true; setBestaetigung({ status: r.bestaetigung, erneut: kontaktSeiteAbsenden }); setIsSubmitting(false); return; }
+      const { data, kalkulation } = r;
       let weg = false;
       const insPortal = () => { if (weg) return; weg = true; window.location.assign(data.portalUrl); };
       meldeErfolg(data, kalkulation, insPortal);
@@ -942,7 +969,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
     } catch (error) {
       console.error('Error:', error);
       zaehle('absenden_fehler', zaehlVariante());
-      setKontaktServerFehler(KONTAKT_SEITE.fehler.speichern);
+      if (!fehlerImFenster()) setKontaktServerFehler(KONTAKT_SEITE.fehler.speichern);
       setIsSubmitting(false);
     }
   };
@@ -955,7 +982,9 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
     setIsSubmitting(true);
 
     try {
-      const { data, kalkulation } = await erzeugeLead({ telefon: formData.phone, telefonSpaeter: false });
+      const r = await erzeugeLead({ telefon: formData.phone, telefonSpaeter: false });
+      if (r.bestaetigung) { bestaetigungRef.current.offen = true; setBestaetigung({ status: r.bestaetigung, erneut: handleSubmit }); return; }
+      const { data, kalkulation } = r;
       // Direct redirect into the CA app — no thank-you interstitial, no
       // countdown, no MatchingAnimation. User already filled name/email/
       // phone on step 9 and clicked submit. Anything between submit and
@@ -972,11 +1001,19 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
     } catch (error) {
       console.error('Error:', error);
       zaehle('absenden_fehler', zaehlVariante());
-      alert('Es ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut.');
+      if (!fehlerImFenster()) alert('Es ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut.');
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  // Registry #207: Eingaben aus dem Bestätigungsfenster — dieselbe Anfrage noch einmal, jetzt mit Code bzw.
+  // Einwilligung. „Neuen Code senden“ schickt ohne Code (der Server drosselt auf eine Mail je Minute).
+  const bestaetigungSenden = (extra: { code?: string; mailsErlauben?: boolean }) => {
+    bestaetigungRef.current = { ...bestaetigungRef.current, ...extra };
+    bestaetigung?.erneut();
+  };
+  const bestaetigungSchliessen = () => { bestaetigungRef.current = {}; setBestaetigung(null); };
 
   // Variante stufen: Name → E-Mail (Lead gespeichert, Mail raus, Conversion)
   // → Telefon (nachgetragen oder übersprungen) → Portal.
@@ -1005,7 +1042,9 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
       zaehle('absenden_geklickt', zaehlVariante());
       setIsSubmitting(true);
       try {
-        const { data, kalkulation } = await erzeugeLead({ telefon: null, telefonSpaeter: true });
+        const r = await erzeugeLead({ telefon: null, telefonSpaeter: true });
+        if (r.bestaetigung) { bestaetigungRef.current.offen = true; setBestaetigung({ status: r.bestaetigung, erneut: stufeWeiter }); return; }
+        const { data, kalkulation } = r;
         leadDatenRef.current = { leadId: data.leadId, portalUrl: data.portalUrl, token: data.token ?? null };
         setLeadGespeichert(true);
         meldeErfolg(data, kalkulation);
@@ -1014,7 +1053,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
       } catch (error) {
         console.error('Error:', error);
         zaehle('absenden_fehler', zaehlVariante());
-        setStufenFehler(STUFEN_FEHLER.speichern);
+        if (!fehlerImFenster()) setStufenFehler(STUFEN_FEHLER.speichern);
       } finally {
         setIsSubmitting(false);
       }
@@ -2272,6 +2311,18 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
       </div>
       )}
     </div>
+    {bestaetigung && (
+      <BestaetigungFenster
+        key={bestaetigung.status === 'einwilligung_noetig' ? 'einwilligung' : 'code'}
+        email={formData.email.trim()}
+        status={bestaetigung.status}
+        sendet={isSubmitting}
+        onCode={(code) => bestaetigungSenden({ code })}
+        onErneut={() => bestaetigungSenden({ code: undefined })}
+        onEinwilligen={() => bestaetigungSenden({ mailsErlauben: true, code: undefined })}
+        onSchliessen={bestaetigungSchliessen}
+      />
+    )}
     </>
   );
 }

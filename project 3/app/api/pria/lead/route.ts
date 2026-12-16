@@ -116,7 +116,8 @@ export async function POST(request: Request) {
     }) as any, undefined as any);   // withMem reicht (req, ctx) durch
 
     const daten = await res.json().catch(() => ({}));
-    if (!res.ok) {
+    // `success: false` bei 200 = Bestätigung nötig (Registry #207) — der Chat kennt diesen Schritt nicht.
+    if (!res.ok || daten.success === false) {
       console.warn('[pria] Lead fehlgeschlagen', res.status, JSON.stringify(daten).slice(0, 200));
       return NextResponse.json({ fehler: 'Angebot konnte nicht angelegt werden.' }, { status: 502 });
     }

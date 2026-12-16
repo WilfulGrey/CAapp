@@ -123,6 +123,7 @@ einen dynamischen Wert **verschiebst**, bleibt er dynamisch; wenn du ihn
 | Mail | Betreff |
 |------|---------|
 | Angebot | Ihr Angebot und 5 passende Pflegekräfte *(Zahl = sichtbare Kräfte, bei einer „eine passende Pflegekraft"; Resubmit: „Ihr aktualisiertes Angebot und …"; ohne Kräfte: „Ihr Angebot zur 24-Stunden-Betreuung – Primundus"; Portal-Lead: eigener Betreff)* |
+| Bestätigung erneute Anfrage (Registry #207) | Ihr Bestätigungscode: 4821 *(Code steht im Betreff; geht sofort und ohne BCC raus, wenn jemand den Rechner mit einer Adresse abschickt, die schon ein Kundenportal hat; an Abgemeldete nur nach ihrem „Ja“ im Rechner; Code und Link übernehmen beide die neuen Angaben, der Link 24 Stunden lang)* |
 | Mail 1 (Nudge 1) | Ihre Pflegekräfte-Auswahl: Maria, Ewa und drei weitere *(Vornamen aus mamamia; ohne Liste: „Ihre Angaben zur 24-Stunden-Pflege sind noch unvollständig“)* |
 | Mail 2 (Nudge 2) | Soll ich die Angaben zur Pflege für Sie eintragen? |
 | Mail 3 (Unverbindlich) | Unverbindlich, bis Sie einer Pflegekraft zusagen |
@@ -209,6 +210,8 @@ Beispielwert → Bedeutung (Token beim Zurückbauen):
   (eingeplant von `/api/lead-event`, gemeldet von `supabase/functions/detect-caregiver-events`)
 - **Mail A (Interesse), B (Bewerbung), C (Buchung), D (Profil erfasst)** →
   `project 3/lib/email.ts`
+- **Bestätigung erneute Anfrage (Link + Code)** → `getRechnerBestaetigungTemplate` in
+  `project 3/lib/email.ts`, verschickt aus `project 3/app/api/angebot-anfordern/route.ts`
 
 ## Hinweise zum Vergleichen
 

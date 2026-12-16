@@ -21,7 +21,7 @@ import { kundenEmpfaenger } from '@/lib/empfaenger';
 import { holeBewertungsStand } from '@/lib/bewertungen-stand';
 import { MESSPUNKTE } from '@/lib/messpunkte';
 import { oeffentlicheMetadata } from '@/lib/oeffentliche-ereignisse';
-import { ABSCHLUSS_EREIGNISSE, statusNachWiederOeffnen } from '@/lib/wieder-oeffnen';
+import { ABSCHLUSS_EREIGNISSE, mailAbmeldungAufheben, statusNachWiederOeffnen, wartendeAnfrageAbsenden } from '@/lib/wieder-oeffnen';
 
 // Bridge endpoint: the CA-App portal reports customer milestones back to the
 // kostenrechner lead so the Nachfass emails can branch. Token-authenticated —
@@ -44,6 +44,9 @@ const ALLOWED_EVENTS = [
   // Jedes Öffnen des Portals (auch aus Mails) — nicht dedupliziert, keine Mail,
   // kein Nachfass-Zweig. Misst die Rückkehr über Mail-Links (07.09.2026).
   'portal_reopened',
+  // Registry #207: Portal geöffnet über den Link der Bestätigungsmail des Rechners (`&m=best`), gemeldet
+  // VOR dem Laden des Angebots. Schreibt selbst kein Ereignis (eigener Zweig unten).
+  'rechner_link_geoeffnet',
   'patient_data_saved',
   // Patientenbogen-Diagnose (2026-07-08): Schritt erreicht + Save-Fehler —
   // reine Analyse-Events, KEINE Team-Mail/Nachfass-Verzweigung.
@@ -1376,6 +1379,38 @@ async function handlePost(request: NextRequest) {
         return NextResponse.json({ error: 'event insert failed' }, { status: 500, headers: corsHeaders });
       }
       return NextResponse.json({ ok: true, ...(ohneMail ? { skipped: ohneMail } : {}) }, { headers: corsHeaders });
+    }
+
+    // Registry #207: Der Kunde kam über den Link der Bestätigungsmail des Rechners (`&m=best`) — der Klick
+    // beweist das Postfach wie der Code. Zwei Folgen: (1) Hat ein abgemeldeter Kunde im Rechner „Ja, E-Mails
+    // wieder erlauben“ gesagt, gilt die Einwilligung jetzt. (2) Die Anfrage, die auf die Bestätigung wartet,
+    // geht ab — über dieselbe Route wie mit dem Code (Loopback mit Service-Key), damit Kalkulation, Mail 1,
+    // Team-Mail und Mamamia denselben Weg nehmen. Das Portal lädt das Angebot erst nach dieser Antwort.
+    if (event === 'rechner_link_geoeffnet') {
+      // `fehler` = es gab eine wartende Anfrage, sie ist aber nicht angekommen: Das Portal zeigt dann die
+      // Störungsseite statt des alten Angebots (kein stilles „dann eben das alte“).
+      let status: 'uebernommen' | 'nichts' | 'fehler' = 'fehler';
+      try {
+        await mailAbmeldungAufheben(supabase, lead.id, 'link');
+        status = await wartendeAnfrageAbsenden(supabase, lead.id, async (anfrage) => {
+          const a = anfrage as { body?: unknown; ua?: unknown };
+          const r = await fetch(`http://127.0.0.1:${process.env.PORT || '3000'}/api/angebot-anfordern`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${supabaseServiceKey}`,
+              ...(typeof a.ua === 'string' ? { 'user-agent': a.ua } : {}),
+            },
+            body: JSON.stringify(a.body ?? {}),
+          });
+          const antwort = await r.json().catch(() => null);
+          if (!r.ok || antwort?.success !== true) console.error(`Anfrage per Link nicht übernommen (lead=${lead.id}, http=${r.status})`);
+          return r.ok && antwort?.success === true;
+        });
+      } catch (e) {
+        console.error('Bestätigung per Link fehlgeschlagen:', e instanceof Error ? e.message : String(e));
+      }
+      return NextResponse.json({ ok: true, uebernommen: status === 'uebernommen', status }, { headers: corsHeaders });
     }
 
     // Dedupe rule per event:
