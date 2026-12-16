@@ -226,6 +226,40 @@ Content-Type: application/json
 1. Walidacja `vorname` / `email` / `kalkulation`
 2. Split `vorname` → `vorname` + `nachname`, detect `anrede` z imienia
    (`detectGenderFromName`)
+2½. **Bramka „to naprawdę Ty?” (Registry #207).** Jeśli najnowszy lead tego adresu ma już portal
+   (status `angebot_requested` albo `folge_einsatz` — `leadMitPortal` / `hatPortal`), trasa NIE woła
+   `findOrCreateLead`, nie zmienia leada i nie zwraca tokenu. Zamiast tego (`bestaetigungPruefen`,
+   `lib/rechner-bestaetigung-server.ts`):
+   - bez `bestaetigungscode` w body → mail (bez BCC) z **4-cyfrowym kodem** i **linkiem do portalu**
+     (`&m=best`; `getRechnerBestaetigungTemplate`), odpowiedź `bestaetigung.status = 'gesendet'`;
+     kalkulator pokazuje okno z polem kodu (`BestaetigungFenster`). **Obie drogi dokańczają wysłanie
+     kalkulatora** (nowa kalkulacja, Mail 1, mail do zespołu): treść żądania czeka przy kodzie
+     (`lead_bestaetigungscodes.anfrage`, zapisana przez `lead_code_anlegen` razem z kodem). Kod → okno wysyła żądanie ponownie z kodem. Link → portal
+     z `m=best` zgłasza bridge'owi `rechner_link_geoeffnet` ZANIM wczyta ofertę (`rechnerLinkMelden`),
+     bridge wysyła czekające żądanie loopbackiem na tę trasę z Service-Key (`wartendeAnfrageAbsenden`;
+     bramka pominięta, zdarzenie `rechner_bestaetigung_ok {weg:'link'}`). Link przenosi odpowiedzi
+     przez 24 h (`LINK_STUNDEN`), potem tylko otwiera portal. Wiersz jest zajmowany jednym
+     `delete … returning` (równoczesne kliknięcia = jedno wysłanie) i wraca przy nieudanym wysłaniu;
+     bridge odpowiada `status: uebernommen | nichts | fehler`, a portal przy `fehler` / braku
+     odpowiedzi / 5xx / po 12 s pokazuje „Kurze technische Störung” zamiast starej oferty.
+     Wygasły albo pusty token jest przed wysyłką wymieniany (`gueltigerToken`, zdarzenie
+     `token_regenerated {source:'rechner-bestaetigung'}`, lustro do MM).
+   - z kodem → RPC `lead_code_pruefen` (tabela `lead_bestaetigungscodes`: tylko sha256, 15 min,
+     5 prób) → `ok` = dalej zwykłą ścieżką (punkt 3), inaczej `code_falsch` / `code_abgelaufen`
+     (też gdy kodu już nie ma) / `gesperrt`. Wpis bez 4 cyfr = `code_falsch`, bez sprawdzania.
+   - lead wypisany z maili (`email_unsubscribed`) → najpierw `einwilligung_noetig` (okno pyta o zgodę,
+     zero maila); z `mailsErlauben: true` mail wychodzi i mówi, że kod albo link potwierdzają zgodę.
+     Wypisanie cofa `mailAbmeldungAufheben` po poprawnym kodzie albo po wejściu linkiem
+     (zdarzenie `rechner_link_geoeffnet` w bridge'u) — tylko gdy mail ze zgodą wyszedł
+     w ostatnich 24 h i tylko wypisania SPRZED tego maila.
+   - limity: nowy kod po 60 s (`warten`; zapis kodu i blokada w jednym zapytaniu — RPC
+     `lead_code_anlegen`), 5 maili na godzinę i 10 na dobę (`zu_viele`); lead pośrednika → `nicht_moeglich`.
+   - błąd odczytu/zapisu → `fehler` (nigdy wysyłka „na wszelki wypadek”) + alarm do zespołu z danymi
+     kontaktowymi (`meldeVerloreneAnfrage`), bo zapytanie nie jest nigdzie zapisane.
+   Zdarzenia: `rechner_bestaetigung_gesendet`, `rechner_bestaetigung_ok`, `mail_einwilligung_erneut`,
+   `email_unsubscribed_aufgehoben`. Poza bramką: leady `info_requested` / `manuell_pruefen`
+   (hochstufung z nowym tokenem) i statusy zamknięte (nowy lead).
+   `/api/pria/rueckruf` nie nadpisuje istniejącego leada i nie zwraca jego `leadId`.
 3. **`findOrCreateLead(email, 'angebot_requested', {...})`** — upsert do
    Supabase `leads`:
    - email już istnieje → `isUpgrade=true`, nowy token
@@ -310,6 +344,16 @@ Telefon-Schritt NICHT (kein Resync-Feld); das Panel liest ohnehin `customer_cont
   "message": "Angebot angefordert"
 }
 ```
+
+Adres z istniejącym portalem, zanim klient potwierdzi skrzynkę (Registry #207) — HTTP 200, bez
+`token` i `portalUrl`:
+
+```json
+{ "success": false, "bestaetigung": { "status": "gesendet" } }
+```
+
+`status`: `gesendet` · `warten` · `einwilligung_noetig` · `code_falsch` · `code_abgelaufen` ·
+`gesperrt` · `zu_viele` · `mail_fehler` · `nicht_moeglich` · `fehler`.
 
 ### Hand-off
 

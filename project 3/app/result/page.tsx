@@ -151,8 +151,10 @@ export default function ResultPage() {
           }),
         });
 
-        if (response.ok) {
-          const data = await response.json();
+        // Registry #207: 200 mit `success: false` = zur Adresse gibt es schon ein Kundenportal, die Bestätigung
+        // (Mail mit Link + Code) läuft über den Rechner. Kein Lead, also auch keine Conversion.
+        const data = response.ok ? await response.json() : null;
+        if (data?.success && data.leadId) {
 
           window.dataLayer = window.dataLayer || [];
           window.dataLayer.push({ event: "angebot_erfolgreich" });

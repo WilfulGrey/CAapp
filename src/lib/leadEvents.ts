@@ -298,6 +298,27 @@ export function reportLeadEvent(
   });
 }
 
+/* Registry #207: Das Portal wurde über den Link der Bestätigungsmail des Rechners geöffnet (`&m=best`).
+   Die Bridge schickt dann die Anfrage ab, die auf die Bestätigung wartet. Der Aufrufer wartet auf die Antwort,
+   BEVOR er das Angebot lädt — sonst sähe der Kunde noch das alte. Ferngesteuerte Browser (Mail-Scanner, die
+   Links ausführen) melden nichts.
+   `false` = ungewiss, ob die neuen Angaben angekommen sind (Bridge meldet `fehler`, antwortet nicht oder mit
+   5xx, oder braucht länger als 12 s): Der Aufrufer zeigt dann die Störungsseite, nicht das alte Angebot.
+   Ein 4xx (Schlüssel unbekannt, Bridge kennt das Ereignis noch nicht) ist kein Fehler dieser Art — das klärt
+   das Laden des Angebots danach. */
+export async function rechnerLinkMelden(token: string): Promise<boolean> {
+  if (!token || token === 'preview-token' || navigator.webdriver) return true;
+  const antwort = await Promise.race([
+    fetch(`${KOSTENRECHNER_URL}/api/lead-event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, event: 'rechner_link_geoeffnet' }),
+    }).then(async (r) => (r.status >= 500 ? false : r.ok ? (await r.json())?.status !== 'fehler' : true)).catch(() => false),
+    new Promise<boolean>((fertig) => setTimeout(() => fertig(false), 12000)),
+  ]);
+  return antwort;
+}
+
 // Fetch persistent lead_events for the given token. Used by the portal
 // on mount to rehydrate Interest-Origin tracking + dismissed-Interest
 // reconstruction (überlebt F5, cross-device). Best-effort — failures

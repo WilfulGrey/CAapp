@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { Kalkulation, generateToken, getTokenExpiry } from './calculation';
+import { hatPortal } from './rechner-bestaetigung-server';
 import { abgleichNachAnfrage, anfrageNotiz, pendingNachAbgleich, resyncAufrufen, type MamamiaStatus } from './mamamia-abgleich';
 
 /* Service-Key: leads und lead_events sind für den Anon-Schlüssel per RLS zu.
@@ -119,12 +120,17 @@ export async function findOrCreateLead(
       if (data?.telefon) updates.telefon = data.telefon;
       if (data?.care_start_timing) updates.care_start_timing = data.care_start_timing;
 
-      const { data: updatedLead } = await db()
+      const { data: updatedLead, error: duplikatFehler } = await db()
         .from('leads')
         .update(updates)
         .eq('id', latestLead.id)
         .select()
         .maybeSingle();
+      // Nicht gespeichert = nicht „Erfolg mit dem alten Lead“ (Registry #207: sonst gälte eine bestätigte
+      // Anfrage als übernommen, obwohl der Kunde weiter das alte Angebot sieht). Wie im Hochstuf-Zweig.
+      if (duplikatFehler || !updatedLead) {
+        throw new Error(`Lead konnte nicht aktualisiert werden: ${duplikatFehler?.message ?? 'keine Zeile zurück'}`);
+      }
 
       await logEvent(latestLead.id, `${targetStatus}_duplicate`, {
         message: 'Lead bereits vorhanden, Kalkulation aktualisiert',
@@ -132,7 +138,7 @@ export async function findOrCreateLead(
       });
       // Registry #113: der Kunde sieht ab jetzt das neue Angebot — Mamamia zieht nach.
       if (data?.kalkulation) mamamiaImHintergrund(latestLead, data.kalkulation);
-      return { lead: updatedLead || latestLead, isNew: false, isUpgrade: false, kalkulationChanged };
+      return { lead: updatedLead, isNew: false, isUpgrade: false, kalkulationChanged };
     }
 
     if (currentStatusLevel < targetStatusLevel) {
@@ -281,6 +287,21 @@ export async function logEvent(
     event_type: eventType,
     metadata: metadata || {},
   });
+}
+
+/** Registry #207: der jüngste Lead dieser Adresse, WENN eine erneute Anfrage ihn samt Portal-Schlüssel
+ *  zurückgäbe (dieselbe Auswahl wie `findOrCreateLead`: neuester zuerst, Duplikat-Zweig). Lesefehler wirft:
+ *  Diese Abfrage ist die Schranke vor dem Schlüssel, sie darf nie still „kein Lead“ melden. */
+export async function leadMitPortal(email: string): Promise<Lead | null> {
+  const { data, error } = await db()
+    .from('leads')
+    .select('*')
+    .eq('email', email)
+    .order('created_at', { ascending: false })
+    .limit(1);
+  if (error) throw new Error(`leadMitPortal: ${error.message}`);
+  const lead = (data?.[0] ?? null) as Lead | null;
+  return lead && hatPortal(lead.status) ? lead : null;
 }
 
 export async function validateToken(token: string): Promise<{

@@ -1,15 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { timingSafeEqual } from 'crypto';
 import { createClient } from '@supabase/supabase-js';
-import { findOrCreateLead, logEvent } from '@/lib/lead-management';
+import { findOrCreateLead, leadMitPortal, logEvent } from '@/lib/lead-management';
+import { bestaetigungPruefen } from '@/lib/rechner-bestaetigung-server';
+import { CODE_MINUTEN, MAIL_MARKE } from '@/lib/rechner-bestaetigung';
+import { LINK_STUNDEN } from '@/lib/wieder-oeffnen';
 import { Kalkulation } from '@/lib/calculation';
 import {
   sendEmail,
   getTeamNotificationTemplate,
   getAngebotsEmailTemplate,
+  getRechnerBestaetigungTemplate,
 } from '@/lib/email';
 import { holeBewertungsStand } from '@/lib/bewertungen-stand';
 import { testphaseUmleitung } from '@/lib/portal-schutz';
-import { parseCustomerName } from '@/lib/calculation';
+import { generateToken, getTokenExpiry, parseCustomerName } from '@/lib/calculation';
 import { scheduleEmail, flushScheduledEmails } from '@/lib/lead-mails';
 import { quelleBereinigen } from '@/lib/lead-quelle';
 import { FB_TOKEN_MUSTER } from '@/lib/fb-kontakt';
@@ -36,6 +41,47 @@ const supabase = getSupabaseClient();
 const leadAlarmStempel: number[] = [];
 
 /** Mail ans Team mit den Kontaktdaten, wenn der Lead nicht angelegt werden konnte. Läuft über Render-SMTP, nie über die DB. */
+/* Registry #207: Schlüssel für den Link der Bestätigungsmail. Ist der Schlüssel des Leads abgelaufen (oder fehlt),
+   bekommt der Lead einen neuen — wie bei „Neuen Link senden“: der alte war ohnehin tot, der neue steht nur in der
+   Mail an den Kunden, und der Spiegel in Mamamia zieht nach (Gotcha #10). Ein gültiger Schlüssel bleibt, wie er ist. */
+/** Registry #207: Die Bridge schickt die wartende Anfrage ab, wenn der Kunde den Link der Bestätigungsmail
+ *  öffnet — das Postfach ist damit bewiesen. Nur mit dem Service-Key; ein Browser kann das nicht auslösen. */
+function perLinkBestaetigt(request: Request): boolean {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) return false;
+  const a = Buffer.from((request.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, ''));
+  const b = Buffer.from(key);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+async function gueltigerToken(lead: { id: string; token?: string | null; token_expires_at?: string | null; mamamia_customer_id?: unknown }): Promise<string> {
+  // Die Mail verspricht LINK_STUNDEN für den Link — ein Schlüssel, der vorher abläuft, wird ersetzt.
+  const mindestens = Date.now() + LINK_STUNDEN * 60 * 60 * 1000;
+  const gueltig = typeof lead.token === 'string' && lead.token.length > 0
+    && Boolean(lead.token_expires_at) && new Date(lead.token_expires_at as string).getTime() > mindestens;
+  if (gueltig) return lead.token as string;
+  const neu = generateToken();
+  const { error } = await supabase.from('leads')
+    .update({ token: neu, token_expires_at: getTokenExpiry().toISOString(), token_used: false, updated_at: new Date().toISOString() })
+    .eq('id', lead.id);
+  if (error) throw new Error(`Token erneuern: ${error.message}`);
+  await logEvent(lead.id, 'token_regenerated', {
+    source: 'rechner-bestaetigung', old_token_prefix: lead.token ? lead.token.slice(0, 8) : null, rotiert: true,
+  });
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (lead.mamamia_customer_id && supabaseUrl && supabaseServiceKey) {
+    fetch(`${supabaseUrl}/functions/v1/onboard-to-mamamia`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${supabaseServiceKey}` },
+      body: JSON.stringify({ token: neu, mirror_token: true }),
+    })
+      .then((r) => console.log(`[mirror-token] lead=${lead.id} source=rechner-bestaetigung http=${r.status}`))
+      .catch((e) => console.error(`[mirror-token] lead=${lead.id} failed:`, e instanceof Error ? e.message : String(e)));
+  }
+  return neu;
+}
+
 function meldeVerloreneAnfrage(a: Parameters<typeof verloreneAnfrageMail>[0]): void {
   const an = (process.env.ALARM_RECIPIENTS ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   if (an.length === 0) {
@@ -192,6 +238,63 @@ async function handlePost(request: NextRequest) {
     const rawName = (vorname ?? '').trim();
     const { vorname: parsedVorname, nachname: parsedNachname, anrede: detectedAnrede } =
       parseCustomerName(rawName);
+
+    /* Registry #207: Gibt es zu dieser Adresse schon ein Kundenportal, gäbe `findOrCreateLead` dessen
+       Schlüssel zurück und überschriebe Name, Telefon und Kalkulation — für jeden, der die Adresse kennt.
+       Deshalb erst das Postfach bestätigen: Mail mit Link + Code; weiter geht es hier nur mit dem Code.
+       Bis dahin wird am Lead NICHTS geändert. Eingekaufte Leads laufen nicht über diese Route. */
+    let vorhanden: Awaited<ReturnType<typeof leadMitPortal>>;
+    try {
+      vorhanden = await leadMitPortal(email);
+    } catch (e) {
+      meldeVerloreneAnfrage({
+        name: rawName, email, telefon, careStartTiming, bruttopreis: kalkulation?.bruttopreis, quelle: quelleSicher,
+        fehler: e instanceof Error ? e.message : String(e),
+      });
+      throw e;
+    }
+    const perLink = perLinkBestaetigt(request);
+    if (vorhanden && perLink) {
+      await logEvent(vorhanden.id, 'rechner_bestaetigung_ok', { weg: 'link' });
+    } else if (vorhanden) {
+      const lead = vorhanden;
+      // Was der Link später abschickt: diese Anfrage ohne die Felder der Bestätigung selbst.
+      const { bestaetigungscode: _code, mailsErlauben: _ja, ...anfrage } = body;
+      const ergebnis = await bestaetigungPruefen(
+        {
+          db: supabase,
+          sendeMail: async (code, info) => {
+            // Abgelaufener oder fehlender Schlüssel: Link und Code führten sonst auf „Ihr Link ist abgelaufen“.
+            const token = await gueltigerToken(lead);
+            const portalUrl = `${PORTAL_BASIS.replace(/\/$/, '')}/?token=${encodeURIComponent(token)}&m=${MAIL_MARKE}`;
+            const tpl = getRechnerBestaetigungTemplate(lead as any, portalUrl, code, CODE_MINUTEN, await holeBewertungsStand(), { ...info, linkStunden: LINK_STUNDEN });
+            // Testphase: Portal-Leads ans Team (Umleitung nur beim Versand), wie beim Zugangslink.
+            const uml = testphaseUmleitung(lead as any, process.env.PORTAL_TESTPHASE, process.env.PORTAL_TESTPHASE_EMPFAENGER);
+            // Ohne BCC: Code und Link sind ein Zugang — sie gehen nur an das Postfach des Kunden.
+            const r = await sendEmail(uml?.empfaenger ?? lead.email, uml ? { ...tpl, subject: uml.betreffPraefix + tpl.subject } : tpl, undefined, { skipBcc: true });
+            if (!r.success) console.error('Bestätigungsmail fehlgeschlagen:', r.error);
+            return r.success;
+          },
+        },
+        { id: lead.id, email: lead.email, vermittler: (lead as any).vermittler ?? null },
+        {
+          code: body.bestaetigungscode,
+          mailsErlauben: body.mailsErlauben === true,
+          anfrage: { body: anfrage, ua: request.headers.get('user-agent') },
+        },
+      );
+      if (!ergebnis.ok) {
+        // Technischer Fehler in der Schranke: Die Anfrage ist nirgends gespeichert — das Team bekommt die
+        // Kontaktdaten wie bei jeder verlorenen Anfrage (Registry #190), der Kunde kann es noch einmal versuchen.
+        if (ergebnis.status === 'fehler') {
+          meldeVerloreneAnfrage({
+            name: rawName, email, telefon, careStartTiming, bruttopreis: kalkulation?.bruttopreis, quelle: quelleSicher,
+            fehler: 'Bestätigung der erneuten Anfrage (Registry #207) technisch gescheitert',
+          });
+        }
+        return NextResponse.json({ success: false, bestaetigung: { status: ergebnis.status } });
+      }
+    }
 
     let angelegt: Awaited<ReturnType<typeof findOrCreateLead>>;
     try {

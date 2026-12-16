@@ -1977,6 +1977,93 @@ www.primundus.de
   };
 }
 
+/* Registry #207: Bestätigung bei erneuter Rechner-Anfrage. EINE Mail, zwei gleichwertige Wege: der Code (im
+   offenen Fenster des Rechners eintippen) oder der Link (öffnet das Portal). Beide übernehmen die neuen Angaben;
+   der Link `linkStunden` lang. Der Code steht auch im Betreff, damit er am Handy ohne Öffnen der Mail lesbar ist.
+   `einwilligung`: Der Kunde hatte unsere Mails abbestellt und dem Versand im Rechner gerade zugestimmt — die Mail
+   sagt dann, dass Code und Link das bestätigen (lib/wieder-oeffnen.ts mailAbmeldungAufheben). */
+export function getRechnerBestaetigungTemplate(
+  lead: Lead,
+  portalUrl: string,
+  code: string,
+  minuten: number,
+  bewertung: BewertungsStand,
+  opts: { einwilligung?: boolean; linkStunden?: number } = {},
+): EmailTemplate {
+  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://primundus.de';
+  const greeting = customerGreeting(lead);
+  const mitte = 'text-align: center;';
+  const einleitung = 'gerade wurde auf unserer Website eine Anfrage mit Ihrer E-Mail-Adresse gestellt. Zu dieser Adresse gibt es bereits ein Kundenportal. Bitte bestätigen Sie kurz, dass Sie das waren. Dafür haben Sie zwei Möglichkeiten.';
+  const codeZeile = `Der Code ist ${minuten} Minuten gültig. Es gilt immer nur der Code aus der neuesten E-Mail.`;
+  const linkZeile = `Danach sehen Sie im Kundenportal Ihr aktuelles Angebot mit Ihren neuen Angaben. Der Link gilt dafür ${opts.linkStunden ?? 24} Stunden.`;
+  const einwilligung = opts.einwilligung
+    ? 'Mit dem Code oder dem Link bestätigen Sie auch, dass Primundus Ihnen wieder E-Mails zu Ihrer Anfrage schicken darf.'
+    : '';
+  const nichtIch = 'Falls Sie diese Anfrage nicht gestellt haben, ignorieren Sie bitte diese E-Mail. Geben Sie den Code nicht weiter und klicken Sie nicht auf den Link.';
+  const fragen = 'Wenn Sie Fragen haben, rufen Sie mich an (089 200 000 830), schreiben Sie mir per WhatsApp oder antworten Sie einfach auf diese E-Mail. Ich bin gerne für Sie da.';
+
+  const content = `
+    <p style="font-size: 17px; font-weight: 700; color: #3D2B1F; margin: 0 0 16px 0; line-height: 1.5;">${greeting},</p>
+    <p style="font-size: 16px; line-height: 1.7; color: #555; margin: 0 0 20px 0;">${einleitung}</p>
+
+    <div style="background: #F6EFE4; border: 1px solid #E4D8C6; border-radius: 10px; padding: 24px; margin: 0 0 20px 0;">
+      <p style="font-size: 14px; font-weight: 700; color: #3D2B1F; margin: 0 0 10px 0; ${mitte}">1. Code im geöffneten Fenster auf unserer Website eingeben</p>
+      <p style="font-size: 34px; font-weight: 800; letter-spacing: 10px; padding-left: 10px; color: #1C1C1C; margin: 0 0 8px 0; font-family: 'Courier New', Courier, monospace; ${mitte}">${code}</p>
+      <p style="font-size: 13px; color: #888; line-height: 1.6; margin: 0; ${mitte}">${codeZeile}</p>
+    </div>
+
+    <div style="background: #ffffff; border: 1px solid #E9E9EB; border-radius: 10px; padding: 24px; margin: 0 0 24px 0;">
+      <p style="font-size: 14px; font-weight: 700; color: #3D2B1F; margin: 0 0 14px 0; ${mitte}">2. Oder direkt hier bestätigen</p>
+      <a href="${portalUrl}" style="display: block; background: #E76F63; color: #ffffff; padding: 14px 20px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 15px; ${mitte}">Anfrage bestätigen →</a>
+      <p style="font-size: 13px; color: #888; line-height: 1.6; margin: 12px 0 0 0; ${mitte}">${linkZeile}</p>
+    </div>
+
+    ${einwilligung ? `<p style="font-size: 14px; color: #555; line-height: 1.7; margin: 0 0 16px 0;">${einwilligung}</p>` : ''}
+    <p style="font-size: 13px; color: #888; line-height: 1.7; margin: 0 0 16px 0;">${nichtIch}</p>
+    <p style="font-size: 16px; line-height: 1.7; color: #555; margin: 0 0 20px 0;">${fragen}</p>
+
+    <p style="font-size: 16px; line-height: 1.7; color: #555; margin-bottom: 20px; text-align: left;">Mit freundlichen Grüßen<br><strong style="color: #3D2B1F;">Marta Kapcio</strong></p>
+
+    ${martaKarteHtml({ fuer: 'kunde', bewertung, siteUrl: baseUrl, presseLogos: false, abstandUnten: 32 })}
+  `;
+
+  const preheader = 'Mit dem Code oder dem Link bestätigen Sie Ihre Anfrage.';
+  const html = getEmailLayout({ content, preheader, siteUrl: baseUrl }).replace('{{EMAIL}}', lead.email);
+
+  return {
+    subject: `Ihr Bestätigungscode: ${code}`,
+    html,
+    text: `
+${greeting},
+
+${einleitung}
+
+1. CODE IM GEÖFFNETEN FENSTER AUF UNSERER WEBSITE EINGEBEN
+${code}
+${codeZeile}
+
+2. ODER DIREKT HIER BESTÄTIGEN
+${portalUrl}
+${linkZeile}
+${einwilligung ? `\n${einwilligung}\n` : ''}
+${nichtIch}
+
+${fragen}
+
+Mit freundlichen Grüßen
+Marta Kapcio
+Pflegeberaterin · Mo – So, 8 – 20 Uhr
++49 89 200 000 830
+WhatsApp: https://wa.me/4989200000830
+
+---
+Primundus Deutschland | 24h-Pflege und Betreuung
+Telefon: +49 89 200 000 830 | E-Mail: info@primundus.de
+www.primundus.de
+    `,
+  };
+}
+
 // Email transport — kept on nodemailer/Ionos SMTP per user decision.
 // Signature accepts string | string[] so multi-recipient callers from
 // the cherry-picked content layer (e.g. Vertrag template) keep working;
