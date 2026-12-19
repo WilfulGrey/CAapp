@@ -1178,21 +1178,12 @@ export async function POST(request: NextRequest) {
         await schreibeApiLog(db, domain, API_SENTINEL, { status: 'offen', grund: `API-Abruf: ${e.message}` }).catch(() => {});
       }
     }
-    /* Vermittler ZULETZT — nach den Postfaechern UND nach dem API-Portal.
-       Ein Modellaufruf plus Onboarding dauert bis zu 40 s; stuende er
-       vorne, verzoegerte er in jedem Takt die bezahlten, zeitkritischen
-       Quellen (das Portal gibt dieselbe Anfrage an bis zu drei Anbieter). */
-    for (const postfach of postfaecher('vermittler')) {
-      try {
-        const r = await holeAb(cfg, postfach, db);
-        liegengeblieben += r.liegengeblieben;
-        verarbeitet += r.verarbeitet;
-        abgelehnt += r.abgelehnt;
-      } catch (e: any) {
-        liegengeblieben++;
-        log(`${postfach.portal}: Postfach-Fehler: ${e.message}`);
-      }
-    }
+    /* ponytail: Vermittler-Postfaecher (Pflegena, info@primundus.de) werden
+       seit 19.12.2026 nicht mehr abgeholt — keine Leads mehr von dort
+       (Registry #209). Der Vermittler-Zweig in holeAb/verarbeiteVermittler
+       und lib/pflegena.ts ist damit unerreichbar; die Bremsen fuer die
+       bestehenden Vermittler-Leads (`leads.vermittler`) bleiben noetig.
+       Wieder einschalten: hier postfaecher('vermittler') durchlaufen. */
   } finally {
     laeuft = false;
   }
