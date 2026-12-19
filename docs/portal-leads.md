@@ -278,6 +278,15 @@ update portal_api_log set status = 'offen', updated_at = now()
 
 ## Vermittler: Pflegena (kein eingekaufter Lead)
 
+> **Seit 19.12.2026 abgeschaltet (Registry #209).** Wir nehmen von Pflegena
+> keine Anfragen mehr an: der Abholer liest `info@primundus.de` nicht mehr
+> (`/api/portal-abholen` durchläuft keine Vermittler-Postfächer). Der Rest
+> dieses Abschnitts beschreibt den Stand davor. Er gilt weiter für die
+> 13 bestehenden Vermittler-Leads (`leads.vermittler`): ihre Bremsen
+> (keine Kundenmails, keine Bewertung, kein „Neuen Link senden“) bleiben.
+> `INFO_USER` / `INFO_PASS`, `PFLEGENA_MODELL` und die Vault-Einträge
+> `vermittler_smtp_*` liest niemand mehr.
+
 Pflegehilfe und Pflege-Helfer24 verkaufen uns die Anfrage eines KUNDEN.
 Pflegena ist etwas anderes: ein **Vermittler**, der für seinen Kunden bei
 uns anfragt und auf unseren Preis seine Provision schlägt (10 €/Tag). Der
