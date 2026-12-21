@@ -31,7 +31,8 @@ const SECRETS: DetectSecrets = {
   kostenrechnerUrl: "https://kr.test",
 };
 const JETZT = new Date("2026-12-01T10:00:00Z");
-const JUTRO = "2026-12-20T00:00:00Z";
+// Daleka przyszłość: data „jutro" na sztywno wygasła 20.12.2026 i wywracała testy z prawdziwym zegarem (Bug #14).
+const JUTRO = "2099-01-01T00:00:00Z";
 
 function lead(over: Partial<LeadStan> = {}): LeadStan {
   return {
