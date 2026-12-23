@@ -80,7 +80,8 @@ values into Render's UI. Do NOT push that file (it's in `project 3/.gitignore`).
    to `https://caapp-beta.onrender.com/?token=…`.
 4. Check inbox: Eingangsbestätigung email contains "Ihr persönlicher
    Portal-Link" button. Click from a different browser session →
-   same portal opens (token reusable for 14 days).
+   same portal opens (token reusable; expires 14 days after the last
+   visit or mail, at most 90 days after it was issued — Registry #215).
 5. After ~15 min: PDF Angebots-Email arrives with "Pflegekraft jetzt
    finden" CTA pointing at the same URL.
 

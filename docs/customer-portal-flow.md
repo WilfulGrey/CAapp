@@ -554,7 +554,8 @@ status                'angebot_requested'     -- pełen cykl: info_requested |
                                               -- vertrag_abgeschlossen |
                                               -- betreuung_beauftragt | nicht_interessiert
 token                 <32 chars>              -- magic-link
-token_expires_at      now() + 14 days
+token_expires_at      now() + 14 days         -- przedłuża się przy użyciu, max 90 dni (Registry #215)
+token_issued_at       now()                   -- wyzwalacz lead_token_ausgabe_merken (#215)
 token_used            false
 care_start_timing     sofort | 2-4-wochen | 1-2-monate | unklar
 kalkulation           jsonb                   -- całe `kalkulation` z body API

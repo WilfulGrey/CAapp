@@ -390,7 +390,8 @@ export function getEingangsbestaetigungEmailTemplate(
     ${(() => {
       // Magic-link section — embedded only when NEXT_PUBLIC_PORTAL_URL is
       // configured AND the lead has a token (i.e. status >= angebot_requested).
-      // The link is reusable for the full 14-day token_expires_at window;
+      // The link is reusable; it expires 14 days after the last visit or mail,
+      // at most 90 days after it was issued (Registry #215);
       // CA app never flips token_used to true, so the customer can come
       // back to the same URL multiple times.
       const portalBase = PORTAL_BASIS;

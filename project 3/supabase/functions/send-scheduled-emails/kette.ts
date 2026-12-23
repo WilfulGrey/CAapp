@@ -16,9 +16,11 @@
 // (project 3/app/api/rueckmeldung/route.ts).
 //
 // reaktivierung_wechsel (+49 d, „Steht bei Ihnen ein Pflegekraft-Wechsel an?") ist
-// gestoppt (Martin 15.11.2026, Registry #167): Der Portal-Link gilt 14 Tage
-// (project 3/lib/calculation.ts), an Tag 49 war er in 27 von 27 Fällen
-// abgelaufen. Ob sie mit frischem Link zurückkommt, entscheidet Martin.
+// gestoppt (Martin 15.11.2026, Registry #167): Der Portal-Link galt damals fest
+// 14 Tage (project 3/lib/calculation.ts), an Tag 49 war er in 27 von 27 Fällen
+// abgelaufen. Seit 23.12.2026 (Registry #215) verlängert er sich bei jedem Besuch
+// und jeder Mail um bis zu 14 Tage, höchstens 90 Tage nach Ausgabe; die Zahl von
+// damals gilt also nicht mehr. Ob sie mit frischem Link zurückkommt, entscheidet Martin.
 //
 // profil_nudge_3 (+7 d, „Können wir Sie bei etwas unterstützen?") ist
 // gestrichen (Martin 14.09.2026, Registry #70): Sie kam zwei Tage nach der

@@ -239,6 +239,9 @@ export function generateToken(): string {
   return token;
 }
 
+// Startwert für einen NEUEN Token. Danach verlängert die Datenbank den Link bei jedem
+// Besuch, jeder Mail und jeder erneuten Anfrage auf mindestens jetzt + 14 Tage, höchstens
+// 90 Tage nach Ausgabe (Registry #215, Migration 20261223130000_portal_link_verlaengern.sql).
 export function getTokenExpiry(): Date {
   return new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
 }
