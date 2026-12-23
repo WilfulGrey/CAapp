@@ -213,13 +213,33 @@ function customerGreeting(lead: BewertungsLead): string {
 
 type Lead = BewertungsLead;
 
-export function getBewertungsanfrageTemplate(
+type Antwort = 'hilfreich' | 'teils' | 'nein';
+
+/** Was sich zwischen der Lead-Mail und der Kunden-Mail unterscheidet. Alles
+    andere (Kopf, Knöpfe, Marta-Block, Fuß) ist für beide dasselbe HTML. */
+interface BewertungsTexte {
+  subject: string;
+  greeting: string;
+  /** Unsichtbarer Vorschautext im Posteingang; leer = keiner. */
+  vorschau: string;
+  /** Absätze zwischen Begrüßung und Knöpfen (fertiges HTML). */
+  einleitung: string;
+  knopfJa: string;
+  knopfTeils: string;
+  knopfNein: string;
+  dank: string;
+  fussnote: string;
+  text: (greeting: string, link: (a: Antwort) => string) => string;
+}
+
+function bauBewertungsMail(
   lead: Lead,
   feedbackBaseUrl: string,
+  t: BewertungsTexte,
 ): EmailTemplate {
-  const greeting = customerGreeting(lead);
+  const greeting = t.greeting;
   const tk = encodeURIComponent(lead.token ?? '');
-  const link = (a: 'hilfreich' | 'teils' | 'nein') =>
+  const link = (a: Antwort) =>
     `${feedbackBaseUrl}/feedback?token=${tk}&a=${a}`;
   const SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
   const cdn = 'https://kostenrechner.primundus.de/images';
@@ -240,7 +260,8 @@ export function getBewertungsanfrageTemplate(
   @media only screen and (max-width:600px) { .email-content { padding:28px 20px; } .email-header { padding:20px; } }
   @media only screen and (max-width:480px) { .sig-pille { display:inline-block !important; padding:0 6px 6px 0 !important; } }
 </style></head>
-<body>
+<body>${t.vorschau ? `
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#ffffff;">${t.vorschau}</div>` : ''}
 <div class="email-wrapper">
 <table width="100%" cellpadding="0" cellspacing="0" role="presentation"><tr><td align="center">
   <div class="email-container">
@@ -275,15 +296,7 @@ export function getBewertungsanfrageTemplate(
 
     <div class="email-content">
       <p style="margin:0 0 18px;font-size:16px;line-height:1.65;color:#333333;">${greeting},</p>
-      <p style="margin:0 0 18px;font-size:16px;line-height:1.65;color:#333333;">
-        sch&ouml;n, dass Sie Ihre Anfrage zur 24-Stunden-Pflege bei uns gestellt haben.
-      </p>
-      <p style="margin:0 0 26px;font-size:16px;line-height:1.65;color:#333333;">
-        Wir wollten kurz nachfragen, wie Ihnen unser System gefallen hat:
-        <strong>War es f&uuml;r Sie hilfreich, den Preis sofort zu sehen und die passenden
-        Betreuungskr&auml;fte &mdash; bevor Sie irgendeinen Vertrag schlie&szlig;en m&uuml;ssen?</strong>
-      </p>
-
+${t.einleitung}
       <!-- Ein grosser gefuellter Knopf im Primundus-Ton, darunter zwei
            gleich breite in Beige (Martin, 19.08.: "schon als button ... nur in
            der richtigen farbe"). Feste Prozentbreiten, weil Outlook flexbox
@@ -298,7 +311,7 @@ export function getBewertungsanfrageTemplate(
                        border-radius:10px;padding:17px 24px;box-shadow:0 2px 6px rgba(139,115,85,0.28);">
           <a href="${link('hilfreich')}" target="_blank"
              style="color:#ffffff;text-decoration:none;font-weight:700;font-size:16px;
-                    letter-spacing:0.01em;font-family:${SANS};line-height:1.4;">&#128077;&nbsp;&nbsp;Ja, das war hilfreich</a>
+                    letter-spacing:0.01em;font-family:${SANS};line-height:1.4;">${t.knopfJa}</a>
         </td></tr>
       </table>
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"
@@ -308,14 +321,14 @@ export function getBewertungsanfrageTemplate(
               style="background-color:#F0EBE4;border-radius:10px;padding:13px 10px;">
             <a href="${link('teils')}" target="_blank"
                style="color:#3D2B1F;text-decoration:none;font-weight:600;font-size:14px;
-                      font-family:${SANS};line-height:1.4;white-space:nowrap;">&#128528;&nbsp; Teilweise</a>
+                      font-family:${SANS};line-height:1.4;white-space:nowrap;">${t.knopfTeils}</a>
           </td>
           <td width="2%" style="font-size:0;line-height:0;">&nbsp;</td>
           <td width="49%" align="center" bgcolor="#F0EBE4"
               style="background-color:#F0EBE4;border-radius:10px;padding:13px 10px;">
             <a href="${link('nein')}" target="_blank"
                style="color:#3D2B1F;text-decoration:none;font-weight:600;font-size:14px;
-                      font-family:${SANS};line-height:1.4;white-space:nowrap;">&#128078;&nbsp; Nein</a>
+                      font-family:${SANS};line-height:1.4;white-space:nowrap;">${t.knopfNein}</a>
           </td>
         </tr>
       </table>
@@ -331,8 +344,7 @@ export function getBewertungsanfrageTemplate(
              style="margin-top:30px;border-top:1px solid #f0ebe4;padding-top:22px;"><tr>
         <td style="vertical-align:top;">
           <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#333333;">
-            Vielen Dank schon jetzt f&uuml;r Ihre R&uuml;ckmeldung &mdash; und melden Sie sich
-            jederzeit, wenn ich Ihnen weiterhelfen kann.
+            ${t.dank}
           </p>
           <table cellpadding="0" cellspacing="0" role="presentation"><tr>
             <td style="padding-right:12px;vertical-align:top;">
@@ -382,7 +394,7 @@ export function getBewertungsanfrageTemplate(
       </div>
       <div style="font-size:12px;color:#999;margin-top:16px;line-height:1.5;">
         Diese E-Mail wurde versendet an: ${lead.email ?? ''}<br><br>
-        Sie erhalten diese E-Mail, weil Sie eine Kalkulation auf primundus.de angefordert haben.
+        ${t.fussnote}
         <a href="${feedbackBaseUrl}/abmelden?token=${tk}" style="color:#999;text-decoration:underline;">Abmelden</a>
       </div>
     </div>
@@ -392,7 +404,36 @@ export function getBewertungsanfrageTemplate(
 </div>
 </body></html>`;
 
-  const text = `${greeting},
+  return { subject: t.subject, html, text: t.text(greeting, link) };
+}
+
+export function getBewertungsanfrageTemplate(
+  lead: Lead,
+  feedbackBaseUrl: string,
+): EmailTemplate {
+  // Betreff von Martin gewaehlt (19.08.): sagt sofort, worum es geht.
+  // Verworfen: „Kurze Frage zu Ihrer Anfrage“ (Serienbrief-Ton) und
+  // „Hat Ihnen das geholfen?“ (zu vage).
+  return bauBewertungsMail(lead, feedbackBaseUrl, {
+    subject: 'Wie fanden Sie unser Angebot?',
+    greeting: customerGreeting(lead),
+    vorschau: '',
+    einleitung: `      <p style="margin:0 0 18px;font-size:16px;line-height:1.65;color:#333333;">
+        sch&ouml;n, dass Sie Ihre Anfrage zur 24-Stunden-Pflege bei uns gestellt haben.
+      </p>
+      <p style="margin:0 0 26px;font-size:16px;line-height:1.65;color:#333333;">
+        Wir wollten kurz nachfragen, wie Ihnen unser System gefallen hat:
+        <strong>War es f&uuml;r Sie hilfreich, den Preis sofort zu sehen und die passenden
+        Betreuungskr&auml;fte &mdash; bevor Sie irgendeinen Vertrag schlie&szlig;en m&uuml;ssen?</strong>
+      </p>
+`,
+    knopfJa: '&#128077;&nbsp;&nbsp;Ja, das war hilfreich',
+    knopfTeils: '&#128528;&nbsp; Teilweise',
+    knopfNein: '&#128078;&nbsp; Nein',
+    dank: `Vielen Dank schon jetzt f&uuml;r Ihre R&uuml;ckmeldung &mdash; und melden Sie sich
+            jederzeit, wenn ich Ihnen weiterhelfen kann.`,
+    fussnote: 'Sie erhalten diese E-Mail, weil Sie eine Kalkulation auf primundus.de angefordert haben.',
+    text: (greeting, link) => `${greeting},
 
 sch\u00f6n, dass Sie Ihre Anfrage zur 24-Stunden-Pflege bei uns gestellt haben.
 
@@ -410,10 +451,68 @@ Marta Kapcio \u2014 Pflegeberaterin
 
 Primundus Deutschland
 www.primundus.de
-`;
+`,
+  });
+}
 
-  // Betreff von Martin gewaehlt (19.08.): sagt sofort, worum es geht.
-  // Verworfen: „Kurze Frage zu Ihrer Anfrage“ (Serienbrief-Ton) und
-  // „Hat Ihnen das geholfen?“ (zu vage).
-  return { subject: 'Wie fanden Sie unser Angebot?', html, text };
+/* Anrede der Kunden-Mail wie in allen übrigen Kundenmails (index.ts
+   buildHalloAnrede, mailBausteine.ts anredeZeile): „Guten Tag Frau/Herr/
+   Familie Nachname“, sonst „Guten Tag“, nie der Vorname (Martin 2026-08 und
+   26.09.2026). customerGreeting oben bleibt für die Lead-Mail, weil sie eine
+   Kopie von lib/email.ts ist. */
+function kundenGreeting(lead: BewertungsLead): string {
+  const anrede = lead.anrede_text || "";
+  const n = capitalizeName(lead.nachname || "");
+  if ((anrede === "Frau" || anrede === "Herr" || anrede === "Familie") && n) return `Guten Tag ${anrede} ${n}`;
+  return "Guten Tag";
+}
+
+/* Bewertungsanfrage an Kunden in Betreuung (Trigger 2). Gleiche Mail wie die
+   an Leads, nur Frage und Fußzeile passen zu jemandem, dessen Betreuungskraft
+   schon im Haus ist. Die Knöpfe führen auf dieselbe /feedback-Seite:
+   „Ja, zufrieden“ = a=hilfreich (Google/Trustpilot), „Teilweise“/„Nein“ = das
+   Textfeld „Was können wir besser machen?“. Keine Zeitangabe wie „seit einigen
+   Wochen“: manche Familien werden seit Monaten betreut. Diese Mail gibt es nur
+   in der Edge Function, nicht in lib/email.ts. */
+export function getBewertungKundeTemplate(
+  lead: Lead,
+  feedbackBaseUrl: string,
+): EmailTemplate {
+  return bauBewertungsMail(lead, feedbackBaseUrl, {
+    subject: 'Sind Sie mit Ihrer 24-Stunden-Betreuung zufrieden?',
+    greeting: kundenGreeting(lead),
+    vorschau: 'Eine kurze Frage von Marta Kapcio, Ihrer Pflegeberaterin bei Primundus.',
+    einleitung: `      <p style="margin:0 0 18px;font-size:16px;line-height:1.65;color:#333333;">
+        ich m&ouml;chte mich kurz bei Ihnen erkundigen, wie es mit Ihrer Betreuung zu Hause l&auml;uft.
+      </p>
+      <p style="margin:0 0 26px;font-size:16px;line-height:1.65;color:#333333;">
+        <strong>Sind Sie mit Ihrer Betreuung zufrieden?</strong>
+      </p>
+`,
+    knopfJa: '&#128077;&nbsp;&nbsp;Ja, zufrieden',
+    knopfTeils: '&#128528;&nbsp; Teilweise',
+    knopfNein: '&#128078;&nbsp; Nein',
+    dank: `Vielen Dank f&uuml;r Ihre R&uuml;ckmeldung. Wenn etwas nicht so l&auml;uft, wie Sie es
+            sich w&uuml;nschen, rufen Sie mich gern direkt an.`,
+    fussnote: 'Sie erhalten diese E-Mail, weil Sie Ihre 24-Stunden-Betreuung bei Primundus gebucht haben.',
+    text: (greeting, link) => `${greeting},
+
+ich m\u00f6chte mich kurz bei Ihnen erkundigen, wie es mit Ihrer Betreuung zu Hause l\u00e4uft.
+
+Sind Sie mit Ihrer Betreuung zufrieden?
+
+Ja, zufrieden: ${link('hilfreich')}
+Teilweise: ${link('teils')}
+Nein: ${link('nein')}
+
+Wenn etwas nicht so l\u00e4uft, wie Sie es sich w\u00fcnschen, rufen Sie mich gern direkt an.
+
+Herzliche Gr\u00fc\u00dfe
+Marta Kapcio \u2014 Pflegeberaterin
+089 200 000 830 \u00b7 info@primundus.de
+
+Primundus Deutschland
+www.primundus.de
+`,
+  });
 }
