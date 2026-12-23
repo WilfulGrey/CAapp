@@ -24,7 +24,8 @@ describe('ExpiredLinkScreen', () => {
   it('renders regen CTA when token present, hits endpoint on click', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
-      json: async () => ({ masked_email: 'c***e@t-online.de', sent: true }),
+      // Portal-Weg: die Route schickt keine (maskierte) Adresse mehr mit.
+      json: async () => ({ sent: true, deduped: false }),
     });
     vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
@@ -43,9 +44,17 @@ describe('ExpiredLinkScreen', () => {
 
     await waitFor(() => expect(screen.getByText(/Ihr neuer Link ist unterwegs/)).toBeTruthy());
     // Die (maskierte) Adresse steht nicht auf der Seite (OpenAI-Prüfung 23.12.2026).
-    expect(screen.queryByText(/t-online/)).toBeNull();
+    expect(screen.queryByText(/@/)).toBeNull();
     expect(screen.getByText(/Wir haben Ihnen eine E-Mail geschickt/)).toBeTruthy();
     expect(screen.getByText(/Keine E-Mail bekommen\?/)).toBeTruthy();
+  });
+
+  it('„Hilfe“ öffnet das Kontaktblatt des Portals', async () => {
+    const user = userEvent.setup();
+    render(<ExpiredLinkScreen token="tok-hilfe" message={MESSAGE} />);
+    expect(screen.queryByText(/Pflegeberaterin · Primundus/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Hilfe/ }));
+    expect(screen.getByText(/Pflegeberaterin · Primundus/)).toBeTruthy();
   });
 
   it('shows "Diesen Link kennen wir nicht" on 404 unknown_token', async () => {

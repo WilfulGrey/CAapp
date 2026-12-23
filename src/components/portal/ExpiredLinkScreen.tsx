@@ -1,8 +1,8 @@
 import { useState, type FC, type ReactNode } from 'react';
 import { Loader2, Phone } from 'lucide-react';
 import { KOSTENRECHNER_URL } from '../../lib/leadEvents';
-import { TELEFON_HREF } from '../../lib/kontakt';
 import { MartaBox } from './MartaBox';
+import { ContactPopup } from './ContactPopup';
 
 // ENTWURF 23.12.2026 (Martin: „Die Seite … sieht scheiße aus, passt nicht mehr zu unserem neuen Kundenportal-Style … er
 // versteht, was hier los ist und dass das ein bisschen leichter für ihn ist“). Fassung 3 nach Martins Rückmeldung zur
@@ -22,22 +22,26 @@ type RegenStatus =
 const FOKUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pm-taupe';
 
 function Rahmen({ children }: { children: ReactNode }) {
+  // „Hilfe“ öffnet dasselbe Kontaktblatt wie im Portal (Anrufen, WhatsApp, Rückruf).
+  const [hilfe, setHilfe] = useState(false);
   return (
     <div className="min-h-screen bg-gray-100 font-pm md:flex md:items-start md:justify-center md:py-10">
       <div className="min-h-screen md:min-h-0 bg-pm-paper w-full md:w-[390px] md:min-h-[844px] md:rounded-[48px] md:shadow-2xl md:overflow-hidden md:border-[8px] md:border-gray-800">
         <nav className="sticky top-0 z-40 bg-white" style={{ boxShadow: '0 1px 0 #E9E9EB, 0 2px 8px rgba(0,0,0,0.06)' }}>
           <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
             <img src="/LOGO-PRIMUNDUS.webp" alt="Primundus" className="h-6" />
-            <a
-              href={TELEFON_HREF}
-              className="relative flex items-center gap-1.5 bg-white text-[#8B7355] border border-[#E9E9EB] rounded-full px-3 py-1.5 text-xs font-semibold before:absolute before:-inset-y-2 before:inset-x-0 before:content-['']"
+            <button
+              type="button"
+              onClick={() => setHilfe(true)}
+              className={`${FOKUS} relative flex items-center gap-1.5 bg-white hover:bg-[#F5F5F6] text-[#8B7355] border border-[#E9E9EB] rounded-full px-3 py-1.5 text-xs font-semibold transition-colors before:absolute before:-inset-y-2 before:inset-x-0 before:content-['']`}
             >
               <Phone className="w-3.5 h-3.5" /> Hilfe
-            </a>
+            </button>
           </div>
         </nav>
         <main className="max-w-3xl mx-auto px-5 pt-6 pb-10">{children}</main>
       </div>
+      {hilfe && <ContactPopup onClose={() => setHilfe(false)} />}
     </div>
   );
 }
