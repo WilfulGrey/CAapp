@@ -7,6 +7,7 @@
 // nicht aus lib/ importieren — gleiche Lage wie names.ts/appendJobParam).
 // Änderungen am Layout IMMER an beiden Stellen nachziehen.
 import { capitalizeName } from "./names.ts";
+import { AKTIVITAET_NACH_PAUSE, pauseAktiv } from "./kette.ts";
 
 export interface EmailTemplate {
   subject: string;
@@ -65,6 +66,84 @@ export interface BewertungsSignale {
       Lead-Status bleibt dabei oft „angebot_requested“: am 23.12.2026 waren
       14 von 36 Kunden im Einsatz so geführt. */
   kunde?: boolean;
+}
+
+/** `.in()` mit vielen UUIDs sprengt sonst die URL der REST-Abfrage: Teile zu 150.
+    Wirft bei einem Fehler. Die Runde liest damit ihre Sperren (schon gesendet,
+    abgemeldet, Kunde, Pause); ein still leeres Ergebnis hätte dieselbe Mail
+    noch einmal an alle im Fenster geschickt. */
+export async function inTeilen<T>(
+  ids: string[],
+  abfrage: (teil: string[]) => PromiseLike<{ data: T[] | null; error?: unknown }>,
+): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data, error } = await abfrage(ids.slice(i, i + 150));
+    if (error) {
+      const m = (error as { message?: string }).message ?? String(error);
+      throw new Error(`Abfrage fehlgeschlagen: ${m}`);
+    }
+    out.push(...(data ?? []));
+  }
+  return out;
+}
+
+/** Ereignisse, die die Runde je Lauf für alle Kandidaten auf einmal liest. */
+export const BEWERTUNG_EREIGNISSE = [
+  "email_unsubscribed",
+  "kunde_pausiert",
+  "email_bewertungsanfrage_sent",
+  ...AKTIVITAET_NACH_PAUSE,
+];
+
+export interface BewertungsSperren {
+  /** Hat die Mail schon (Zeile in scheduled_emails ODER Versand-Ereignis). */
+  schon: Set<string>;
+  pending: Map<string, string[]>;
+  kunde: Set<string>;
+  abgemeldet: Set<string>;
+  pausiert: Set<string>;
+}
+
+/** Baut aus den gelesenen Zeilen die Sperren je Lead. Rein, damit testbar. */
+export function bewertungsSperren(
+  zeilen: {
+    gesendet: { lead_id: string }[];
+    pending: { lead_id: string; email_type: string }[];
+    einsaetze: { lead_id: string }[];
+    ereignisse: { lead_id: string; event_type: string; created_at: string; metadata?: { bis?: string | null } | null }[];
+  },
+  jetzt: Date,
+): BewertungsSperren {
+  const schon = new Set(zeilen.gesendet.map((r) => r.lead_id));
+  const pending = new Map<string, string[]>();
+  for (const r of zeilen.pending) {
+    const a = pending.get(r.lead_id) ?? [];
+    a.push(r.email_type);
+    pending.set(r.lead_id, a);
+  }
+  const kunde = new Set(zeilen.einsaetze.map((r) => r.lead_id));
+  const abgemeldet = new Set<string>();
+  const aktivTypen = new Set<string>(AKTIVITAET_NACH_PAUSE);
+  const letztePause = new Map<string, { created_at: string; bis: string | null }>();
+  for (const e of zeilen.ereignisse) {
+    if (e.event_type === "email_unsubscribed") abgemeldet.add(e.lead_id);
+    if (e.event_type === "email_bewertungsanfrage_sent") schon.add(e.lead_id);
+    if (e.event_type === "kunde_pausiert") {
+      const alt = letztePause.get(e.lead_id);
+      if (!alt || e.created_at > alt.created_at) {
+        letztePause.set(e.lead_id, { created_at: e.created_at, bis: e.metadata?.bis ?? null });
+      }
+    }
+  }
+  const pausiert = new Set<string>();
+  for (const [leadId, p] of letztePause) {
+    // Nur echte Aktivität des Kunden hebt die Pause auf, nicht unsere eigene Mail.
+    const aktivDanach = zeilen.ereignisse.some((e) =>
+      e.lead_id === leadId && aktivTypen.has(e.event_type) && e.created_at > p.created_at);
+    if (pauseAktiv(p.bis, jetzt, aktivDanach)) pausiert.add(leadId);
+  }
+  return { schon, pending, kunde, abgemeldet, pausiert };
 }
 
 /** Frühestes Anfragedatum, das die Runde noch liest (ISO). */

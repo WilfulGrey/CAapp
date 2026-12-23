@@ -96,10 +96,13 @@ import {
   BEWERTUNG_CAP,
   BEWERTUNG_CC,
   BEWERTUNG_TAGE,
+  BEWERTUNG_EREIGNISSE,
   bewertungAusschlussgrund,
   bewertungFensterStart,
+  bewertungsSperren,
   getBewertungsanfrageTemplate,
   imBewertungsfenster,
+  inTeilen,
   type BewertungsLead,
 } from "./bewertung.ts";
 import { kundenEmpfaenger, ccListe } from "./empfaenger.ts";
@@ -1536,19 +1539,6 @@ async function scheduleFollowUp(
 // über eingeplante Zeilen (kein Backfill nötig, Stichtag begrenzt den Start).
 // Dedupe über die nach dem Versand eingefügte scheduled_emails-Zeile.
 
-/** `.in()` mit vielen UUIDs sprengt sonst die URL der REST-Abfrage. */
-async function inTeilen<T>(
-  ids: string[],
-  abfrage: (teil: string[]) => Promise<{ data: T[] | null }>,
-): Promise<T[]> {
-  const out: T[] = [];
-  for (let i = 0; i < ids.length; i += 150) {
-    const { data } = await abfrage(ids.slice(i, i + 150));
-    out.push(...(data ?? []));
-  }
-  return out;
-}
-
 async function runBewertungsRunde(
   supabase: any,
   smtpConfig: SmtpConfig,
@@ -1571,46 +1561,27 @@ async function runBewertungsRunde(
   if (!kandidaten || kandidaten.length === 0) return { gesendet: 0 };
 
   const ids = kandidaten.map((k: BewertungsLead) => k.id);
-  const schon = await inTeilen<{ lead_id: string }>(ids, (teil) =>
-    supabase.from("scheduled_emails").select("lead_id").eq("email_type", "bewertungsanfrage").in("lead_id", teil));
-  const schonSet = new Set(schon.map((r) => r.lead_id));
-
-  const pend = await inTeilen<{ lead_id: string; email_type: string }>(ids, (teil) =>
-    supabase.from("scheduled_emails").select("lead_id, email_type").eq("status", "pending").in("lead_id", teil));
-  const pendMap = new Map<string, string[]>();
-  for (const r of pend) {
-    const a = pendMap.get(r.lead_id) ?? [];
-    a.push(r.email_type);
-    pendMap.set(r.lead_id, a);
-  }
-
-  // Kunden erkennt man am Einsatz, nicht sicher am Lead-Status.
-  const jobs = await inTeilen<{ lead_id: string }>(ids, (teil) =>
-    supabase.from("lead_jobs").select("lead_id").in("status", ["gebucht", "abgeschlossen"]).in("lead_id", teil));
-  const kundeSet = new Set(jobs.map((r) => r.lead_id));
-
-  // Abmeldung, Pause und Aktivität nach der Pause in einem Rutsch (statt je Lead).
-  const evts = await inTeilen<{ lead_id: string; event_type: string; created_at: string; metadata: any }>(ids, (teil) =>
-    supabase.from("lead_events").select("lead_id, event_type, created_at, metadata")
-      .in("event_type", ["email_unsubscribed", "kunde_pausiert", ...AKTIVITAET_NACH_PAUSE])
-      .in("lead_id", teil));
-  const abgemeldetSet = new Set<string>();
-  const letztePause = new Map<string, { created_at: string; bis: string | null }>();
-  for (const e of evts) {
-    if (e.event_type === "email_unsubscribed") abgemeldetSet.add(e.lead_id);
-    if (e.event_type === "kunde_pausiert") {
-      const alt = letztePause.get(e.lead_id);
-      if (!alt || e.created_at > alt.created_at) {
-        letztePause.set(e.lead_id, { created_at: e.created_at, bis: e.metadata?.bis ?? null });
-      }
-    }
-  }
-  const pausiertSet = new Set<string>();
-  for (const [leadId, p] of letztePause) {
-    const aktivDanach = evts.some((e) =>
-      e.lead_id === leadId && e.event_type !== "kunde_pausiert" && e.event_type !== "email_unsubscribed" &&
-      e.created_at > p.created_at);
-    if (pauseAktiv(p.bis, jetzt, aktivDanach)) pausiertSet.add(leadId);
+  // Sperren lesen: alles oder nichts. Schlägt eine Abfrage fehl, fällt der Lauf
+  // aus (der nächste kommt in 5 Minuten); ohne Sperren würde die Mail doppelt
+  // oder an Abgemeldete gehen.
+  let sperren;
+  try {
+    const [gesendet, pending, einsaetze, ereignisse] = await Promise.all([
+      inTeilen<{ lead_id: string }>(ids, (teil) =>
+        supabase.from("scheduled_emails").select("lead_id").eq("email_type", "bewertungsanfrage").in("lead_id", teil)),
+      inTeilen<{ lead_id: string; email_type: string }>(ids, (teil) =>
+        supabase.from("scheduled_emails").select("lead_id, email_type").eq("status", "pending").in("lead_id", teil)),
+      // Kunden erkennt man am Einsatz, nicht sicher am Lead-Status.
+      inTeilen<{ lead_id: string }>(ids, (teil) =>
+        supabase.from("lead_jobs").select("lead_id").in("status", ["gebucht", "abgeschlossen"]).in("lead_id", teil)),
+      inTeilen<{ lead_id: string; event_type: string; created_at: string; metadata: any }>(ids, (teil) =>
+        supabase.from("lead_events").select("lead_id, event_type, created_at, metadata")
+          .in("event_type", BEWERTUNG_EREIGNISSE)
+          .in("lead_id", teil)),
+    ]);
+    sperren = bewertungsSperren({ gesendet, pending, einsaetze, ereignisse }, jetzt);
+  } catch (e) {
+    return { error: `sperren: ${String((e as Error)?.message ?? e)}` };
   }
 
   let gesendet = 0;
@@ -1618,12 +1589,12 @@ async function runBewertungsRunde(
   const zaehle = (g: string) => { uebersprungen[g] = (uebersprungen[g] ?? 0) + 1; };
 
   for (const lead of kandidaten as BewertungsLead[]) {
-    if (schonSet.has(lead.id)) continue;
+    if (sperren.schon.has(lead.id)) continue;
     if (gesendet >= BEWERTUNG_CAP) { zaehle("cap_naechster_lauf"); continue; }
-    const grund = bewertungAusschlussgrund(lead, pendMap.get(lead.id) ?? [], jetzt, {
-      abgemeldet: abgemeldetSet.has(lead.id),
-      pausiert: pausiertSet.has(lead.id),
-      kunde: kundeSet.has(lead.id),
+    const grund = bewertungAusschlussgrund(lead, sperren.pending.get(lead.id) ?? [], jetzt, {
+      abgemeldet: sperren.abgemeldet.has(lead.id),
+      pausiert: sperren.pausiert.has(lead.id),
+      kunde: sperren.kunde.has(lead.id),
     });
     if (grund) { zaehle(grund); continue; }
 
@@ -1632,6 +1603,21 @@ async function runBewertungsRunde(
     const umleitungBew = testphaseUmleitung(lead, Deno.env.get("PORTAL_TESTPHASE"), Deno.env.get("PORTAL_TESTPHASE_EMPFAENGER"));
     const bewEmpfaenger = umleitungBew?.empfaenger ?? lead.email!;
     const kundenCc = umleitungBew ? undefined : ccListe(kundenEmpfaenger(lead, bewEmpfaenger).cc);
+    // Erst die Zeile schreiben, dann senden: Sie sperrt den Lead für jeden
+    // weiteren Lauf, auch wenn danach etwas schiefgeht. Status „processing“
+    // nimmt die Warteschlange nicht auf (sie liest nur „pending“).
+    const vorabIso = new Date().toISOString();
+    const { data: vorab, error: vorabFehler } = await supabase.from("scheduled_emails").insert({
+      lead_id: lead.id,
+      email_type: "bewertungsanfrage",
+      recipient_email: bewEmpfaenger,
+      scheduled_for: vorabIso,
+      status: "processing",
+    }).select("id").single();
+    if (vorabFehler || !vorab) {
+      // Ohne Sperrzeile kein Versand, und der Rest des Laufs auch nicht.
+      return { gesendet, uebersprungen, gelesen: kandidaten.length, error: `vorab: ${vorabFehler?.message ?? "keine Zeile"}` };
+    }
     const r = await sendEmailSmtp(
       smtpConfig, bewEmpfaenger,
       umleitungBew ? umleitungBew.betreffPraefix + tpl.subject : tpl.subject,
@@ -1643,20 +1629,19 @@ async function runBewertungsRunde(
     if (r.success) {
       gesendet++;
       const nowIso = new Date().toISOString();
-      await supabase.from("scheduled_emails").insert({
-        lead_id: lead.id,
-        email_type: "bewertungsanfrage",
-        recipient_email: bewEmpfaenger,
-        scheduled_for: nowIso,
-        status: "sent",
-        sent_at: nowIso,
-      });
+      await supabase.from("scheduled_emails")
+        .update({ status: "sent", sent_at: nowIso, updated_at: nowIso })
+        .eq("id", vorab.id);
       await supabase.from("lead_events").insert({
         lead_id: lead.id,
         event_type: "email_bewertungsanfrage_sent",
         metadata: { to: bewEmpfaenger, cc: kundenCc ?? null, bcc_kopie: BEWERTUNG_CC, ausloeser: "tag7" },
       });
     } else {
+      // Nicht gesendet: Sperrzeile wieder weg, damit der nächste Lauf es noch
+      // einmal versucht. Klappt das Löschen nicht, bekommt der Lead diese Mail
+      // nie; das ist besser als eine doppelte.
+      await supabase.from("scheduled_emails").delete().eq("id", vorab.id);
       zaehle("versand_fehler");
     }
   }
@@ -1902,7 +1887,13 @@ Deno.serve(async (req: Request) => {
 
     // Bewertungsanfragen (Tag 7) — unabhängig von der pending-Queue, damit
     // die Runde auch bei leerer Queue läuft.
-    const bewertungen = await runBewertungsRunde(supabase, smtpConfig);
+    let bewertungen: Record<string, unknown>;
+    try {
+      bewertungen = await runBewertungsRunde(supabase, smtpConfig);
+    } catch (e) {
+      // Die Bewertungsrunde darf den Versand der übrigen Mails nie aufhalten.
+      bewertungen = { error: String((e as Error)?.message ?? e) };
+    }
 
     const { data: pendingEmails, error: fetchError } = await supabase
       .from("scheduled_emails")
