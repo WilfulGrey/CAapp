@@ -5,10 +5,14 @@ import {
   bewertungAusschlussgrund,
   bewertungFensterStart,
   bewertungsSperren,
+  getBewertungKundeTemplate,
   getBewertungsanfrageTemplate,
   imBewertungsfenster,
   inTeilen,
+  kundenBewertungGrund,
+  kundenEinsatzStand,
   type BewertungsLead,
+  type KundenInfo,
 } from "../bewertung.ts";
 
 const basis: BewertungsLead = {
@@ -202,4 +206,76 @@ Deno.test("Sperren: unsere eigene Bewertungsmail hebt eine Pause nicht auf, Akti
     ],
   }, jetzt);
   assertEquals([...aktiv.pausiert], []);
+});
+
+// ─── Kunden in Betreuung ─────────────────────────────────────────────────────
+
+const kunde: BewertungsLead = { ...basis, status: "folge_einsatz", created_at: "2026-10-01T09:00:00.000Z" };
+const imEinsatz: KundenInfo = { abgemeldet: false, schonGesendet: false, pausiert: false, laufend: true, ersteAnreise: "2026-11-20" };
+const am23 = new Date("2026-12-23T10:00:00.000Z");
+
+Deno.test("Kunde: laufende Betreuung seit mehr als 14 Tagen darf die Mail bekommen", () => {
+  assertEquals(kundenBewertungGrund(kunde, imEinsatz, am23), null);
+});
+
+Deno.test("Kunde: erste Anreise vor weniger als 14 Tagen ist zu früh", () => {
+  assertEquals(kundenBewertungGrund(kunde, { ...imEinsatz, ersteAnreise: "2026-12-15" }, am23), "unter_14_tagen");
+  assertEquals(kundenBewertungGrund(kunde, { ...imEinsatz, ersteAnreise: "2026-12-09" }, am23), null);
+});
+
+Deno.test("Kunde: Sperren in der Reihenfolge abgemeldet, Vermittler, nicht interessiert, schon gesendet, Pause, keine Betreuung", () => {
+  assertEquals(kundenBewertungGrund({ ...kunde, token: null }, imEinsatz, am23), "kein_kontakt");
+  assertEquals(kundenBewertungGrund(kunde, { ...imEinsatz, abgemeldet: true, schonGesendet: true }, am23), "abgemeldet");
+  assertEquals(kundenBewertungGrund({ ...kunde, vermittler: "pflegena" }, imEinsatz, am23), "vermittler");
+  assertEquals(kundenBewertungGrund({ ...kunde, status: "nicht_interessiert" }, imEinsatz, am23), "nicht_interessiert");
+  assertEquals(kundenBewertungGrund(kunde, { ...imEinsatz, schonGesendet: true }, am23), "schon_gesendet");
+  assertEquals(kundenBewertungGrund(kunde, { ...imEinsatz, pausiert: true }, am23), "pausiert");
+  assertEquals(kundenBewertungGrund(kunde, { ...imEinsatz, laufend: false }, am23), "keine_laufende_betreuung");
+});
+
+Deno.test("Einsatz: läuft nur gebucht mit Anreise bis heute und offener oder späterer Abreise", () => {
+  const heute = "2026-12-23";
+  assertEquals(kundenEinsatzStand([{ status: "gebucht", anreise: "2026-11-20", abreise: null }], heute),
+    { laufend: true, ersteAnreise: "2026-11-20" });
+  assertEquals(kundenEinsatzStand([{ status: "gebucht", anreise: "2026-11-20", abreise: "2026-12-22" }], heute).laufend, false);
+  assertEquals(kundenEinsatzStand([{ status: "gebucht", anreise: "2026-12-28", abreise: null }], heute).laufend, false);
+  assertEquals(kundenEinsatzStand([{ status: "geplant", anreise: "2026-11-01", abreise: null }], heute),
+    { laufend: false, ersteAnreise: null });
+  // Erste Anreise zählt über alle gebuchten und abgeschlossenen Einsätze.
+  assertEquals(kundenEinsatzStand([
+    { status: "abgeschlossen", anreise: "2026-09-01", abreise: "2026-10-30" },
+    { status: "gebucht", anreise: "2026-10-30T00:00:00Z", abreise: null },
+    { status: "storniert", anreise: "2026-08-01", abreise: null },
+  ], heute), { laufend: true, ersteAnreise: "2026-09-01" });
+});
+
+Deno.test("Kunden-Mail: Betreff, Frage, Knöpfe auf dieselbe Feedback-Seite, eigene Fußzeile", () => {
+  const t = getBewertungKundeTemplate(kunde, "https://kostenrechner.primundus.de");
+  assertEquals(t.subject, "Sind Sie mit Ihrer 24-Stunden-Betreuung zufrieden?");
+  assertStringIncludes(t.html, "Guten Tag Frau Kutz,");
+  assertStringIncludes(t.html, "Sind Sie mit Ihrer Betreuung zufrieden?");
+  assertStringIncludes(t.html, "/feedback?token=tok123&a=hilfreich");
+  assertStringIncludes(t.html, "/feedback?token=tok123&a=teils");
+  assertStringIncludes(t.html, "/feedback?token=tok123&a=nein");
+  assertStringIncludes(t.html, "/abmelden?token=tok123");
+  assertStringIncludes(t.html, "Ihre 24-Stunden-Betreuung bei Primundus gebucht haben.");
+  assertStringIncludes(t.html, "Eine kurze Frage von Marta Kapcio");
+  assertEquals(t.html.includes("Kalkulation"), false);
+  assertStringIncludes(t.text, "Ja, zufrieden: https://kostenrechner.primundus.de/feedback?token=tok123&a=hilfreich");
+});
+
+Deno.test("Kunden-Mail: ohne Anrede oder ohne Nachname nur „Guten Tag“, nie der Vorname", () => {
+  const ohneAnrede = getBewertungKundeTemplate({ ...kunde, anrede_text: null }, "https://x.de");
+  assertStringIncludes(ohneAnrede.html, ">Guten Tag,</p>");
+  const ohneNachname = getBewertungKundeTemplate({ ...kunde, anrede_text: "Herr", nachname: null }, "https://x.de");
+  assertStringIncludes(ohneNachname.text, "Guten Tag,\n");
+  assertEquals(ohneNachname.html.includes("Christina"), false);
+});
+
+Deno.test("Lead-Mail bleibt wie sie war (gemeinsamer Baukörper)", () => {
+  const t = getBewertungsanfrageTemplate(basis, "https://kostenrechner.primundus.de");
+  assertEquals(t.subject, "Wie fanden Sie unser Angebot?");
+  assertStringIncludes(t.html, "Ja, das war hilfreich");
+  assertStringIncludes(t.html, "weil Sie eine Kalkulation auf primundus.de angefordert haben.");
+  assertEquals(t.html.includes("display:none;max-height:0"), false);
 });

@@ -516,3 +516,62 @@ www.primundus.de
 `,
   });
 }
+
+// ─── Kunden in Betreuung (Trigger 2) ─────────────────────────────────────────
+// Martin 23.12.2026: „an alle, die mindestens 2 Wochen bei uns sind, wo wir in
+// den Nachrichten aber auch irgendwie keine Probleme … haben“. Die Liste
+// (wer Ärger hatte, steht nur im Postfach) kommt von außen; hier stehen nur
+// die Sperren, die sich aus den Daten prüfen lassen.
+
+/** Frühestens so viele Tage nach der ersten Anreise. */
+export const KUNDEN_MIN_TAGE = 14;
+/** Höchstens so viele Leads je Aufruf. */
+export const KUNDEN_MAX_LISTE = 50;
+
+export const KUNDEN_EREIGNISSE = [
+  "email_unsubscribed",
+  "kunde_pausiert",
+  "email_bewertung_kunde_sent",
+  ...AKTIVITAET_NACH_PAUSE,
+];
+
+export interface KundenEinsatz {
+  status: string | null;
+  anreise: string | null;
+  abreise: string | null;
+}
+
+/** Läuft heute ein gebuchter Einsatz, und wann kam die erste Kraft an?
+    `heute` als YYYY-MM-DD. Abgeschlossene Einsätze zählen für die erste
+    Anreise mit, laufen aber nicht mehr. */
+export function kundenEinsatzStand(jobs: KundenEinsatz[], heute: string): { laufend: boolean; ersteAnreise: string | null } {
+  const gebucht = jobs.filter((j) => j.status === "gebucht" || j.status === "abgeschlossen");
+  const laufend = jobs.some((j) =>
+    j.status === "gebucht" && !!j.anreise && j.anreise.slice(0, 10) <= heute &&
+    (!j.abreise || j.abreise.slice(0, 10) >= heute));
+  const anreisen = gebucht.map((j) => j.anreise?.slice(0, 10)).filter((a): a is string => !!a).sort();
+  return { laufend, ersteAnreise: anreisen[0] ?? null };
+}
+
+export interface KundenInfo {
+  abgemeldet: boolean;
+  schonGesendet: boolean;
+  pausiert: boolean;
+  laufend: boolean;
+  ersteAnreise: string | null;
+}
+
+/** null = darf die Kunden-Mail bekommen; sonst der Grund dagegen. */
+export function kundenBewertungGrund(lead: BewertungsLead, info: KundenInfo, jetzt: Date): string | null {
+  if (!lead.email || !lead.token) return "kein_kontakt";
+  if (info.abgemeldet) return "abgemeldet";
+  if (lead.vermittler) return "vermittler";
+  if (NIE.has(lead.status ?? "")) return "nicht_interessiert";
+  if (info.schonGesendet) return "schon_gesendet";
+  if (info.pausiert) return "pausiert";
+  if (!info.laufend) return "keine_laufende_betreuung";
+  if (!info.ersteAnreise) return "keine_anreise";
+  const grenze = new Date(jetzt.getTime() - KUNDEN_MIN_TAGE * 86400000).toISOString().slice(0, 10);
+  if (info.ersteAnreise > grenze) return "unter_14_tagen";
+  return null;
+}
