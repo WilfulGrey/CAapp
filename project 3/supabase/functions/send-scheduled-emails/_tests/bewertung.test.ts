@@ -1,11 +1,13 @@
-import { assertEquals, assertStringIncludes } from "https://deno.land/std@0.208.0/assert/mod.ts";
+import { assertEquals, assertRejects, assertStringIncludes } from "https://deno.land/std@0.208.0/assert/mod.ts";
 import {
   BEWERTUNG_MAX_TAGE,
   BEWERTUNG_STICHTAG,
   bewertungAusschlussgrund,
   bewertungFensterStart,
+  bewertungsSperren,
   getBewertungsanfrageTemplate,
   imBewertungsfenster,
+  inTeilen,
   type BewertungsLead,
 } from "../bewertung.ts";
 
@@ -132,4 +134,72 @@ Deno.test("pausiert: Kunde bat auf /rueckmeldung um Ruhe", () => {
 Deno.test("ohne Signale bleibt der Lead fällig", () => {
   assertEquals(bewertungAusschlussgrund(basis, [], jetzt, {}), null);
   assertEquals(bewertungAusschlussgrund(basis, [], jetzt, { abgemeldet: false, pausiert: false, kunde: false }), null);
+});
+
+// ─── Sperren der Runde (Registry #211) ───────────────────────────────────────
+
+Deno.test("inTeilen: liest in Teilen zu 150 und setzt alles zusammen", async () => {
+  const ids = Array.from({ length: 320 }, (_, i) => `l${i}`);
+  const groessen: number[] = [];
+  const out = await inTeilen<{ lead_id: string }>(ids, (teil) => {
+    groessen.push(teil.length);
+    return Promise.resolve({ data: teil.map((lead_id) => ({ lead_id })) });
+  });
+  assertEquals(groessen, [150, 150, 20]);
+  assertEquals(out.length, 320);
+});
+
+Deno.test("inTeilen: Fehler einer Teilabfrage wirft, statt still leer zu liefern", async () => {
+  const ids = Array.from({ length: 200 }, (_, i) => `l${i}`);
+  let n = 0;
+  await assertRejects(
+    () => inTeilen(ids, () => Promise.resolve(++n === 2
+      ? { data: null, error: { message: "timeout" } }
+      : { data: [] })),
+    Error,
+    "timeout",
+  );
+});
+
+Deno.test("Sperren: Versand-Ereignis sperrt auch ohne scheduled_emails-Zeile", () => {
+  const s = bewertungsSperren({
+    gesendet: [{ lead_id: "a" }],
+    pending: [],
+    einsaetze: [],
+    ereignisse: [{ lead_id: "b", event_type: "email_bewertungsanfrage_sent", created_at: "2026-12-20T10:00:00Z" }],
+  }, new Date("2026-12-23T10:00:00Z"));
+  assertEquals([...s.schon].sort(), ["a", "b"]);
+});
+
+Deno.test("Sperren: Abmeldung, Einsatz und offene Mails je Lead", () => {
+  const s = bewertungsSperren({
+    gesendet: [],
+    pending: [{ lead_id: "a", email_type: "application_reminder" }, { lead_id: "a", email_type: "nachfass_2" }],
+    einsaetze: [{ lead_id: "k" }],
+    ereignisse: [{ lead_id: "x", event_type: "email_unsubscribed", created_at: "2026-12-20T10:00:00Z" }],
+  }, new Date("2026-12-23T10:00:00Z"));
+  assertEquals(s.pending.get("a"), ["application_reminder", "nachfass_2"]);
+  assertEquals([...s.kunde], ["k"]);
+  assertEquals([...s.abgemeldet], ["x"]);
+});
+
+Deno.test("Sperren: unsere eigene Bewertungsmail hebt eine Pause nicht auf, Aktivität des Kunden schon", () => {
+  const jetzt = new Date("2026-12-23T10:00:00Z");
+  const pause = { event_type: "kunde_pausiert", created_at: "2026-12-10T10:00:00Z", metadata: { bis: "2027-01-15T00:00:00Z" } };
+  const nurMail = bewertungsSperren({
+    gesendet: [], pending: [], einsaetze: [],
+    ereignisse: [
+      { lead_id: "p", ...pause },
+      { lead_id: "p", event_type: "email_bewertungsanfrage_sent", created_at: "2026-12-12T10:00:00Z" },
+    ],
+  }, jetzt);
+  assertEquals([...nurMail.pausiert], ["p"]);
+  const aktiv = bewertungsSperren({
+    gesendet: [], pending: [], einsaetze: [],
+    ereignisse: [
+      { lead_id: "p", ...pause },
+      { lead_id: "p", event_type: "patient_data_saved", created_at: "2026-12-12T10:00:00Z" },
+    ],
+  }, jetzt);
+  assertEquals([...aktiv.pausiert], []);
 });
