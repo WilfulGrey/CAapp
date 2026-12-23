@@ -1806,6 +1806,7 @@ Deno.serve(async (req: Request) => {
     // Vorschau der KOMPLETTEN Kette an eine beliebige Adresse, damit ein (künftiger)
     // Partner die Automatik nachvollziehen kann. Body:
     //   { demo:true, lead_id, recipient, items:[{email_type, banner}], milestone? }
+    // Nur mit Service-Rolle; der Banner wird als reiner Text eingesetzt.
     // Rendert jede Mail für den echten Lead, setzt oben einen Klammer-Hinweis ein.
     // Fasst scheduled_emails/lead_events NICHT an — die echte (ggf. gestoppte) Kette
     // des Leads bleibt unberührt (Lehre aus dem Fülbrandt-Vorfall 30.07.).
@@ -1813,6 +1814,13 @@ Deno.serve(async (req: Request) => {
     try { demoBody = await req.clone().json(); } catch { demoBody = null; }
     if (demoBody && demoBody.demo === true) {
       const jsonH = { ...corsHeaders, "Content-Type": "application/json" };
+      // Nur mit Service-Rolle (2026-12-23): Der Anon-Schlüssel steckt öffentlich
+      // im Portal-Bundle, und das Gateway (verify_jwt) lässt ihn durch. Vorher
+      // konnte damit jeder, der eine Lead-ID kannte, die echten Mails dieses
+      // Kunden samt Portal-Link an eine beliebige Adresse schicken lassen.
+      if (!isServiceRoleBearer(req.headers.get("Authorization"), supabaseServiceKey)) {
+        return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: jsonH });
+      }
       const { data: lead } = await supabase.from("leads").select("*").eq("id", demoBody.lead_id).single();
       if (!lead) return new Response(JSON.stringify({ error: "lead not found" }), { status: 404, headers: jsonH });
       const portalBase = Deno.env.get("PORTAL_URL") || "https://kundenportal.primundus.de";
@@ -1948,7 +1956,7 @@ Deno.serve(async (req: Request) => {
           default: return { subject: `Unbekannt: ${t}`, html: `<p>Unbekannter Typ ${t}</p>`, text: `Unbekannter Typ ${t}` };
         }
       };
-      const bannerHtml = (b: string) => `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="max-width:600px;margin:12px auto 0;"><tr><td style="background:#FFF7E6;border:1px solid #F0D68A;border-radius:8px;padding:11px 16px;font-family:sans-serif;font-size:13px;color:#8A6D00;line-height:1.5;">(${b})</td></tr></table>`;
+      const bannerHtml = (b: string) => `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="max-width:600px;margin:12px auto 0;"><tr><td style="background:#FFF7E6;border:1px solid #F0D68A;border-radius:8px;padding:11px 16px;font-family:sans-serif;font-size:13px;color:#8A6D00;line-height:1.5;">(${esc(b)})</td></tr></table>`;
 
       const results: any[] = [];
       for (const item of (demoBody.items || [])) {
