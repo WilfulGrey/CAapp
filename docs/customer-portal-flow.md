@@ -1153,6 +1153,16 @@ JWT signed `SESSION_JWT_SECRET`em, payload:
 domenach (`caapp-beta.onrender.com` vs `*.supabase.co`), default `Lax`
 zignorowałby cookie cross-domain.
 
+**Wygaśnięcie sesji (24 h) przy otwartej karcie — Registry #208.** Proxy odpowiada wtedy
+`401` (`no session` / `invalid session`). Klient (`src/lib/mamamia/client.ts`, `callMamamia`)
+loguje się RAZ ponownie tokenem z linku (ten sam `job_id` co przy wejściu) i powtarza
+wywołanie jeden raz; kilka wywołań z 401 naraz dzieli jedno logowanie. Strona przeładowuje
+się zamiast powtarzać, gdy (a) onboard odpowiada 401 — link wygasł, po przeładowaniu klient
+widzi „Neuen Link senden”, albo (b) nowa sesja wskazuje inny `job_offer_id` niż poprzednia
+(wybór joba bez `?job=` zmienił się w międzyczasie; otwarty widok joba A nie może pisać do
+joba B). Inny błąd onboardu (sieć, 429, 500) ⇒ zostaje pierwotny błąd 401, bez przeładowania.
+Pętle „doładuj co 8 s po błędzie” (Matchings, Bewerbungen) nie ponawiają po 401.
+
 ---
 
 ## Edge Function `mamamia-proxy` — wszystkie akcje
