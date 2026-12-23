@@ -139,7 +139,9 @@ describe('Sofort-Mails (Vorschau v2)', () => {
 
   it('Zugangslink: Pflegesituation statt Patientenangaben', () => {
     const t = getTokenRegenerationEmailTemplate(lead, PORTAL, B);
-    expect(t.html).toContain('Angebot &amp; Stand ansehen →');
+    expect(t.html).toContain('Angebot und Pflegekräfte ansehen&nbsp;&rarr;');
+    expect(t.html).toContain('Ihr neuer Portal-Link');
+    expect(t.html).not.toContain('14 Tage');
     expect(t.html).not.toContain('Patientenangaben');
   });
 
