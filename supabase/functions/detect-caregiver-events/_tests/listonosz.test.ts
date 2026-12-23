@@ -31,7 +31,9 @@ const SECRETS: DetectSecrets = {
   kostenrechnerUrl: "https://kr.test",
 };
 const JETZT = new Date("2026-12-01T10:00:00Z");
-const JUTRO = "2026-12-20T00:00:00Z";
+// Relativ zu heute: das feste Datum 2026-12-20 lief am 20.12. ab, seitdem galten
+// alle Test-Leads als abgelaufen (istAktiv) und fünf Tests schlugen fehl.
+const JUTRO = new Date(Date.now() + 86_400_000).toISOString();
 
 function lead(over: Partial<LeadStan> = {}): LeadStan {
   return {
