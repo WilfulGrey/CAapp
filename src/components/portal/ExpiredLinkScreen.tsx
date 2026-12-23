@@ -1,13 +1,14 @@
 import { useState, type FC, type ReactNode } from 'react';
-import { Check, Loader2, Phone } from 'lucide-react';
+import { Loader2, Phone } from 'lucide-react';
 import { KOSTENRECHNER_URL } from '../../lib/leadEvents';
 import { TELEFON_HREF } from '../../lib/kontakt';
 import { MartaBox } from './MartaBox';
 
 // ENTWURF 23.12.2026 (Martin: „Die Seite … sieht scheiße aus, passt nicht mehr zu unserem neuen Kundenportal-Style … er
-// versteht, was hier los ist und dass das ein bisschen leichter für ihn ist“). Aufbau wie das Portal: weiße Kopfzeile mit
-// Logo und „Hilfe“, große Überschrift wie „Ihre Suche läuft“, darunter die drei Schritte im Kasten von „So geht es weiter“
-// (AblaufGutePhase), am Ende Martas Kasten. Der Ablauf bleibt: Knopf → /api/lead-regenerate-token → Mail mit neuem Link.
+// versteht, was hier los ist und dass das ein bisschen leichter für ihn ist“). Fassung 3 nach Martins Rückmeldung zur
+// Fassung mit drei Schritten („viel Inhalt … Da stand, Link ist abgelaufen und dann hast du nur 2 Optionen gehabt …
+// deutlich klarer“): Portal-Kopfzeile, Überschrift, zwei kurze Sätze, EIN Knopf, darunter Martas Kasten. Der Ablauf bleibt:
+// Knopf → /api/lead-regenerate-token → Mail mit neuem Link.
 //
 // Wann diese Seite kommt: fetchLeadByToken liefert nichts (unbekannter Token) oder onboard lehnt den abgelaufenen Token ab
 // (14 Tage, getTokenExpiry). Ohne ?token=… in der Adresse kann kein neuer Link verschickt werden: dann nur Kontakt.
@@ -15,17 +16,10 @@ import { MartaBox } from './MartaBox';
 type RegenStatus =
   | { kind: 'idle' }
   | { kind: 'loading' }
-  | { kind: 'sent'; maskedEmail: string }
+  | { kind: 'sent' }
   | { kind: 'error'; code: 'unknown_token' | 'lead_closed' | 'network' | 'unknown' };
 
-interface RegenResponse {
-  masked_email: string;
-  sent: boolean;
-  deduped?: boolean;
-}
-
 const FOKUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pm-taupe';
-export const BETREFF_NEUER_LINK = 'Ihr neuer Link zum Kundenportal';
 
 function Rahmen({ children }: { children: ReactNode }) {
   return (
@@ -57,39 +51,7 @@ function Kopf({ titel, text }: { titel: string; text: ReactNode }) {
   );
 }
 
-type Schritt = { titel: string; text: ReactNode; knopf?: ReactNode };
-
-/** Drei Schritte im Kasten wie „So geht es weiter“: erledigt = Haken, aktuell = beige hinterlegt. */
-function Schritte({ liste, aktiv }: { liste: Schritt[]; aktiv: number }) {
-  return (
-    <section aria-labelledby="ablauf-link-titel" className="mt-8">
-      <h2 id="ablauf-link-titel" className="px-1 pb-3 text-[20px] font-bold leading-[26px] text-pm-ink">So kommen Sie wieder hinein</h2>
-      <ol className="overflow-hidden rounded-card border border-pm-line bg-white">
-        {liste.map((s, i) => {
-          const fertig = i < aktiv;
-          const jetzt = i === aktiv;
-          return (
-            <li key={s.titel} className={`px-4 py-4 ${jetzt ? 'bg-pm-shell' : ''} ${i > 0 ? 'border-t border-pm-line' : ''}`} aria-current={jetzt ? 'step' : undefined}>
-              <div className="flex gap-3">
-                <span className={`mt-0.5 flex h-[27px] w-[27px] flex-none items-center justify-center rounded-full text-[13px] font-bold ${
-                  fertig ? 'bg-pm-mint text-pm-green-deep' : jetzt ? 'bg-pm-taupe-ink text-white' : 'bg-pm-taupe-deep text-white'}`}>
-                  {fertig ? <Check className="h-4 w-4" strokeWidth={3} aria-label="erledigt" /> : i + 1}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className={`text-[16.5px] font-bold leading-[1.35] ${fertig ? 'text-pm-muted' : 'text-pm-ink'}`}>{s.titel}</p>
-                  <p className={`mt-1 text-[15px] leading-[1.45] ${jetzt ? 'text-pm-body' : 'text-pm-muted'}`}>{s.text}</p>
-                </div>
-              </div>
-              {jetzt && s.knopf}
-            </li>
-          );
-        })}
-      </ol>
-    </section>
-  );
-}
-
-const KNOPF = `${FOKUS} mt-3.5 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[12px] bg-pm-coral px-3 text-[16px] font-bold text-white hover:bg-pm-coral-deep disabled:opacity-70`;
+const KNOPF = `${FOKUS} mt-7 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[12px] bg-pm-coral px-3 text-[16px] font-bold text-white hover:bg-pm-coral-deep disabled:opacity-70`;
 
 export const ExpiredLinkScreen: FC<{
   token: string | null;
@@ -104,7 +66,7 @@ export const ExpiredLinkScreen: FC<{
     setStatus({ kind: 'loading' });
     if (vorschau) {
       await new Promise((r) => setTimeout(r, 600));
-      setStatus({ kind: 'sent', maskedEmail: 'a•••••@gmail.com' });
+      setStatus({ kind: 'sent' });
       return;
     }
     try {
@@ -114,8 +76,9 @@ export const ExpiredLinkScreen: FC<{
         body: JSON.stringify({ token, source: 'portal' }),
       });
       if (res.ok) {
-        const data = (await res.json()) as RegenResponse;
-        setStatus({ kind: 'sent', maskedEmail: data.masked_email });
+        // Keine (maskierte) Adresse anzeigen: wer einen alten Link hat, soll keine Angaben über den Kunden sehen
+        // (OpenAI-Prüfung 23.12.2026).
+        setStatus({ kind: 'sent' });
         return;
       }
       const errBody = (await res.json().catch(() => ({}))) as { error?: string };
@@ -157,50 +120,35 @@ export const ExpiredLinkScreen: FC<{
     );
   }
 
-  const gesendet = status.kind === 'sent';
   const fehler = status.kind === 'error';
 
-  const schritte: Schritt[] = [
-    {
-      titel: 'Neuen Link anfordern',
-      text: fehler
-        ? 'Das hat gerade nicht geklappt. Bitte versuchen Sie es noch einmal.'
-        : 'Wir senden ihn an die E-Mail-Adresse aus Ihrer Anfrage.',
-      knopf: (
-        <button type="button" onClick={requestNewLink} disabled={status.kind === 'loading'} className={KNOPF} data-neuer-link>
-          {status.kind === 'loading'
-            ? (<><Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden="true" /> Wird gesendet …</>)
-            : fehler ? 'Noch einmal versuchen' : 'Neuen Link per E-Mail erhalten'}
-        </button>
-      ),
-    },
-    {
-      titel: 'E-Mail öffnen',
-      text: gesendet
-        ? (<>Öffnen Sie die E-Mail „{BETREFF_NEUER_LINK}“ und tippen Sie dort auf „Angebot & Pflegekräfte ansehen“. Falls Sie die E-Mail nicht finden, schauen Sie bitte auch im Spam-Ordner nach.</>)
-        : (<>Betreff: „{BETREFF_NEUER_LINK}“</>),
-    },
-    {
-      titel: 'Weitermachen',
-      text: 'Sie sehen wieder Ihr Angebot, Ihre Pflegekräfte und den Stand Ihrer Suche.',
-    },
-  ];
+  if (status.kind === 'sent') {
+    return (
+      <Rahmen>
+        <Kopf
+          titel="Ihr neuer Link ist unterwegs"
+          text="Wir haben Ihnen eine E-Mail geschickt. Klicken Sie dort auf den neuen Link. Falls Sie die E-Mail nicht finden, schauen Sie bitte auch im Spam-Ordner nach."
+        />
+        {marta('Keine E-Mail bekommen?')}
+      </Rahmen>
+    );
+  }
 
   return (
     <Rahmen>
-      {gesendet ? (
-        <Kopf
-          titel="Ihr neuer Link ist unterwegs"
-          text={(<>Wir haben ihn an <b className="font-semibold text-pm-ink">{status.maskedEmail}</b> geschickt.</>)}
-        />
-      ) : (
-        <Kopf
-          titel="Ihr Link ist nicht mehr gültig"
-          text="Aus Sicherheitsgründen gilt ein persönlicher Link nur eine gewisse Zeit. Ihr Angebot und alle Ihre Angaben bleiben erhalten."
-        />
-      )}
-      <Schritte liste={schritte} aktiv={gesendet ? 1 : 0} />
-      {marta(gesendet ? 'Keine E-Mail bekommen?' : 'Lieber am Telefon?')}
+      <Kopf
+        titel="Ihr Link ist abgelaufen"
+        text="Aus Sicherheitsgründen ist Ihr bisheriger Link nicht mehr gültig. Ihr Angebot und alle Ihre Angaben bleiben erhalten."
+      />
+      <button type="button" onClick={requestNewLink} disabled={status.kind === 'loading'} className={KNOPF} data-neuer-link>
+        {status.kind === 'loading'
+          ? (<><Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden="true" /> Wird gesendet …</>)
+          : fehler ? 'Noch einmal versuchen' : 'Neuen Link per E-Mail erhalten'}
+      </button>
+      <p className="mt-2.5 text-center text-[14px] leading-[1.45] text-pm-muted" role={fehler ? 'alert' : undefined}>
+        {fehler ? 'Das hat gerade nicht geklappt. Bitte versuchen Sie es noch einmal.' : 'Wir senden ihn an die E-Mail-Adresse aus Ihrer Anfrage.'}
+      </p>
+      {marta('Lieber persönlich?')}
     </Rahmen>
   );
 };

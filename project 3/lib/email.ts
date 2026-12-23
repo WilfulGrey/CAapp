@@ -1918,27 +1918,38 @@ export function getTokenRegenerationEmailTemplate(
   portalUrl: string,
   bewertung: BewertungsStand,
 ): EmailTemplate {
-  // ENTWURF 23.12.2026 (Martin: „die Mail, die er dann kriegt, ist auch irgendwie scheiße“): kompakt wie die übrigen
-  // Folge-Mails (mail-bausteine.ts): kurze Einleitung, EINE Karte mit EINEM Knopf, dann Martas Kasten. Keine Frist in
-  // der Mail (Martin: „mit diesen 14 Tagen nicht hin“), Knopf nennt, was der Kunde sieht („Kundenportal öffnen“ abgelehnt).
-  // Betreff wie auf der Ablauf-Seite (BETREFF_NEUER_LINK), damit der Kunde die Mail im Posteingang wiederfindet.
+  // ENTWURF 23.12.2026 (Martin: „die Mail, die er dann kriegt, ist auch irgendwie scheiße“). Fassung 3 nach Martins
+  // Rückmeldung zur kompakten Fassung („viel Inhalt … so ein kleiner Link, da irgendwie Text darüber, der irgendwie nichts
+  // erklärt“) und zur alten Mail („mit dem Grün, fand ich auch sehr klar. Ihr neuer Link … Ich konnte da draufklicken“):
+  // wieder der grüne Kasten der alten Mail mit EINEM großen Knopf, davor ein Satz, danach eine Zeile, dann Martas Kasten.
+  // Keine Frist in der Mail (Martin: „mit diesen 14 Tagen nicht hin“), Knopf nennt, was der Kunde sieht.
+  // Grüner Kasten als Tabelle mit bgcolor: Outlook kennt keinen Farbverlauf, ohne Grundfarbe stünde weiße Schrift auf Weiß.
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://primundus.de';
   const greeting = customerGreeting(lead);
-  const einleitung = 'Ihr bisheriger Link gilt aus Sicherheitsgründen nicht mehr. Mit dem neuen Link sehen Sie wieder Ihr Angebot zur 24-Stunden-Pflege, Ihre Pflegekräfte und den Stand Ihrer Suche. Alle Ihre Angaben bleiben erhalten.';
-  const knopf = 'Angebot & Pflegekräfte ansehen';
+  const einleitung = 'Ihr bisheriger Link zum Kundenportal gilt aus Sicherheitsgründen nicht mehr. Ihr Angebot und alle Ihre Angaben bleiben erhalten.';
+  const kastenTitel = 'Ihr neuer Portal-Link';
+  const kastenText = 'Im Kundenportal sehen Sie Ihr Angebot, Ihre Pflegekräfte und den Stand Ihrer Suche.';
+  const knopf = 'Angebot und Pflegekräfte ansehen';
   const nichtIch = 'Falls Sie keinen neuen Link angefordert haben, brauchen Sie nichts zu tun.';
   const subject = 'Ihr neuer Link zum Kundenportal';
 
-  const karte = mKarte(`
-      ${mEyebrow('Primundus Kundenportal', 8)}
-      ${mTitel('Ihr Angebot und der Stand Ihrer Suche', 14, 19)}
-      ${mKnopf(portalUrl, knopf.replace('&', '&amp;'), 0, 0)}`, { unten: 22 });
+  const kasten = `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 22px 0; border-collapse: separate;">
+      <tr><td bgcolor="#24502A" style="background-color: #24502A; background-image: linear-gradient(135deg, #2D5C2F 0%, #1F4421 100%); border-radius: 12px; padding: 28px 14px; text-align: center;">
+        <p style="margin: 0 0 8px 0; font-size: 20px; line-height: 1.3; font-weight: 800; color: #ffffff;">${kastenTitel}</p>
+        <p style="margin: 0 0 20px 0; font-size: 15px; line-height: 1.55; color: #E8F5E9;">${kastenText}</p>
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin: 0 auto;">
+          <tr><td bgcolor="#ffffff" style="background-color: #ffffff; border-radius: 10px;">
+            <a href="${portalUrl}" style="display: inline-block; padding: 15px 12px; font-size: 15px; line-height: 1.3; font-weight: 700; letter-spacing: -0.2px; color: #1F4421; text-decoration: none; border-radius: 10px;">${knopf}&nbsp;&rarr;</a>
+          </td></tr>
+        </table>
+      </td></tr>
+    </table>`;
 
   const content = `${mVorschau('Ihr Angebot und alle Ihre Angaben bleiben erhalten.')}
     ${mp(`${greeting},`, 14)}
-    ${mTitel('Hier ist Ihr neuer Link', 10, 24)}
     ${mp(einleitung, 22)}
-    ${karte}
+    ${kasten}
     ${mKlein(nichtIch, 8)}
     ${caregiverMartaSig(baseUrl, bewertung)}`;
   const html = caregiverMailShell(baseUrl, lead.email, content);
@@ -1948,10 +1959,10 @@ export function getTokenRegenerationEmailTemplate(
     html,
     text: `${greeting},
 
-HIER IST IHR NEUER LINK
-
 ${einleitung}
 
+${kastenTitel.toUpperCase()}
+${kastenText}
 ${knopf}: ${portalUrl}
 
 ${nichtIch}
