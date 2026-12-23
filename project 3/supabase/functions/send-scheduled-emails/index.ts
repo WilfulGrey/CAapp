@@ -95,9 +95,9 @@ import {
 import {
   BEWERTUNG_CAP,
   BEWERTUNG_CC,
-  BEWERTUNG_STICHTAG,
   BEWERTUNG_TAGE,
   bewertungAusschlussgrund,
+  bewertungFensterStart,
   getBewertungsanfrageTemplate,
   imBewertungsfenster,
   type BewertungsLead,
@@ -883,7 +883,12 @@ async function sendEmailSmtp(
      Options-Objekts: `cc` ist heute der letzte Parameter und wird an einer
      Stelle positionsweise durchgereicht (`undefined, false, ccListe(...)`)
      — ein Umbau auf ein Objekt haette genau dort das CC verloren. */
-  opts?: { inReplyTo?: string | null; references?: string | string[] | null },
+  opts?: {
+    inReplyTo?: string | null;
+    references?: string | string[] | null;
+    /** Zusätzliche Blindkopie, auch wenn skipBcc die Standard-Kopie abschaltet. */
+    bccZusatz?: string | null;
+  },
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const transport = nodemailer.createTransport({
@@ -911,7 +916,9 @@ async function sendEmailSmtp(
     // Default info@primundus.de + info@mamamia.app; disable by setting
     // SMTP_BCC= (empty). Comma-separated for multiple.
     const bccRaw = Deno.env.get("SMTP_BCC") ?? "info@primundus.de,info@mamamia.app";
-    const bccAddr = bccRaw.trim();
+    const bccAddr = [skipBcc ? "" : bccRaw.trim(), (opts?.bccZusatz ?? "").trim()]
+      .filter(Boolean)
+      .join(",");
 
     const mailOptions: any = {
       from: `"${smtpConfig.fromName}" <${smtpConfig.from}>`,
@@ -923,7 +930,7 @@ async function sendEmailSmtp(
       replyTo: "info@primundus.de",
       text,
       html,
-      ...(!skipBcc && bccAddr ? { bcc: bccAddr } : {}),
+      ...(bccAddr ? { bcc: bccAddr } : {}),
       ...(cc ? { cc } : {}),
       /* nodemailer setzt daraus In-Reply-To und References — damit die
          Antwort im Postfach des Vermittlers in SEINEM Faden landet. */
@@ -1528,6 +1535,20 @@ async function scheduleFollowUp(
 // Läuft in jedem Cron-Durchgang im Vormittagsfenster; wählt dynamisch statt
 // über eingeplante Zeilen (kein Backfill nötig, Stichtag begrenzt den Start).
 // Dedupe über die nach dem Versand eingefügte scheduled_emails-Zeile.
+
+/** `.in()` mit vielen UUIDs sprengt sonst die URL der REST-Abfrage. */
+async function inTeilen<T>(
+  ids: string[],
+  abfrage: (teil: string[]) => Promise<{ data: T[] | null }>,
+): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data } = await abfrage(ids.slice(i, i + 150));
+    out.push(...(data ?? []));
+  }
+  return out;
+}
+
 async function runBewertungsRunde(
   supabase: any,
   smtpConfig: SmtpConfig,
@@ -1535,35 +1556,61 @@ async function runBewertungsRunde(
   const jetzt = new Date();
   if (!imBewertungsfenster(jetzt)) return { skipped: "fenster" };
 
+  // Nur Leads, deren Anfrage 7 bis 21 Tage zurückliegt (bewertung.ts,
+  // BEWERTUNG_MAX_TAGE): bis 23.12.2026 las die Runde die 200 ÄLTESTEN Leads
+  // seit dem Stichtag und sah ab Ende September keinen neuen mehr.
   const cutoff = new Date(jetzt.getTime() - BEWERTUNG_TAGE * 86400000).toISOString();
   const { data: kandidaten, error } = await supabase
     .from("leads")
     .select("id, vorname, nachname, anrede_text, token, email, email_cc, status, created_at, source, vermittler")
-    .gte("created_at", BEWERTUNG_STICHTAG)
+    .gte("created_at", bewertungFensterStart(jetzt))
     .lte("created_at", cutoff)
     .order("created_at", { ascending: true })
-    .limit(200);
+    .limit(1000);
   if (error) return { error: String(error.message ?? error) };
   if (!kandidaten || kandidaten.length === 0) return { gesendet: 0 };
 
   const ids = kandidaten.map((k: BewertungsLead) => k.id);
-  const { data: schon } = await supabase
-    .from("scheduled_emails")
-    .select("lead_id")
-    .eq("email_type", "bewertungsanfrage")
-    .in("lead_id", ids);
-  const schonSet = new Set((schon ?? []).map((r: { lead_id: string }) => r.lead_id));
+  const schon = await inTeilen<{ lead_id: string }>(ids, (teil) =>
+    supabase.from("scheduled_emails").select("lead_id").eq("email_type", "bewertungsanfrage").in("lead_id", teil));
+  const schonSet = new Set(schon.map((r) => r.lead_id));
 
-  const { data: pend } = await supabase
-    .from("scheduled_emails")
-    .select("lead_id, email_type")
-    .eq("status", "pending")
-    .in("lead_id", ids);
+  const pend = await inTeilen<{ lead_id: string; email_type: string }>(ids, (teil) =>
+    supabase.from("scheduled_emails").select("lead_id, email_type").eq("status", "pending").in("lead_id", teil));
   const pendMap = new Map<string, string[]>();
-  for (const r of pend ?? []) {
+  for (const r of pend) {
     const a = pendMap.get(r.lead_id) ?? [];
     a.push(r.email_type);
     pendMap.set(r.lead_id, a);
+  }
+
+  // Kunden erkennt man am Einsatz, nicht sicher am Lead-Status.
+  const jobs = await inTeilen<{ lead_id: string }>(ids, (teil) =>
+    supabase.from("lead_jobs").select("lead_id").in("status", ["gebucht", "abgeschlossen"]).in("lead_id", teil));
+  const kundeSet = new Set(jobs.map((r) => r.lead_id));
+
+  // Abmeldung, Pause und Aktivität nach der Pause in einem Rutsch (statt je Lead).
+  const evts = await inTeilen<{ lead_id: string; event_type: string; created_at: string; metadata: any }>(ids, (teil) =>
+    supabase.from("lead_events").select("lead_id, event_type, created_at, metadata")
+      .in("event_type", ["email_unsubscribed", "kunde_pausiert", ...AKTIVITAET_NACH_PAUSE])
+      .in("lead_id", teil));
+  const abgemeldetSet = new Set<string>();
+  const letztePause = new Map<string, { created_at: string; bis: string | null }>();
+  for (const e of evts) {
+    if (e.event_type === "email_unsubscribed") abgemeldetSet.add(e.lead_id);
+    if (e.event_type === "kunde_pausiert") {
+      const alt = letztePause.get(e.lead_id);
+      if (!alt || e.created_at > alt.created_at) {
+        letztePause.set(e.lead_id, { created_at: e.created_at, bis: e.metadata?.bis ?? null });
+      }
+    }
+  }
+  const pausiertSet = new Set<string>();
+  for (const [leadId, p] of letztePause) {
+    const aktivDanach = evts.some((e) =>
+      e.lead_id === leadId && e.event_type !== "kunde_pausiert" && e.event_type !== "email_unsubscribed" &&
+      e.created_at > p.created_at);
+    if (pauseAktiv(p.bis, jetzt, aktivDanach)) pausiertSet.add(leadId);
   }
 
   let gesendet = 0;
@@ -1573,19 +1620,25 @@ async function runBewertungsRunde(
   for (const lead of kandidaten as BewertungsLead[]) {
     if (schonSet.has(lead.id)) continue;
     if (gesendet >= BEWERTUNG_CAP) { zaehle("cap_naechster_lauf"); continue; }
-    const grund = bewertungAusschlussgrund(lead, pendMap.get(lead.id) ?? [], jetzt);
+    const grund = bewertungAusschlussgrund(lead, pendMap.get(lead.id) ?? [], jetzt, {
+      abgemeldet: abgemeldetSet.has(lead.id),
+      pausiert: pausiertSet.has(lead.id),
+      kunde: kundeSet.has(lead.id),
+    });
     if (grund) { zaehle(grund); continue; }
 
     const tpl = getBewertungsanfrageTemplate(lead, smtpConfig.siteUrl.replace(/\/$/, ""));
     // Testphase: Portal-Leads ans Team (Umleitung nur beim Versand).
     const umleitungBew = testphaseUmleitung(lead, Deno.env.get("PORTAL_TESTPHASE"), Deno.env.get("PORTAL_TESTPHASE_EMPFAENGER"));
     const bewEmpfaenger = umleitungBew?.empfaenger ?? lead.email!;
+    const kundenCc = umleitungBew ? undefined : ccListe(kundenEmpfaenger(lead, bewEmpfaenger).cc);
     const r = await sendEmailSmtp(
       smtpConfig, bewEmpfaenger,
       umleitungBew ? umleitungBew.betreffPraefix + tpl.subject : tpl.subject,
       tpl.html, tpl.text,
-      // Martins Kopie (BEWERTUNG_CC) plus die Kopie-Adresse des Kunden.
-      undefined, false, ccListe(BEWERTUNG_CC, umleitungBew ? null : kundenEmpfaenger(lead, bewEmpfaenger).cc),
+      // Sichtbare Kopie nur an die Kopie-Adresse des Kunden; Martins Kopie
+      // (BEWERTUNG_CC) als Blindkopie, damit seine Adresse nicht im Kopf steht.
+      undefined, false, kundenCc, { bccZusatz: BEWERTUNG_CC },
     );
     if (r.success) {
       gesendet++;
@@ -1601,13 +1654,13 @@ async function runBewertungsRunde(
       await supabase.from("lead_events").insert({
         lead_id: lead.id,
         event_type: "email_bewertungsanfrage_sent",
-        metadata: { to: bewEmpfaenger, cc: BEWERTUNG_CC, ausloeser: "tag7" },
+        metadata: { to: bewEmpfaenger, cc: kundenCc ?? null, bcc_kopie: BEWERTUNG_CC, ausloeser: "tag7" },
       });
     } else {
       zaehle("versand_fehler");
     }
   }
-  return { gesendet, uebersprungen };
+  return { gesendet, uebersprungen, gelesen: kandidaten.length };
 }
 
 /* Die fuenf Kraefte fuer die Vermittler-Mail: dieselben Daten wie beim

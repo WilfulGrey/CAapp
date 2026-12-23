@@ -33,12 +33,21 @@ export interface BewertungsLead {
 export const BEWERTUNG_STICHTAG = "2026-08-14";
 // Frühestens N Tage nach der Anfrage.
 export const BEWERTUNG_TAGE = 7;
+/* Spätestens N Tage nach der Anfrage. Die Runde las bis 23.12.2026 alle Leads
+   seit dem Stichtag, älteste zuerst, mit .limit(200). Ab Ende September waren
+   die 200 ältesten alle erledigt oder ausgeschlossen, und kein neuer Lead kam
+   mehr in die Auswahl: von Oktober bis Dezember ging die Mail praktisch nicht
+   mehr raus. Das Fenster begrenzt die Auswahl auf die Leads, die gerade dran
+   sind; 14 Tage Spielraum fangen Bewerbungsphase und Cron-Ausfälle ab. */
+export const BEWERTUNG_MAX_TAGE = 21;
 // Versandfenster (Europe/Berlin, Stunden) — vormittags, gut fürs Postfach der Mittagspause.
 export const FENSTER_VON = 10;
 export const FENSTER_BIS = 12; // exklusiv
 // Obergrenze je Cron-Lauf — verteilt den Erststau statt Burst.
 export const BEWERTUNG_CAP = 25;
 // Martin liest mit, solange die Mail neu ist (Entscheidung 21.08.).
+// Seit 23.12.2026 als BLINDKOPIE: Als sichtbares CC stand die Adresse im
+// Kopf jeder Kundenmail, und Martins Name steht nach außen nirgends.
 export const BEWERTUNG_CC = "martin@wyzzi.net";
 
 // Statusgruppen: harte Ausschlüsse (nie senden) vs. Trigger-2-Kandidaten
@@ -46,12 +55,35 @@ export const BEWERTUNG_CC = "martin@wyzzi.net";
 const NIE = new Set(["nicht_interessiert"]);
 const KUNDE = new Set(["vertrag_abgeschlossen", "betreuung_beauftragt", "folge_einsatz"]);
 
+/** Signale aus anderen Tabellen, die index.ts je Lauf gesammelt lädt. */
+export interface BewertungsSignale {
+  /** Abmelde-Link geklickt (lead_events email_unsubscribed). */
+  abgemeldet?: boolean;
+  /** Pause aus /rueckmeldung läuft noch (kunde_pausiert, pauseAktiv). */
+  pausiert?: boolean;
+  /** Hat einen gebuchten oder abgeschlossenen Einsatz (lead_jobs). Der
+      Lead-Status bleibt dabei oft „angebot_requested“: am 23.12.2026 waren
+      14 von 36 Kunden im Einsatz so geführt. */
+  kunde?: boolean;
+}
+
+/** Frühestes Anfragedatum, das die Runde noch liest (ISO). */
+export function bewertungFensterStart(jetzt: Date): string {
+  const grenze = new Date(jetzt.getTime() - BEWERTUNG_MAX_TAGE * 86400000).toISOString();
+  return grenze > BEWERTUNG_STICHTAG ? grenze : BEWERTUNG_STICHTAG;
+}
+
 export function bewertungAusschlussgrund(
   lead: BewertungsLead,
   pendingTypesFuerLead: string[],
   jetzt: Date,
+  signale: BewertungsSignale = {},
 ): string | null {
   if (!lead.email || !lead.token) return "kein_kontakt";
+  /* Abmeldung gilt für jede Werbe-Mail (Art. 21 DSGVO). Die Warteschlange
+     prüft das beim Versand; diese Runde läuft an ihr vorbei und hat es bis
+     23.12.2026 nicht geprüft. */
+  if (signale.abgemeldet) return "abgemeldet";
   /* Der Lead eines Vermittlers traegt die Adresse eines Geschaeftspartners,
      nicht die eines betreuten Kunden. "Wie hilfreich war unsere Beratung?"
      ginge sieben Tage nach JEDER seiner Anfragen an ihn — bei zwanzig
@@ -62,9 +94,12 @@ export function bewertungAusschlussgrund(
   if (lead.created_at < BEWERTUNG_STICHTAG) return "vor_stichtag";
   const alterMs = jetzt.getTime() - new Date(lead.created_at).getTime();
   if (alterMs < BEWERTUNG_TAGE * 24 * 60 * 60 * 1000) return "zu_frisch";
+  if (alterMs > BEWERTUNG_MAX_TAGE * 24 * 60 * 60 * 1000) return "zu_alt";
   const s = (lead.status ?? "").toLowerCase();
   if (NIE.has(s)) return "nicht_interessiert";
-  if (KUNDE.has(s)) return "kunde_trigger2";
+  if (KUNDE.has(s) || signale.kunde) return "kunde_trigger2";
+  // Der Kunde hat auf /rueckmeldung um Ruhe bis zu einem Termin gebeten.
+  if (signale.pausiert) return "pausiert";
   // Mitten in der Bewerbungsphase nicht stören — nächster Lauf prüft wieder
   // (automatisches Verschieben statt fester Reschedule-Logik).
   if (pendingTypesFuerLead.some((t) => t.startsWith("application_"))) return "bewerbungsphase";
