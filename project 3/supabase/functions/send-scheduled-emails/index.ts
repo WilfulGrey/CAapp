@@ -100,11 +100,17 @@ import {
   bewertungAusschlussgrund,
   bewertungFensterStart,
   bewertungsSperren,
+  getBewertungKundeTemplate,
   getBewertungsanfrageTemplate,
   imBewertungsfenster,
   inTeilen,
+  KUNDEN_EREIGNISSE,
+  KUNDEN_MAX_LISTE,
+  kundenBewertungGrund,
+  kundenEinsatzStand,
   type BewertungsLead,
 } from "./bewertung.ts";
+import { isServiceRoleBearer } from "./serviceRoleAuth.ts";
 import { kundenEmpfaenger, ccListe } from "./empfaenger.ts";
 // Bewertungsstand für die Sterne in Martas Karte (Martin, 17.09.2026) — Kopie von
 // lib/bewertungen-stand.ts, Stand wird einmal pro Aufruf geladen (siehe unten).
@@ -1648,6 +1654,111 @@ async function runBewertungsRunde(
   return { gesendet, uebersprungen, gelesen: kandidaten.length };
 }
 
+/* Bewertungsanfrage an Kunden in Betreuung für eine ausdrückliche Liste von
+   Leads (Martin 23.12.2026). Jede Sperre wird hier noch einmal geprüft; was das
+   Postfach weiß (Ärger, Bitte um keine Mails), steckt schon in der Liste.
+   Standard ist dry_run: dann wird nichts gesendet und nichts geschrieben. */
+async function runKundenBewertung(
+  supabase: any,
+  smtpConfig: SmtpConfig,
+  opts: { lead_ids?: unknown; dry_run?: unknown },
+): Promise<Record<string, unknown>> {
+  const roh = Array.isArray(opts?.lead_ids) ? opts.lead_ids : [];
+  const ids = [...new Set(roh.filter((x): x is string => typeof x === "string" && x.length > 0))];
+  if (ids.length === 0 || ids.length > KUNDEN_MAX_LISTE) {
+    return { error: `lead_ids: 1 bis ${KUNDEN_MAX_LISTE} erwartet, ${ids.length} bekommen` };
+  }
+  const dryRun = opts?.dry_run !== false;
+  const jetzt = new Date();
+  const heute = jetzt.toISOString().slice(0, 10);
+
+  let leads: BewertungsLead[], jobs: any[], ereignisse: any[], zeilen: { lead_id: string }[];
+  try {
+    [leads, jobs, ereignisse, zeilen] = await Promise.all([
+      inTeilen<BewertungsLead>(ids, (teil) =>
+        supabase.from("leads")
+          .select("id, vorname, nachname, anrede_text, token, email, email_cc, status, created_at, source, vermittler")
+          .in("id", teil)),
+      inTeilen<any>(ids, (teil) =>
+        supabase.from("lead_jobs").select("lead_id, status, anreise, abreise").in("lead_id", teil)),
+      inTeilen<any>(ids, (teil) =>
+        supabase.from("lead_events").select("lead_id, event_type, created_at, metadata")
+          .in("event_type", KUNDEN_EREIGNISSE).in("lead_id", teil)),
+      inTeilen<{ lead_id: string }>(ids, (teil) =>
+        supabase.from("scheduled_emails").select("lead_id").eq("email_type", "bewertung_kunde").in("lead_id", teil)),
+    ]);
+  } catch (e) {
+    return { error: `sperren: ${String((e as Error)?.message ?? e)}` };
+  }
+  const pausiert = bewertungsSperren({ gesendet: [], pending: [], einsaetze: [], ereignisse }, jetzt).pausiert;
+
+  const adressen = new Set<string>();
+  const liste: Record<string, unknown>[] = [];
+  let gesendet = 0;
+  for (const id of ids) {
+    const lead = leads.find((l) => l.id === id);
+    if (!lead) { liste.push({ lead_id: id, grund: "unbekannt" }); continue; }
+    const ev = ereignisse.filter((e) => e.lead_id === id);
+    const stand = kundenEinsatzStand(jobs.filter((j) => j.lead_id === id), heute);
+    let grund = kundenBewertungGrund(lead, {
+      abgemeldet: ev.some((e) => e.event_type === "email_unsubscribed"),
+      schonGesendet: zeilen.some((z) => z.lead_id === id) || ev.some((e) => e.event_type === "email_bewertung_kunde_sent"),
+      pausiert: pausiert.has(id),
+      laufend: stand.laufend,
+      ersteAnreise: stand.ersteAnreise,
+    }, jetzt);
+    const adresse = (lead.email ?? "").trim().toLowerCase();
+    if (!grund && adressen.has(adresse)) grund = "adresse_doppelt";
+    if (grund) { liste.push({ lead_id: id, grund }); continue; }
+    adressen.add(adresse);
+
+    const tpl = getBewertungKundeTemplate(lead, smtpConfig.siteUrl.replace(/\/$/, ""));
+    const umleitung = testphaseUmleitung(lead, Deno.env.get("PORTAL_TESTPHASE"), Deno.env.get("PORTAL_TESTPHASE_EMPFAENGER"));
+    const an = umleitung?.empfaenger ?? lead.email!;
+    const cc = umleitung ? undefined : ccListe(kundenEmpfaenger(lead, an).cc);
+    if (dryRun) {
+      liste.push({ lead_id: id, wuerde_senden: true, an, cc: cc ?? null, erste_anreise: stand.ersteAnreise, betreff: tpl.subject });
+      continue;
+    }
+    // Sperrzeile vor dem Versand, wie in runBewertungsRunde (Registry #211).
+    const vorabIso = new Date().toISOString();
+    const { data: vorab, error: vorabFehler } = await supabase.from("scheduled_emails").insert({
+      lead_id: id,
+      email_type: "bewertung_kunde",
+      recipient_email: an,
+      scheduled_for: vorabIso,
+      status: "processing",
+    }).select("id").single();
+    if (vorabFehler || !vorab) {
+      liste.push({ lead_id: id, grund: `vorab: ${vorabFehler?.message ?? "keine Zeile"}` });
+      return { dry_run: false, gesendet, abgebrochen: true, liste };
+    }
+    const r = await sendEmailSmtp(
+      smtpConfig, an,
+      umleitung ? umleitung.betreffPraefix + tpl.subject : tpl.subject,
+      tpl.html, tpl.text,
+      undefined, false, cc, { bccZusatz: BEWERTUNG_CC },
+    );
+    if (r.success) {
+      gesendet++;
+      const nowIso = new Date().toISOString();
+      await supabase.from("scheduled_emails")
+        .update({ status: "sent", sent_at: nowIso, updated_at: nowIso })
+        .eq("id", vorab.id);
+      await supabase.from("lead_events").insert({
+        lead_id: id,
+        event_type: "email_bewertung_kunde_sent",
+        metadata: { to: an, cc: cc ?? null, bcc_kopie: BEWERTUNG_CC, ausloeser: "kundenliste", erste_anreise: stand.ersteAnreise },
+      });
+      liste.push({ lead_id: id, gesendet: true });
+    } else {
+      await supabase.from("scheduled_emails").delete().eq("id", vorab.id);
+      liste.push({ lead_id: id, grund: `versand_fehler: ${r.error ?? ""}` });
+    }
+  }
+  return { dry_run: dryRun, gesendet, liste };
+}
+
 /* Die fuenf Kraefte fuer die Vermittler-Mail: dieselben Daten wie beim
  * Nudge, aber ohne Profil-Links (es gibt fuer den Partner kein Portal) und
  * ohne Mail-Marker. Das Laden der Fotos bleibt hier, weil vermittler.ts
@@ -1884,6 +1995,18 @@ Deno.serve(async (req: Request) => {
       return new Response(JSON.stringify({ demo: true, recipient: to, results }), { status: 200, headers: jsonH });
     }
     // ── Ende DEMO-MODUS ───────────────────────────────────────────────────────
+
+    // ── KUNDEN-BEWERTUNG (Liste) ──────────────────────────────────────────────
+    // Body: { bewertung_kunden: { lead_ids: [...], dry_run?: boolean } }.
+    // Nur mit Service-Rolle: der Anon-Schlüssel steckt öffentlich im Rechner.
+    if (demoBody && demoBody.bewertung_kunden) {
+      const jsonH = { ...corsHeaders, "Content-Type": "application/json" };
+      if (!isServiceRoleBearer(req.headers.get("Authorization"), supabaseServiceKey)) {
+        return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: jsonH });
+      }
+      const ergebnis = await runKundenBewertung(supabase, smtpConfig, demoBody.bewertung_kunden);
+      return new Response(JSON.stringify(ergebnis), { status: ergebnis.error ? 400 : 200, headers: jsonH });
+    }
 
     // Bewertungsanfragen (Tag 7) — unabhängig von der pending-Queue, damit
     // die Runde auch bei leerer Queue läuft.
