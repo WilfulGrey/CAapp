@@ -2858,6 +2858,11 @@ const CustomerPortalPage: FC = () => {
   ) : null;
 
   // ─── Loading / Error states ──────────────────────────────────────────────────
+  // ?preview=abgelaufen (Registry #214): die Ablauf-Seite ohne Token-Abfrage; „Neuen Link“ ruft nichts auf, schreibt nichts.
+  if (PREVIEW_PARAM === 'abgelaufen') {
+    return <ExpiredLinkScreen token="vorschau" message="" vorschau />;
+  }
+
   if (leadLoading) {
     return (
       <>

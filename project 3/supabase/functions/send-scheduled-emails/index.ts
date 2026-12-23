@@ -95,13 +95,22 @@ import {
 import {
   BEWERTUNG_CAP,
   BEWERTUNG_CC,
-  BEWERTUNG_STICHTAG,
   BEWERTUNG_TAGE,
+  BEWERTUNG_EREIGNISSE,
   bewertungAusschlussgrund,
+  bewertungFensterStart,
+  bewertungsSperren,
+  getBewertungKundeTemplate,
   getBewertungsanfrageTemplate,
   imBewertungsfenster,
+  inTeilen,
+  KUNDEN_EREIGNISSE,
+  KUNDEN_MAX_LISTE,
+  kundenBewertungGrund,
+  kundenEinsatzStand,
   type BewertungsLead,
 } from "./bewertung.ts";
+import { isServiceRoleBearer } from "./serviceRoleAuth.ts";
 import { kundenEmpfaenger, ccListe } from "./empfaenger.ts";
 // Bewertungsstand für die Sterne in Martas Karte (Martin, 17.09.2026) — Kopie von
 // lib/bewertungen-stand.ts, Stand wird einmal pro Aufruf geladen (siehe unten).
@@ -883,7 +892,12 @@ async function sendEmailSmtp(
      Options-Objekts: `cc` ist heute der letzte Parameter und wird an einer
      Stelle positionsweise durchgereicht (`undefined, false, ccListe(...)`)
      — ein Umbau auf ein Objekt haette genau dort das CC verloren. */
-  opts?: { inReplyTo?: string | null; references?: string | string[] | null },
+  opts?: {
+    inReplyTo?: string | null;
+    references?: string | string[] | null;
+    /** Zusätzliche Blindkopie, auch wenn skipBcc die Standard-Kopie abschaltet. */
+    bccZusatz?: string | null;
+  },
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const transport = nodemailer.createTransport({
@@ -911,7 +925,9 @@ async function sendEmailSmtp(
     // Default info@primundus.de + info@mamamia.app; disable by setting
     // SMTP_BCC= (empty). Comma-separated for multiple.
     const bccRaw = Deno.env.get("SMTP_BCC") ?? "info@primundus.de,info@mamamia.app";
-    const bccAddr = bccRaw.trim();
+    const bccAddr = [skipBcc ? "" : bccRaw.trim(), (opts?.bccZusatz ?? "").trim()]
+      .filter(Boolean)
+      .join(",");
 
     const mailOptions: any = {
       from: `"${smtpConfig.fromName}" <${smtpConfig.from}>`,
@@ -923,7 +939,7 @@ async function sendEmailSmtp(
       replyTo: "info@primundus.de",
       text,
       html,
-      ...(!skipBcc && bccAddr ? { bcc: bccAddr } : {}),
+      ...(bccAddr ? { bcc: bccAddr } : {}),
       ...(cc ? { cc } : {}),
       /* nodemailer setzt daraus In-Reply-To und References — damit die
          Antwort im Postfach des Vermittlers in SEINEM Faden landet. */
@@ -1528,6 +1544,7 @@ async function scheduleFollowUp(
 // Läuft in jedem Cron-Durchgang im Vormittagsfenster; wählt dynamisch statt
 // über eingeplante Zeilen (kein Backfill nötig, Stichtag begrenzt den Start).
 // Dedupe über die nach dem Versand eingefügte scheduled_emails-Zeile.
+
 async function runBewertungsRunde(
   supabase: any,
   smtpConfig: SmtpConfig,
@@ -1535,35 +1552,42 @@ async function runBewertungsRunde(
   const jetzt = new Date();
   if (!imBewertungsfenster(jetzt)) return { skipped: "fenster" };
 
+  // Nur Leads, deren Anfrage 7 bis 21 Tage zurückliegt (bewertung.ts,
+  // BEWERTUNG_MAX_TAGE): bis 23.12.2026 las die Runde die 200 ÄLTESTEN Leads
+  // seit dem Stichtag und sah ab Ende September keinen neuen mehr.
   const cutoff = new Date(jetzt.getTime() - BEWERTUNG_TAGE * 86400000).toISOString();
   const { data: kandidaten, error } = await supabase
     .from("leads")
     .select("id, vorname, nachname, anrede_text, token, email, email_cc, status, created_at, source, vermittler")
-    .gte("created_at", BEWERTUNG_STICHTAG)
+    .gte("created_at", bewertungFensterStart(jetzt))
     .lte("created_at", cutoff)
     .order("created_at", { ascending: true })
-    .limit(200);
+    .limit(1000);
   if (error) return { error: String(error.message ?? error) };
   if (!kandidaten || kandidaten.length === 0) return { gesendet: 0 };
 
   const ids = kandidaten.map((k: BewertungsLead) => k.id);
-  const { data: schon } = await supabase
-    .from("scheduled_emails")
-    .select("lead_id")
-    .eq("email_type", "bewertungsanfrage")
-    .in("lead_id", ids);
-  const schonSet = new Set((schon ?? []).map((r: { lead_id: string }) => r.lead_id));
-
-  const { data: pend } = await supabase
-    .from("scheduled_emails")
-    .select("lead_id, email_type")
-    .eq("status", "pending")
-    .in("lead_id", ids);
-  const pendMap = new Map<string, string[]>();
-  for (const r of pend ?? []) {
-    const a = pendMap.get(r.lead_id) ?? [];
-    a.push(r.email_type);
-    pendMap.set(r.lead_id, a);
+  // Sperren lesen: alles oder nichts. Schlägt eine Abfrage fehl, fällt der Lauf
+  // aus (der nächste kommt in 5 Minuten); ohne Sperren würde die Mail doppelt
+  // oder an Abgemeldete gehen.
+  let sperren;
+  try {
+    const [gesendet, pending, einsaetze, ereignisse] = await Promise.all([
+      inTeilen<{ lead_id: string }>(ids, (teil) =>
+        supabase.from("scheduled_emails").select("lead_id").eq("email_type", "bewertungsanfrage").in("lead_id", teil)),
+      inTeilen<{ lead_id: string; email_type: string }>(ids, (teil) =>
+        supabase.from("scheduled_emails").select("lead_id, email_type").eq("status", "pending").in("lead_id", teil)),
+      // Kunden erkennt man am Einsatz, nicht sicher am Lead-Status.
+      inTeilen<{ lead_id: string }>(ids, (teil) =>
+        supabase.from("lead_jobs").select("lead_id").in("status", ["gebucht", "abgeschlossen"]).in("lead_id", teil)),
+      inTeilen<{ lead_id: string; event_type: string; created_at: string; metadata: any }>(ids, (teil) =>
+        supabase.from("lead_events").select("lead_id, event_type, created_at, metadata")
+          .in("event_type", BEWERTUNG_EREIGNISSE)
+          .in("lead_id", teil)),
+    ]);
+    sperren = bewertungsSperren({ gesendet, pending, einsaetze, ereignisse }, jetzt);
+  } catch (e) {
+    return { error: `sperren: ${String((e as Error)?.message ?? e)}` };
   }
 
   let gesendet = 0;
@@ -1571,43 +1595,168 @@ async function runBewertungsRunde(
   const zaehle = (g: string) => { uebersprungen[g] = (uebersprungen[g] ?? 0) + 1; };
 
   for (const lead of kandidaten as BewertungsLead[]) {
-    if (schonSet.has(lead.id)) continue;
+    if (sperren.schon.has(lead.id)) continue;
     if (gesendet >= BEWERTUNG_CAP) { zaehle("cap_naechster_lauf"); continue; }
-    const grund = bewertungAusschlussgrund(lead, pendMap.get(lead.id) ?? [], jetzt);
+    const grund = bewertungAusschlussgrund(lead, sperren.pending.get(lead.id) ?? [], jetzt, {
+      abgemeldet: sperren.abgemeldet.has(lead.id),
+      pausiert: sperren.pausiert.has(lead.id),
+      kunde: sperren.kunde.has(lead.id),
+    });
     if (grund) { zaehle(grund); continue; }
 
     const tpl = getBewertungsanfrageTemplate(lead, smtpConfig.siteUrl.replace(/\/$/, ""));
     // Testphase: Portal-Leads ans Team (Umleitung nur beim Versand).
     const umleitungBew = testphaseUmleitung(lead, Deno.env.get("PORTAL_TESTPHASE"), Deno.env.get("PORTAL_TESTPHASE_EMPFAENGER"));
     const bewEmpfaenger = umleitungBew?.empfaenger ?? lead.email!;
+    const kundenCc = umleitungBew ? undefined : ccListe(kundenEmpfaenger(lead, bewEmpfaenger).cc);
+    // Erst die Zeile schreiben, dann senden: Sie sperrt den Lead für jeden
+    // weiteren Lauf, auch wenn danach etwas schiefgeht. Status „processing“
+    // nimmt die Warteschlange nicht auf (sie liest nur „pending“).
+    const vorabIso = new Date().toISOString();
+    const { data: vorab, error: vorabFehler } = await supabase.from("scheduled_emails").insert({
+      lead_id: lead.id,
+      email_type: "bewertungsanfrage",
+      recipient_email: bewEmpfaenger,
+      scheduled_for: vorabIso,
+      status: "processing",
+    }).select("id").single();
+    if (vorabFehler || !vorab) {
+      // Ohne Sperrzeile kein Versand, und der Rest des Laufs auch nicht.
+      return { gesendet, uebersprungen, gelesen: kandidaten.length, error: `vorab: ${vorabFehler?.message ?? "keine Zeile"}` };
+    }
     const r = await sendEmailSmtp(
       smtpConfig, bewEmpfaenger,
       umleitungBew ? umleitungBew.betreffPraefix + tpl.subject : tpl.subject,
       tpl.html, tpl.text,
-      // Martins Kopie (BEWERTUNG_CC) plus die Kopie-Adresse des Kunden.
-      undefined, false, ccListe(BEWERTUNG_CC, umleitungBew ? null : kundenEmpfaenger(lead, bewEmpfaenger).cc),
+      // Sichtbare Kopie nur an die Kopie-Adresse des Kunden; Martins Kopie
+      // (BEWERTUNG_CC) als Blindkopie, damit seine Adresse nicht im Kopf steht.
+      undefined, false, kundenCc, { bccZusatz: BEWERTUNG_CC },
     );
     if (r.success) {
       gesendet++;
       const nowIso = new Date().toISOString();
-      await supabase.from("scheduled_emails").insert({
-        lead_id: lead.id,
-        email_type: "bewertungsanfrage",
-        recipient_email: bewEmpfaenger,
-        scheduled_for: nowIso,
-        status: "sent",
-        sent_at: nowIso,
-      });
+      await supabase.from("scheduled_emails")
+        .update({ status: "sent", sent_at: nowIso, updated_at: nowIso })
+        .eq("id", vorab.id);
       await supabase.from("lead_events").insert({
         lead_id: lead.id,
         event_type: "email_bewertungsanfrage_sent",
-        metadata: { to: bewEmpfaenger, cc: BEWERTUNG_CC, ausloeser: "tag7" },
+        metadata: { to: bewEmpfaenger, cc: kundenCc ?? null, bcc_kopie: BEWERTUNG_CC, ausloeser: "tag7" },
       });
     } else {
+      // Nicht gesendet: Sperrzeile wieder weg, damit der nächste Lauf es noch
+      // einmal versucht. Klappt das Löschen nicht, bekommt der Lead diese Mail
+      // nie; das ist besser als eine doppelte.
+      await supabase.from("scheduled_emails").delete().eq("id", vorab.id);
       zaehle("versand_fehler");
     }
   }
-  return { gesendet, uebersprungen };
+  return { gesendet, uebersprungen, gelesen: kandidaten.length };
+}
+
+/* Bewertungsanfrage an Kunden in Betreuung für eine ausdrückliche Liste von
+   Leads (Martin 23.12.2026). Jede Sperre wird hier noch einmal geprüft; was das
+   Postfach weiß (Ärger, Bitte um keine Mails), steckt schon in der Liste.
+   Standard ist dry_run: dann wird nichts gesendet und nichts geschrieben. */
+async function runKundenBewertung(
+  supabase: any,
+  smtpConfig: SmtpConfig,
+  opts: { lead_ids?: unknown; dry_run?: unknown },
+): Promise<Record<string, unknown>> {
+  const roh = Array.isArray(opts?.lead_ids) ? opts.lead_ids : [];
+  const ids = [...new Set(roh.filter((x): x is string => typeof x === "string" && x.length > 0))];
+  if (ids.length === 0 || ids.length > KUNDEN_MAX_LISTE) {
+    return { error: `lead_ids: 1 bis ${KUNDEN_MAX_LISTE} erwartet, ${ids.length} bekommen` };
+  }
+  const dryRun = opts?.dry_run !== false;
+  const jetzt = new Date();
+  const heute = jetzt.toISOString().slice(0, 10);
+
+  let leads: BewertungsLead[], jobs: any[], ereignisse: any[], zeilen: { lead_id: string }[];
+  try {
+    [leads, jobs, ereignisse, zeilen] = await Promise.all([
+      inTeilen<BewertungsLead>(ids, (teil) =>
+        supabase.from("leads")
+          .select("id, vorname, nachname, anrede_text, token, email, email_cc, status, created_at, source, vermittler")
+          .in("id", teil)),
+      inTeilen<any>(ids, (teil) =>
+        supabase.from("lead_jobs").select("lead_id, status, anreise, abreise").in("lead_id", teil)),
+      inTeilen<any>(ids, (teil) =>
+        supabase.from("lead_events").select("lead_id, event_type, created_at, metadata")
+          .in("event_type", KUNDEN_EREIGNISSE).in("lead_id", teil)),
+      inTeilen<{ lead_id: string }>(ids, (teil) =>
+        supabase.from("scheduled_emails").select("lead_id").eq("email_type", "bewertung_kunde").in("lead_id", teil)),
+    ]);
+  } catch (e) {
+    return { error: `sperren: ${String((e as Error)?.message ?? e)}` };
+  }
+  const pausiert = bewertungsSperren({ gesendet: [], pending: [], einsaetze: [], ereignisse }, jetzt).pausiert;
+
+  const adressen = new Set<string>();
+  const liste: Record<string, unknown>[] = [];
+  let gesendet = 0;
+  for (const id of ids) {
+    const lead = leads.find((l) => l.id === id);
+    if (!lead) { liste.push({ lead_id: id, grund: "unbekannt" }); continue; }
+    const ev = ereignisse.filter((e) => e.lead_id === id);
+    const stand = kundenEinsatzStand(jobs.filter((j) => j.lead_id === id), heute);
+    let grund = kundenBewertungGrund(lead, {
+      abgemeldet: ev.some((e) => e.event_type === "email_unsubscribed"),
+      schonGesendet: zeilen.some((z) => z.lead_id === id) || ev.some((e) => e.event_type === "email_bewertung_kunde_sent"),
+      pausiert: pausiert.has(id),
+      laufend: stand.laufend,
+      ersteAnreise: stand.ersteAnreise,
+    }, jetzt);
+    const adresse = (lead.email ?? "").trim().toLowerCase();
+    if (!grund && adressen.has(adresse)) grund = "adresse_doppelt";
+    if (grund) { liste.push({ lead_id: id, grund }); continue; }
+    adressen.add(adresse);
+
+    const tpl = getBewertungKundeTemplate(lead, smtpConfig.siteUrl.replace(/\/$/, ""));
+    const umleitung = testphaseUmleitung(lead, Deno.env.get("PORTAL_TESTPHASE"), Deno.env.get("PORTAL_TESTPHASE_EMPFAENGER"));
+    const an = umleitung?.empfaenger ?? lead.email!;
+    const cc = umleitung ? undefined : ccListe(kundenEmpfaenger(lead, an).cc);
+    if (dryRun) {
+      liste.push({ lead_id: id, wuerde_senden: true, an, cc: cc ?? null, erste_anreise: stand.ersteAnreise, betreff: tpl.subject });
+      continue;
+    }
+    // Sperrzeile vor dem Versand, wie in runBewertungsRunde (Registry #211).
+    const vorabIso = new Date().toISOString();
+    const { data: vorab, error: vorabFehler } = await supabase.from("scheduled_emails").insert({
+      lead_id: id,
+      email_type: "bewertung_kunde",
+      recipient_email: an,
+      scheduled_for: vorabIso,
+      status: "processing",
+    }).select("id").single();
+    if (vorabFehler || !vorab) {
+      liste.push({ lead_id: id, grund: `vorab: ${vorabFehler?.message ?? "keine Zeile"}` });
+      return { dry_run: false, gesendet, abgebrochen: true, liste };
+    }
+    const r = await sendEmailSmtp(
+      smtpConfig, an,
+      umleitung ? umleitung.betreffPraefix + tpl.subject : tpl.subject,
+      tpl.html, tpl.text,
+      undefined, false, cc, { bccZusatz: BEWERTUNG_CC },
+    );
+    if (r.success) {
+      gesendet++;
+      const nowIso = new Date().toISOString();
+      await supabase.from("scheduled_emails")
+        .update({ status: "sent", sent_at: nowIso, updated_at: nowIso })
+        .eq("id", vorab.id);
+      await supabase.from("lead_events").insert({
+        lead_id: id,
+        event_type: "email_bewertung_kunde_sent",
+        metadata: { to: an, cc: cc ?? null, bcc_kopie: BEWERTUNG_CC, ausloeser: "kundenliste", erste_anreise: stand.ersteAnreise },
+      });
+      liste.push({ lead_id: id, gesendet: true });
+    } else {
+      await supabase.from("scheduled_emails").delete().eq("id", vorab.id);
+      liste.push({ lead_id: id, grund: `versand_fehler: ${r.error ?? ""}` });
+    }
+  }
+  return { dry_run: dryRun, gesendet, liste };
 }
 
 /* Die fuenf Kraefte fuer die Vermittler-Mail: dieselben Daten wie beim
@@ -1657,6 +1806,7 @@ Deno.serve(async (req: Request) => {
     // Vorschau der KOMPLETTEN Kette an eine beliebige Adresse, damit ein (künftiger)
     // Partner die Automatik nachvollziehen kann. Body:
     //   { demo:true, lead_id, recipient, items:[{email_type, banner}], milestone? }
+    // Nur mit Service-Rolle; der Banner wird als reiner Text eingesetzt.
     // Rendert jede Mail für den echten Lead, setzt oben einen Klammer-Hinweis ein.
     // Fasst scheduled_emails/lead_events NICHT an — die echte (ggf. gestoppte) Kette
     // des Leads bleibt unberührt (Lehre aus dem Fülbrandt-Vorfall 30.07.).
@@ -1664,6 +1814,13 @@ Deno.serve(async (req: Request) => {
     try { demoBody = await req.clone().json(); } catch { demoBody = null; }
     if (demoBody && demoBody.demo === true) {
       const jsonH = { ...corsHeaders, "Content-Type": "application/json" };
+      // Nur mit Service-Rolle (2026-12-23): Der Anon-Schlüssel steckt öffentlich
+      // im Portal-Bundle, und das Gateway (verify_jwt) lässt ihn durch. Vorher
+      // konnte damit jeder, der eine Lead-ID kannte, die echten Mails dieses
+      // Kunden samt Portal-Link an eine beliebige Adresse schicken lassen.
+      if (!isServiceRoleBearer(req.headers.get("Authorization"), supabaseServiceKey)) {
+        return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: jsonH });
+      }
       const { data: lead } = await supabase.from("leads").select("*").eq("id", demoBody.lead_id).single();
       if (!lead) return new Response(JSON.stringify({ error: "lead not found" }), { status: 404, headers: jsonH });
       const portalBase = Deno.env.get("PORTAL_URL") || "https://kundenportal.primundus.de";
@@ -1799,7 +1956,7 @@ Deno.serve(async (req: Request) => {
           default: return { subject: `Unbekannt: ${t}`, html: `<p>Unbekannter Typ ${t}</p>`, text: `Unbekannter Typ ${t}` };
         }
       };
-      const bannerHtml = (b: string) => `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="max-width:600px;margin:12px auto 0;"><tr><td style="background:#FFF7E6;border:1px solid #F0D68A;border-radius:8px;padding:11px 16px;font-family:sans-serif;font-size:13px;color:#8A6D00;line-height:1.5;">(${b})</td></tr></table>`;
+      const bannerHtml = (b: string) => `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="max-width:600px;margin:12px auto 0;"><tr><td style="background:#FFF7E6;border:1px solid #F0D68A;border-radius:8px;padding:11px 16px;font-family:sans-serif;font-size:13px;color:#8A6D00;line-height:1.5;">(${esc(b)})</td></tr></table>`;
 
       const results: any[] = [];
       for (const item of (demoBody.items || [])) {
@@ -1847,9 +2004,27 @@ Deno.serve(async (req: Request) => {
     }
     // ── Ende DEMO-MODUS ───────────────────────────────────────────────────────
 
+    // ── KUNDEN-BEWERTUNG (Liste) ──────────────────────────────────────────────
+    // Body: { bewertung_kunden: { lead_ids: [...], dry_run?: boolean } }.
+    // Nur mit Service-Rolle: der Anon-Schlüssel steckt öffentlich im Rechner.
+    if (demoBody && demoBody.bewertung_kunden) {
+      const jsonH = { ...corsHeaders, "Content-Type": "application/json" };
+      if (!isServiceRoleBearer(req.headers.get("Authorization"), supabaseServiceKey)) {
+        return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: jsonH });
+      }
+      const ergebnis = await runKundenBewertung(supabase, smtpConfig, demoBody.bewertung_kunden);
+      return new Response(JSON.stringify(ergebnis), { status: ergebnis.error ? 400 : 200, headers: jsonH });
+    }
+
     // Bewertungsanfragen (Tag 7) — unabhängig von der pending-Queue, damit
     // die Runde auch bei leerer Queue läuft.
-    const bewertungen = await runBewertungsRunde(supabase, smtpConfig);
+    let bewertungen: Record<string, unknown>;
+    try {
+      bewertungen = await runBewertungsRunde(supabase, smtpConfig);
+    } catch (e) {
+      // Die Bewertungsrunde darf den Versand der übrigen Mails nie aufhalten.
+      bewertungen = { error: String((e as Error)?.message ?? e) };
+    }
 
     const { data: pendingEmails, error: fetchError } = await supabase
       .from("scheduled_emails")

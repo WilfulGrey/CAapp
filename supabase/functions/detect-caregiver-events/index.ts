@@ -1917,7 +1917,10 @@ function makeRealSupabase(url: string, serviceKey: string): DetectSupabase & Lis
       // sind IMMER aktiv — auch mit abgelaufenem Token (Michał: kein Auto-
       // Verlängern; Mails gehen mit dem alten Link, toter Link ⇒
       // ExpiredLinkScreen ⇒ Self-Service „Neuen Link senden" — funktioniert,
-      // weil folge_einsatz kein CLOSED_STATUS ist).
+      // weil folge_einsatz kein CLOSED_STATUS ist). Seit Registry #215 (Martin,
+      // 23.12.2026) verlängert die Datenbank einen noch GÜLTIGEN Link bei jedem
+      // Besuch und jeder Mail, höchstens 90 Tage nach Ausgabe; ein abgelaufener
+      // bleibt abgelaufen, für ihn gilt das Obige weiter.
       const { data, error } = await client
         .from("leads")
         .select("id, token, email, mamamia_customer_id, mamamia_job_offer_id, vermittler")

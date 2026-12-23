@@ -8,7 +8,7 @@ import { generateToken, getTokenExpiry } from '@/lib/calculation';
 // Token regeneration endpoint. Two distinct entry paths:
 //
 // 1. Portal path (`{ token, source: 'portal' }`) — the customer hits the
-//    portal with an expired magic-link, clicks "Neuen Link senden". The
+//    portal with an expired magic-link, clicks "Neuen Link per E-Mail erhalten". The
 //    OLD token in the body is proof of identity (they had the link from
 //    their email originally). Random URLs return 404 — we don't regen
 //    on guesses.
@@ -149,7 +149,7 @@ async function handlePost(request: NextRequest) {
     // reflects the rotation, so portalUrl can be built from it.
     return NextResponse.json(
       {
-        masked_email: maskEmail(lead.email),
+        masked_email: adresseFuer(source, lead.email),
         sent: false,
         deduped: true,
         new_token: source.startsWith('admin') ? lead.token : undefined,
@@ -263,7 +263,7 @@ async function handlePost(request: NextRequest) {
 
   return NextResponse.json(
     {
-      masked_email: maskEmail(lead.email),
+      masked_email: adresseFuer(source, lead.email),
       sent: shouldSendEmail,
       deduped: false,
       new_token: source.startsWith('admin') ? newToken : undefined,
@@ -274,6 +274,12 @@ async function handlePost(request: NextRequest) {
 
 function jsonError(status: number, code: string) {
   return NextResponse.json({ error: code }, { status, headers: corsHeaders });
+}
+
+// Die (maskierte) Adresse nur für das Team (Admin-Wege). Auf dem Portal-Weg reicht ein alter Link für den Aufruf: wer ihn
+// hat, soll keine Angaben über den Kunden bekommen (OpenAI-Prüfung 23.12.2026). Die Ablauf-Seite zeigt sie nicht mehr.
+function adresseFuer(source: Source, email: string | null | undefined): string | undefined {
+  return source.startsWith('admin') ? maskEmail(email) : undefined;
 }
 
 function maskEmail(email: string | null | undefined): string {
