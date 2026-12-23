@@ -1,13 +1,16 @@
-import { useState, type FC } from 'react';
-import { AlertCircle, Mail, Phone, Loader2, CheckCircle2 } from 'lucide-react';
+import { useState, type FC, type ReactNode } from 'react';
+import { Check, Loader2, Phone } from 'lucide-react';
 import { KOSTENRECHNER_URL } from '../../lib/leadEvents';
+import { TELEFON_HREF } from '../../lib/kontakt';
+import { MartaBox } from './MartaBox';
 
-// Rendered when fetchLeadByToken returns null/error in CustomerPortalPage —
-// usually means token expired (14-day TTL) or, less commonly, the token
-// doesn't exist at all (random URL / typo). The token-present case offers
-// the customer a CTA to send themselves a fresh magic-link via the
-// kostenrechner /api/lead-regenerate-token endpoint. The token-missing
-// case (no ?token=… in URL) falls back to the contact-the-team prompt.
+// ENTWURF 23.12.2026 (Martin: „Die Seite … sieht scheiße aus, passt nicht mehr zu unserem neuen Kundenportal-Style … er
+// versteht, was hier los ist und dass das ein bisschen leichter für ihn ist“). Aufbau wie das Portal: weiße Kopfzeile mit
+// Logo und „Hilfe“, große Überschrift wie „Ihre Suche läuft“, darunter die drei Schritte im Kasten von „So geht es weiter“
+// (AblaufGutePhase), am Ende Martas Kasten. Der Ablauf bleibt: Knopf → /api/lead-regenerate-token → Mail mit neuem Link.
+//
+// Wann diese Seite kommt: fetchLeadByToken liefert nichts (unbekannter Token) oder onboard lehnt den abgelaufenen Token ab
+// (14 Tage, getTokenExpiry). Ohne ?token=… in der Adresse kann kein neuer Link verschickt werden: dann nur Kontakt.
 
 type RegenStatus =
   | { kind: 'idle' }
@@ -21,15 +24,89 @@ interface RegenResponse {
   deduped?: boolean;
 }
 
+const FOKUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pm-taupe';
+export const BETREFF_NEUER_LINK = 'Ihr neuer Link zum Kundenportal';
+
+function Rahmen({ children }: { children: ReactNode }) {
+  return (
+    <div className="min-h-screen bg-gray-100 font-pm md:flex md:items-start md:justify-center md:py-10">
+      <div className="min-h-screen md:min-h-0 bg-pm-paper w-full md:w-[390px] md:min-h-[844px] md:rounded-[48px] md:shadow-2xl md:overflow-hidden md:border-[8px] md:border-gray-800">
+        <nav className="sticky top-0 z-40 bg-white" style={{ boxShadow: '0 1px 0 #E9E9EB, 0 2px 8px rgba(0,0,0,0.06)' }}>
+          <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
+            <img src="/LOGO-PRIMUNDUS.webp" alt="Primundus" className="h-6" />
+            <a
+              href={TELEFON_HREF}
+              className="relative flex items-center gap-1.5 bg-white text-[#8B7355] border border-[#E9E9EB] rounded-full px-3 py-1.5 text-xs font-semibold before:absolute before:-inset-y-2 before:inset-x-0 before:content-['']"
+            >
+              <Phone className="w-3.5 h-3.5" /> Hilfe
+            </a>
+          </div>
+        </nav>
+        <main className="max-w-3xl mx-auto px-5 pt-6 pb-10">{children}</main>
+      </div>
+    </div>
+  );
+}
+
+function Kopf({ titel, text }: { titel: string; text: ReactNode }) {
+  return (
+    <>
+      <h1 className="mt-6 text-[28px] min-[376px]:text-[31px] font-extrabold leading-[1.1] tracking-[-0.035em] text-pm-ink">{titel}</h1>
+      <p className="mt-4 text-pretty text-[17px] leading-[1.55] text-pm-body">{text}</p>
+    </>
+  );
+}
+
+type Schritt = { titel: string; text: ReactNode; knopf?: ReactNode };
+
+/** Drei Schritte im Kasten wie „So geht es weiter“: erledigt = Haken, aktuell = beige hinterlegt. */
+function Schritte({ liste, aktiv }: { liste: Schritt[]; aktiv: number }) {
+  return (
+    <section aria-labelledby="ablauf-link-titel" className="mt-8">
+      <h2 id="ablauf-link-titel" className="px-1 pb-3 text-[20px] font-bold leading-[26px] text-pm-ink">So kommen Sie wieder hinein</h2>
+      <ol className="overflow-hidden rounded-card border border-pm-line bg-white">
+        {liste.map((s, i) => {
+          const fertig = i < aktiv;
+          const jetzt = i === aktiv;
+          return (
+            <li key={s.titel} className={`px-4 py-4 ${jetzt ? 'bg-pm-shell' : ''} ${i > 0 ? 'border-t border-pm-line' : ''}`} aria-current={jetzt ? 'step' : undefined}>
+              <div className="flex gap-3">
+                <span className={`mt-0.5 flex h-[27px] w-[27px] flex-none items-center justify-center rounded-full text-[13px] font-bold ${
+                  fertig ? 'bg-pm-mint text-pm-green-deep' : jetzt ? 'bg-pm-taupe-ink text-white' : 'bg-pm-taupe-deep text-white'}`}>
+                  {fertig ? <Check className="h-4 w-4" strokeWidth={3} aria-label="erledigt" /> : i + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className={`text-[16.5px] font-bold leading-[1.35] ${fertig ? 'text-pm-muted' : 'text-pm-ink'}`}>{s.titel}</p>
+                  <p className={`mt-1 text-[15px] leading-[1.45] ${jetzt ? 'text-pm-body' : 'text-pm-muted'}`}>{s.text}</p>
+                </div>
+              </div>
+              {jetzt && s.knopf}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+const KNOPF = `${FOKUS} mt-3.5 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[12px] bg-pm-coral px-3 text-[16px] font-bold text-white hover:bg-pm-coral-deep disabled:opacity-70`;
+
 export const ExpiredLinkScreen: FC<{
   token: string | null;
   message: string;
-}> = ({ token, message }) => {
+  /** Nur ?preview=abgelaufen: kein Aufruf, „gesendet“ nach kurzer Pause mit Beispiel-Adresse. */
+  vorschau?: boolean;
+}> = ({ token, message, vorschau = false }) => {
   const [status, setStatus] = useState<RegenStatus>({ kind: 'idle' });
 
   const requestNewLink = async () => {
     if (!token) return;
     setStatus({ kind: 'loading' });
+    if (vorschau) {
+      await new Promise((r) => setTimeout(r, 600));
+      setStatus({ kind: 'sent', maskedEmail: 'a•••••@gmail.com' });
+      return;
+    }
     try {
       const res = await fetch(`${KOSTENRECHNER_URL}/api/lead-regenerate-token`, {
         method: 'POST',
@@ -43,167 +120,87 @@ export const ExpiredLinkScreen: FC<{
       }
       const errBody = (await res.json().catch(() => ({}))) as { error?: string };
       const code = errBody?.error;
-      if (code === 'unknown_token') {
-        setStatus({ kind: 'error', code: 'unknown_token' });
-        return;
-      }
-      if (code === 'lead_closed') {
-        setStatus({ kind: 'error', code: 'lead_closed' });
-        return;
-      }
+      if (code === 'unknown_token') return setStatus({ kind: 'error', code: 'unknown_token' });
+      if (code === 'lead_closed') return setStatus({ kind: 'error', code: 'lead_closed' });
       setStatus({ kind: 'error', code: 'unknown' });
     } catch {
       setStatus({ kind: 'error', code: 'network' });
     }
   };
 
-  // Phone fallback rendered in every branch — the customer is stuck, give
-  // them an immediate human-contact option even when self-service worked.
-  const phoneBlock = (
-    <>
-      <a
-        href="tel:+4989200000830"
-        className="inline-flex items-center gap-2 text-sm font-bold text-white rounded-2xl px-6 py-3 shadow-sm"
-        style={{ background: '#8B7355' }}
-      >
-        <Phone className="w-4 h-4" /> 089 200 000 830
-      </a>
-      <p className="text-xs text-gray-400">Mo–So, 8–20 Uhr</p>
-    </>
+  const marta = (titel: string) => (
+    <div className="mt-6">
+      <MartaBox sterne={null} ohneVertrauen titel={titel} />
+    </div>
   );
 
-  // No token in URL at all — can't regenerate. Show the original "kontaktieren
-  // Sie uns" prompt (matches pre-regen behaviour for that path).
   if (!token) {
     return (
-      <div
-        className="min-h-screen flex flex-col items-center justify-center px-6"
-        style={{ background: 'linear-gradient(160deg,#F8F5F1 0%,#EFE8DE 100%)' }}
-      >
-        <div className="text-center space-y-5 max-w-xs">
-          <div
-            className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto"
-            style={{ background: '#E76F6320' }}
-          >
-            <AlertCircle className="w-8 h-8" style={{ color: '#E76F63' }} />
-          </div>
-          <div>
-            <p className="text-lg font-bold text-gray-900 mb-2">Link fehlt</p>
-            <p className="text-sm text-gray-500 leading-relaxed">{message}</p>
-          </div>
-          {phoneBlock}
-        </div>
-      </div>
+      <Rahmen>
+        <Kopf titel="Dieser Link ist unvollständig" text={message || 'Bitte öffnen Sie den Link direkt aus unserer E-Mail. Oder rufen Sie uns an, wir helfen Ihnen weiter.'} />
+        {marta('Wir helfen Ihnen gern')}
+      </Rahmen>
     );
   }
 
-  return (
-    <div
-      className="min-h-screen flex flex-col items-center justify-center px-6"
-      style={{ background: 'linear-gradient(160deg,#F8F5F1 0%,#EFE8DE 100%)' }}
-    >
-      <div className="text-center space-y-5 max-w-sm">
-        <div
-          className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto"
-          style={{ background: '#E76F6320' }}
-        >
-          {status.kind === 'sent' ? (
-            <CheckCircle2 className="w-8 h-8" style={{ color: '#2A9D5C' }} />
-          ) : (
-            <AlertCircle className="w-8 h-8" style={{ color: '#E76F63' }} />
-          )}
-        </div>
+  if (status.kind === 'error' && (status.code === 'unknown_token' || status.code === 'lead_closed')) {
+    return (
+      <Rahmen>
+        <Kopf
+          titel={status.code === 'lead_closed' ? 'Diese Anfrage ist abgeschlossen' : 'Diesen Link kennen wir nicht'}
+          text={status.code === 'lead_closed'
+            ? 'Über diesen Link geht es nicht mehr ins Kundenportal. Rufen Sie uns gerne an, wir helfen Ihnen weiter.'
+            : 'Zu diesem Link finden wir keine Anfrage. Rufen Sie uns gerne an, wir helfen Ihnen weiter.'}
+        />
+        {marta('Wir helfen Ihnen gern')}
+      </Rahmen>
+    );
+  }
 
-        {status.kind === 'sent' ? (
-          <>
-            <div>
-              <p className="text-lg font-bold text-gray-900 mb-2">Neuer Link gesendet</p>
-              <p className="text-sm text-gray-500 leading-relaxed">
-                Wir haben Ihnen einen frischen Zugangslink an{' '}
-                <span className="font-semibold text-gray-700">{status.maskedEmail}</span> geschickt.
-                Bitte prüfen Sie Ihren Posteingang (ggf. auch Spam-Ordner).
-              </p>
-            </div>
-            <a
-              href="mailto:"
-              className="inline-flex items-center gap-2 text-sm font-bold text-white rounded-2xl px-6 py-3 shadow-sm"
-              style={{ background: '#2A9D5C' }}
-            >
-              <Mail className="w-4 h-4" /> E-Mail-App öffnen
-            </a>
-            <p className="text-xs text-gray-400 pt-2">Sie können dieses Fenster schließen.</p>
-          </>
-        ) : status.kind === 'error' && status.code === 'unknown_token' ? (
-          <>
-            <div>
-              <p className="text-lg font-bold text-gray-900 mb-2">Link nicht erkannt</p>
-              <p className="text-sm text-gray-500 leading-relaxed">
-                Dieser Link gehört zu keinem aktiven Auftrag mehr. Bitte rufen Sie uns an —
-                wir helfen Ihnen weiter.
-              </p>
-            </div>
-            {phoneBlock}
-          </>
-        ) : status.kind === 'error' && status.code === 'lead_closed' ? (
-          <>
-            <div>
-              <p className="text-lg font-bold text-gray-900 mb-2">Auftrag abgeschlossen</p>
-              <p className="text-sm text-gray-500 leading-relaxed">
-                Dieser Auftrag wurde bereits abgeschlossen. Bei Fragen melden Sie sich gerne
-                bei uns.
-              </p>
-            </div>
-            {phoneBlock}
-          </>
-        ) : status.kind === 'error' ? (
-          <>
-            <div>
-              <p className="text-lg font-bold text-gray-900 mb-2">Etwas ist schiefgegangen</p>
-              <p className="text-sm text-gray-500 leading-relaxed">
-                Wir konnten gerade keinen neuen Link erstellen. Bitte versuchen Sie es in
-                wenigen Augenblicken erneut, oder rufen Sie uns direkt an.
-              </p>
-            </div>
-            <div className="flex flex-col gap-2 items-center">
-              <button
-                onClick={requestNewLink}
-                className="inline-flex items-center gap-2 text-sm font-bold rounded-2xl px-6 py-3 border"
-                style={{ color: '#8B7355', borderColor: '#E9E9EB', background: 'white' }}
-              >
-                Erneut versuchen
-              </button>
-              {phoneBlock}
-            </div>
-          </>
-        ) : (
-          <>
-            <div>
-              <p className="text-lg font-bold text-gray-900 mb-2">Ihr Link ist abgelaufen</p>
-              <p className="text-sm text-gray-500 leading-relaxed">
-                Aus Sicherheitsgründen sind Zugangslinks 14 Tage gültig. Wir senden Ihnen
-                gerne einen neuen, frischen Link an die hinterlegte E-Mail-Adresse.
-              </p>
-            </div>
-            <button
-              onClick={requestNewLink}
-              disabled={status.kind === 'loading'}
-              className="inline-flex items-center gap-2 text-sm font-bold text-white rounded-2xl px-6 py-3 shadow-sm disabled:opacity-60"
-              style={{ background: '#2A9D5C' }}
-            >
-              {status.kind === 'loading' ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" /> Wird gesendet…
-                </>
-              ) : (
-                <>
-                  <Mail className="w-4 h-4" /> Neuen Link senden
-                </>
-              )}
-            </button>
-            <div className="pt-2">{phoneBlock}</div>
-          </>
-        )}
-      </div>
-    </div>
+  const gesendet = status.kind === 'sent';
+  const fehler = status.kind === 'error';
+
+  const schritte: Schritt[] = [
+    {
+      titel: 'Neuen Link anfordern',
+      text: fehler
+        ? 'Das hat gerade nicht geklappt. Bitte versuchen Sie es noch einmal.'
+        : 'Wir senden ihn an die E-Mail-Adresse aus Ihrer Anfrage.',
+      knopf: (
+        <button type="button" onClick={requestNewLink} disabled={status.kind === 'loading'} className={KNOPF} data-neuer-link>
+          {status.kind === 'loading'
+            ? (<><Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden="true" /> Wird gesendet …</>)
+            : fehler ? 'Noch einmal versuchen' : 'Neuen Link per E-Mail erhalten'}
+        </button>
+      ),
+    },
+    {
+      titel: 'E-Mail öffnen',
+      text: gesendet
+        ? (<>Öffnen Sie die E-Mail „{BETREFF_NEUER_LINK}“ und tippen Sie dort auf „Angebot & Pflegekräfte ansehen“. Falls Sie die E-Mail nicht finden, schauen Sie bitte auch im Spam-Ordner nach.</>)
+        : (<>Betreff: „{BETREFF_NEUER_LINK}“</>),
+    },
+    {
+      titel: 'Weitermachen',
+      text: 'Sie sehen wieder Ihr Angebot, Ihre Pflegekräfte und den Stand Ihrer Suche.',
+    },
+  ];
+
+  return (
+    <Rahmen>
+      {gesendet ? (
+        <Kopf
+          titel="Ihr neuer Link ist unterwegs"
+          text={(<>Wir haben ihn an <b className="font-semibold text-pm-ink">{status.maskedEmail}</b> geschickt.</>)}
+        />
+      ) : (
+        <Kopf
+          titel="Ihr Link ist nicht mehr gültig"
+          text="Aus Sicherheitsgründen gilt ein persönlicher Link nur eine gewisse Zeit. Ihr Angebot und alle Ihre Angaben bleiben erhalten."
+        />
+      )}
+      <Schritte liste={schritte} aktiv={gesendet ? 1 : 0} />
+      {marta(gesendet ? 'Keine E-Mail bekommen?' : 'Lieber am Telefon?')}
+    </Rahmen>
   );
 };
