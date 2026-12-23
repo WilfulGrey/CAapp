@@ -1,7 +1,9 @@
 import { assertEquals, assertStringIncludes } from "https://deno.land/std@0.208.0/assert/mod.ts";
 import {
+  BEWERTUNG_MAX_TAGE,
   BEWERTUNG_STICHTAG,
   bewertungAusschlussgrund,
+  bewertungFensterStart,
   getBewertungsanfrageTemplate,
   imBewertungsfenster,
   type BewertungsLead,
@@ -85,4 +87,49 @@ Deno.test("Vermittler-Lead bekommt keine Bewertungsanfrage", () => {
   assertEquals(bewertungAusschlussgrund({ ...basis, vermittler: "pflegena.com" }, [], jetzt), "vermittler");
   // Gegenprobe: derselbe Lead ohne Vermittler-Kennzeichen laeuft durch.
   assertEquals(bewertungAusschlussgrund(basis, [], jetzt), null);
+});
+
+/* Fenster statt „alle seit dem Stichtag“ (23.12.2026): Die Runde las die 200
+   ÄLTESTEN Leads seit dem 14.08. Ende September waren die alle erledigt, und
+   kein neuer Lead kam mehr in die Auswahl. */
+Deno.test("Fenster: liest nur Anfragen der letzten 21 Tage", () => {
+  const j = new Date("2026-12-23T09:30:00.000Z");
+  assertEquals(BEWERTUNG_MAX_TAGE, 21);
+  assertEquals(bewertungFensterStart(j), "2026-12-02T09:30:00.000Z");
+});
+
+Deno.test("Fenster: nie vor dem Stichtag", () => {
+  assertEquals(bewertungFensterStart(new Date("2026-08-25T09:30:00.000Z")), BEWERTUNG_STICHTAG);
+});
+
+Deno.test("zu alt: Anfrage liegt über 21 Tage zurück", () => {
+  const j = new Date("2026-12-23T09:30:00.000Z");
+  const l = { ...basis, created_at: "2026-11-20T09:00:00.000Z" };
+  assertEquals(bewertungAusschlussgrund(l, [], j), "zu_alt");
+  assertEquals(bewertungAusschlussgrund({ ...l, created_at: "2026-12-10T09:00:00.000Z" }, [], j), null);
+});
+
+Deno.test("abgemeldet: keine Bewertungsmail nach Klick auf Abmelden", () => {
+  assertEquals(bewertungAusschlussgrund(basis, [], jetzt, { abgemeldet: true }), "abgemeldet");
+});
+
+Deno.test("abgemeldet geht vor allem anderen, auch vor Kunde", () => {
+  assertEquals(
+    bewertungAusschlussgrund({ ...basis, status: "folge_einsatz" }, [], jetzt, { abgemeldet: true, kunde: true }),
+    "abgemeldet",
+  );
+});
+
+Deno.test("Kunde laut Einsatz: Status 'angebot_requested', aber gebucht", () => {
+  const l = { ...basis, status: "angebot_requested" };
+  assertEquals(bewertungAusschlussgrund(l, [], jetzt, { kunde: true }), "kunde_trigger2");
+});
+
+Deno.test("pausiert: Kunde bat auf /rueckmeldung um Ruhe", () => {
+  assertEquals(bewertungAusschlussgrund(basis, [], jetzt, { pausiert: true }), "pausiert");
+});
+
+Deno.test("ohne Signale bleibt der Lead fällig", () => {
+  assertEquals(bewertungAusschlussgrund(basis, [], jetzt, {}), null);
+  assertEquals(bewertungAusschlussgrund(basis, [], jetzt, { abgemeldet: false, pausiert: false, kunde: false }), null);
 });
