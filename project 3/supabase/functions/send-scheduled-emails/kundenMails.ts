@@ -950,3 +950,52 @@ ${MARTA_TEXT}`;
     text,
   };
 }
+
+// ── Absage nach der Buchung (Registry #221) ───────────────────────────────
+// Die gebuchte Pflegekraft kommt nicht, der Job ist schon wieder ausgeschrieben (Regeln:
+// supabase/functions/detect-caregiver-events/absage.ts). Wortlaut nach Martin 28.12.2026, gegengelesen mit
+// ChatGPT; durchgehend „wir“ (Martin). Bewusst ohne Knopf: Der Kunde muss nichts tun, neue Bewerbungen kommen als eigene Mail.
+
+export type AbsageEingabe = {
+  /** Name wie in der Buchungsmail („Anna K."), null = ohne Namen. */
+  name: string | null;
+  /** false = Grund lag bei Einsatz/Agentur oder ist unklar → „kann nicht kommen" statt „hat abgesagt". */
+  pflegekraftHatAbgesagt: boolean;
+};
+
+export function absageNachBuchungMail(k: Kontext, a: AbsageEingabe): KundenMail {
+  const wer = a.name ? `Ihre Pflegekraft ${a.name}` : "Ihre Pflegekraft";
+  const vorschau = "Wir suchen bereits eine neue Pflegekraft für Sie.";
+  const s1 = a.pflegekraftHatAbgesagt
+    ? `${wer} hat leider abgesagt. Das hat auch uns überrascht.`
+    : `${wer} kann leider nicht zu Ihnen kommen. Das hat auch uns überrascht.`;
+  const s2 = "Wir suchen bereits eine neue Pflegekraft für Sie und melden uns, sobald wir einen Vorschlag haben. Sie müssen im Moment nichts tun.";
+  const s3 = "Bitte entschuldigen Sie die Unannehmlichkeiten.";
+  const frage = `Haben Sie Fragen? Rufen Sie uns an: <a href="${TELEFON_HREF}" style="color:${F.taupeInk};font-weight:700;text-decoration:none;white-space:nowrap;">${TELEFON_TEXT}</a> (auch per WhatsApp) oder antworten Sie auf diese E-Mail.`;
+  const html = `${mVorschau(vorschau)}
+    ${gruss(k)}
+    ${mp(esc(s1))}
+    ${mp(s2)}
+    ${mp(s3)}
+    ${mp(frage, 0)}
+    ${k.marta}`;
+  const text = `${k.anrede},
+
+${s1}
+
+${s2}
+
+${s3}
+
+${klartext(frage)}
+
+${MARTA_TEXT}`;
+  return {
+    betreff: a.pflegekraftHatAbgesagt
+      ? "Wichtige Information: Ihre Pflegekraft hat leider abgesagt"
+      : "Wichtige Information: Ihre Pflegekraft kann leider nicht kommen",
+    vorschau,
+    html,
+    text,
+  };
+}

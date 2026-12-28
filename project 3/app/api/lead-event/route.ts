@@ -110,6 +110,9 @@ const ALLOWED_EVENTS = [
   // handlePost (planeAnreise): Kundenmail über die Warteschlange, keine Team-Mail
   // (die Kopie geht per BCC an info@).
   'caregiver_arrival_scheduled',
+  // Registry #221: detect-caregiver-events meldet, dass die gebuchte Pflegekraft vor der Anreise abgesprungen ist.
+  // Eigener Zweig in handlePost (planeAbsage): Kundenmail über die Warteschlange, sonst nur der Eintrag im Verlauf.
+  'caregiver_cancelled',
   // Registry #123: unsichtbare Messpunkte des Portals (Profil geöffnet, Einladen getippt, Pop-ups, Kosten, Fragen,
   // Kalender). Reine Aufzeichnung — bewusst in KEINER Mail-Liste und ohne eigenen Zweig (lib/messpunkte.ts).
   ...MESSPUNKTE,
@@ -833,6 +836,39 @@ async function planeAnreise(
   return insErr ? insErr.message : null;
 }
 
+/** Absage-Mail (Registry #221): offene Anreise-Mail derselben Buchung abräumen, dann die Info-Mail einplanen.
+ *  Liefert die Fehlermeldung oder null. */
+async function planeAbsage(
+  supabaseAdmin: any, lead: { id: string; email: string }, m: Record<string, unknown>,
+): Promise<string | null> {
+  const { error: anreiseErr } = await supabaseAdmin
+    .from('scheduled_emails')
+    .update({ status: 'cancelled', error_message: 'Pflegekraft hat abgesagt', updated_at: new Date().toISOString() })
+    .eq('lead_id', lead.id)
+    .eq('email_type', 'anreise')
+    .eq('status', 'pending')
+    .filter('metadata->>confirmation_id', 'eq', String(m.confirmation_id));
+  if (anreiseErr) return anreiseErr.message;
+  // Einplanen geklappt, Ereignis nicht ⇒ detect meldet erneut: die offene Zeile von vorhin ersetzen statt verdoppeln.
+  const { error: altErr } = await supabaseAdmin
+    .from('scheduled_emails')
+    .update({ status: 'cancelled', error_message: 'neu eingeplant', updated_at: new Date().toISOString() })
+    .eq('lead_id', lead.id)
+    .eq('email_type', 'absage_nach_buchung')
+    .eq('status', 'pending')
+    .filter('metadata->>confirmation_id', 'eq', String(m.confirmation_id));
+  if (altErr) return altErr.message;
+  const { error } = await supabaseAdmin.from('scheduled_emails').insert({
+    lead_id: lead.id,
+    email_type: 'absage_nach_buchung',
+    recipient_email: lead.email,
+    scheduled_for: sendezeitIso(new Date()),
+    status: 'pending',
+    metadata: m,
+  });
+  return error ? error.message : null;
+}
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
@@ -1376,6 +1412,54 @@ async function handlePost(request: NextRequest) {
       });
       if (evErr) {
         console.error(`anreise event insert failed (lead=${lead.id}):`, evErr.message);
+        return NextResponse.json({ error: 'event insert failed' }, { status: 500, headers: corsHeaders });
+      }
+      return NextResponse.json({ ok: true, ...(ohneMail ? { skipped: ohneMail } : {}) }, { headers: corsHeaders });
+    }
+
+    // Registry #221: Die gebuchte Pflegekraft kommt nicht (Regeln: detect-caregiver-events/absage.ts). Eine Meldung je
+    // Confirmation, test und live getrennt. Erst die Mail, DANN das Ereignis — wie bei der Anreise-Mail.
+    if (event === 'caregiver_cancelled') {
+      const m = (metadata ?? {}) as Record<string, unknown>;
+      const confId = Number(m.confirmation_id);
+      if (!Number.isFinite(confId) || confId <= 0 || mamamiaJobOfferId == null) {
+        return NextResponse.json(
+          { error: 'confirmation_id, mamamia_job_offer_id required' },
+          { status: 400, headers: corsHeaders },
+        );
+      }
+      const test = m.test === true;
+      const { data: vorher, error: vorherErr } = await supabase
+        .from('lead_events')
+        .select('metadata')
+        .eq('lead_id', lead.id)
+        .eq('event_type', event)
+        .filter('metadata->>confirmation_id', 'eq', String(confId));
+      if (vorherErr) {
+        return NextResponse.json({ error: vorherErr.message }, { status: 500, headers: corsHeaders });
+      }
+      if (((vorher ?? []) as { metadata?: Record<string, unknown> | null }[]).some((v) => (v.metadata?.test === true) === test)) {
+        return NextResponse.json({ ok: true, deduped: true }, { headers: corsHeaders });
+      }
+      const ohneMail = lead.vermittler ? 'vermittler'
+        : !lead.email ? 'keine_email'
+        : m.ohne_mail === 'grund_unklar' ? 'grund_unklar'
+        : null;
+      if (!ohneMail) {
+        const fehler = await planeAbsage(supabase, lead, m);
+        if (fehler) {
+          console.error(`absage schedule failed (lead=${lead.id}, job=${mamamiaJobOfferId}):`, fehler);
+          return NextResponse.json({ error: 'schedule failed' }, { status: 500, headers: corsHeaders });
+        }
+      }
+      const { error: evErr } = await supabase.from('lead_events').insert({
+        lead_id: lead.id,
+        event_type: event,
+        mamamia_job_offer_id: mamamiaJobOfferId,
+        metadata: { source: 'detect', ...m, ...(ohneMail ? { seeded: true, skipped: ohneMail } : {}) },
+      });
+      if (evErr) {
+        console.error(`absage event insert failed (lead=${lead.id}):`, evErr.message);
         return NextResponse.json({ error: 'event insert failed' }, { status: 500, headers: corsHeaders });
       }
       return NextResponse.json({ ok: true, ...(ohneMail ? { skipped: ohneMail } : {}) }, { headers: corsHeaders });

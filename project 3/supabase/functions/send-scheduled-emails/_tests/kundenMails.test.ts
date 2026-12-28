@@ -2,6 +2,7 @@
 // richtiger Knopf und Link, keine Platzhalter, Textfassung vorhanden, klein genug für Gmail.
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import {
+  absageNachBuchungMail,
   anreiseDatum,
   anreiseMail,
   anreiseZeit,
@@ -692,4 +693,39 @@ Deno.test("Anreise: Text aus mamamia wird maskiert", () => {
   const m = anreiseMail(k(), { ...anreise, strasse: "Weg <b>1</b>" });
   assertStringIncludes(m.html, "Weg &lt;b&gt;1&lt;/b&gt;");
   assert(!m.html.includes("<b>1</b>"));
+});
+
+// ── Absage nach der Buchung (Registry #221) ─────────────────────────────────
+Deno.test("Absage: Pflegekraft hat abgesagt", () => {
+  const m = absageNachBuchungMail(k(), { name: "Anna K.", pflegekraftHatAbgesagt: true });
+  ohnePlatzhalter("absage", m);
+  assertEquals(m.betreff, "Wichtige Information: Ihre Pflegekraft hat leider abgesagt");
+  const saetze = [
+    "Guten Tag Frau Müller,",
+    "Ihre Pflegekraft Anna K. hat leider abgesagt. Das hat auch uns überrascht.",
+    "Wir suchen bereits eine neue Pflegekraft für Sie und melden uns, sobald wir einen Vorschlag haben. Sie müssen im Moment nichts tun.",
+    "Bitte entschuldigen Sie die Unannehmlichkeiten.",
+    "089 200 000 830",
+    "Marta Kapcio",
+  ];
+  for (const t of saetze) {
+    assertStringIncludes(lesbar(m.html), t);
+    assertStringIncludes(m.text, t);
+  }
+  assert(!m.html.includes("/?token="), "kein Portal-Knopf");
+  assert(!/\b(ich|mich|mir|mein\w*)\b/i.test(m.text), "durchgehend wir");
+});
+
+Deno.test("Absage: neutraler Wortlaut, wenn der Grund nicht bei der Pflegekraft lag", () => {
+  const m = absageNachBuchungMail(k(), { name: "Anna K.", pflegekraftHatAbgesagt: false });
+  assertEquals(m.betreff, "Wichtige Information: Ihre Pflegekraft kann leider nicht kommen");
+  assertStringIncludes(m.text, "Ihre Pflegekraft Anna K. kann leider nicht zu Ihnen kommen. Das hat auch uns überrascht.");
+  assert(!/abgesagt|Absage/.test(m.text + m.html + m.betreff));
+});
+
+Deno.test("Absage: ohne Namen und mit Sonderzeichen", () => {
+  const ohne = absageNachBuchungMail(k(), { name: null, pflegekraftHatAbgesagt: true });
+  ohnePlatzhalter("absage-ohne-name", ohne);
+  assertStringIncludes(ohne.text, "Ihre Pflegekraft hat leider abgesagt.");
+  assertStringIncludes(absageNachBuchungMail(k(), { name: "A <b>", pflegekraftHatAbgesagt: true }).html, "A &lt;b&gt;");
 });

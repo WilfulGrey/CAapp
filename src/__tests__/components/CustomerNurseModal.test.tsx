@@ -347,3 +347,18 @@ describe('CustomerNurseModal – Interesse', () => {
     expect(blatt().textContent!.match(/Laden Sie Maria ein/g)).toHaveLength(1);
   });
 });
+
+// Martin 28.12.2026: Den Nachnamen kennt der Kunde nicht. Mit der Nummer kann er am Telefon sagen, wen er meint;
+// im SA-Portal lässt sich danach suchen.
+describe('CustomerNurseModal – Profil-Nr.', () => {
+  it('zeigt die Nummer der Pflegekraft oben im Profil', () => {
+    render(<CustomerNurseModal nurse={{ ...nurse, caregiverId: 10642 }} onClose={() => {}} />);
+    const zeile = screen.getByText('Profil-Nr. 10642');
+    expect(zeile.parentElement).toBe(screen.getByRole('heading', { level: 2 }).parentElement);
+  });
+
+  it('ohne Nummer keine Zeile', () => {
+    render(<CustomerNurseModal nurse={{ ...nurse, caregiverId: undefined }} onClose={() => {}} />);
+    expect(screen.queryByText(/Profil-Nr/)).toBeNull();
+  });
+});

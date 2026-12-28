@@ -362,6 +362,9 @@ Opcjonalny przełącznik **`ANREISE_MAILS`** (`aus` = brak / `test` / `live`, Re
 mail o przyjeździe opiekunki. Brak sekretu = `aus` (tylko log w `detect-caregiver-events`),
 `test` = mail do zespołu zamiast do klienta, `live` = do klientów. Działa bez redeployu.
 
+Tak samo **`ABSAGE_MAILS`** (`aus` = brak / `test` / `live`, Registry #221): mail do klienta, gdy
+zarezerwowana opiekunka zrezygnuje przed przyjazdem.
+
 **Local manual deploy** (NIE rób tego dla prod — patrz CLAUDE.md §"Emergency hotfix"):
 
 ```bash

@@ -54,6 +54,7 @@ import {
   unverbindlichMail,
   VOR_PROFIL,
   portalLink,
+  absageNachBuchungMail,
   anreiseMail,
   reservierungBeendetMail,
   sucheStandMail,
@@ -419,8 +420,8 @@ function buildMartaSig(siteUrl: string, fuer: "kunde" | "vermittler" = "kunde"):
  
 // Mails zur gebuchten Leistung (Mail C geht aus demselben Grund über die
 // Bridge ohne Abmelde-Prüfung): gehen trotz Abmelde-Link und trotz Pause.
-// Registry #119, Entscheidung Michał 09.10.2026.
-const TRANSAKTIONALE_MAILS: ReadonlySet<string> = new Set(["anreise"]);
+// Registry #119, Entscheidung Michał 09.10.2026; Absage der gebuchten Kraft: #221.
+const TRANSAKTIONALE_MAILS: ReadonlySet<string> = new Set(["anreise", "absage_nach_buchung"]);
 
 // ── Portal-Link + Lead-Meilenstein ────────────────────────────────────────
 // Der kostenrechner-Lead erfährt vom CA-App-Portal über `lead_events`, die
@@ -1931,6 +1932,8 @@ Deno.serve(async (req: Request) => {
             strasse: "Musterstraße 12",
             plzOrt: "80687 München", geaendert: false, ...(demoBody.anreise ?? {}),
           }));
+          // `absage: { pflegekraftHatAbgesagt: false }` im Body zeigt den neutralen Wortlaut.
+          case "absage_nach_buchung": return R(absageNachBuchungMail(dk, { name: "Anna K.", pflegekraftHatAbgesagt: true, ...(demoBody.absage ?? {}) }));
           case "profil_nudge_3": return { subject: "Können wir Sie bei etwas unterstützen?", html: buildProfilNudge3Html(lead as Lead, site, portalBase), text: buildProfilNudge3Text(lead as Lead, site, portalBase) };
           case "reaktivierung_wechsel": return { subject: "Steht bei Ihnen ein Pflegekraft-Wechsel an?", html: buildReaktivierungWechselHtml(lead as Lead, site, portalBase), text: buildReaktivierungWechselText(lead as Lead, site, portalBase) };
           case "vermittler_angebot": {
@@ -2311,6 +2314,25 @@ Deno.serve(async (req: Request) => {
           await zeileAbbrechen(supabase, scheduledEmail, isNichtInteressiert ? "nicht_interessiert" : "betreuung_beauftragt");
           results.push({ id: scheduledEmail.id, success: true });
           continue;
+        }
+
+        // Absage der gebuchten Kraft (Registry #221): Kunde hat inzwischen abgesagt, oder es gibt schon eine neue
+        // Buchung (die Zeile kann über Nacht liegen) ⇒ „Wir suchen bereits" stimmt nicht mehr.
+        if (scheduledEmail.email_type === "absage_nach_buchung") {
+          const { data: neueBuchung, error: buchungErr } = await supabase
+            .from("lead_events")
+            .select("id")
+            .eq("lead_id", scheduledEmail.lead_id)
+            .eq("event_type", "application_accepted_internal")
+            .gt("created_at", String((scheduledEmail.metadata as Record<string, unknown> | null)?.abgesagt_am))
+            .limit(1);
+          if (buchungErr) throw new Error(`absage_nach_buchung: ${buchungErr.message}`);
+          const grund = isNichtInteressiert ? "nicht_interessiert" : neueBuchung?.length ? "neue_buchung" : null;
+          if (grund) {
+            await zeileAbbrechen(supabase, scheduledEmail, grund);
+            results.push({ id: scheduledEmail.id, success: true });
+            continue;
+          }
         }
 
         // Profil-Nudge-Abbruch: sobald das Profil steht (patient_data_saved)
@@ -2895,6 +2917,14 @@ Deno.serve(async (req: Request) => {
           }));
           eventTypeSent = "email_anreise_sent";
           eventTypeFailed = "email_anreise_failed";
+        } else if (scheduledEmail.email_type === "absage_nach_buchung") {
+          const meta = (scheduledEmail.metadata ?? {}) as Record<string, unknown>;
+          neu(absageNachBuchungMail(k, {
+            name: typeof meta.caregiver_name === "string" && meta.caregiver_name.trim() ? meta.caregiver_name.trim() : null,
+            pflegekraftHatAbgesagt: meta.pflegekraft_hat_abgesagt === true,
+          }));
+          eventTypeSent = "email_absage_nach_buchung_sent";
+          eventTypeFailed = "email_absage_nach_buchung_failed";
         } else {
           await supabase
             .from("scheduled_emails")

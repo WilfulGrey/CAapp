@@ -52,8 +52,10 @@ import {
   type ListInterestsResponse,
   REJECT_APPLICATION,
   type RejectApplicationResponse,
+  GET_CUSTOMER_CANCELLATIONS,
   GET_JOB_OFFER_ARRIVAL,
 } from "./queries.ts";
+import { type AbsageDaten, absageAusJobs, type AbsageJob, absageModus, type Buchung } from "./absage.ts";
 import {
   type AnreiseDaten,
   anreiseAusConfirmation,
@@ -207,6 +209,10 @@ export interface DetectSupabase {
   // Optional — fehlen sie, macht der Modus "anreise" nichts.
   fetchAnreiseKandidaten?(abDatum: string, limit: number): Promise<AnreiseKandidat[]>;
   fetchAnreiseStand?(leadIds: string[]): Promise<AnreiseStandRow[]>;
+  // Absage-Mail (Registry #221): Buchungen des Leads mit Anreise ab `abDatum` + schon gemeldete Absagen.
+  // Optional — fehlen sie, macht der Schritt nichts.
+  fetchAbsageBuchungen?(leadId: string, abDatum: string): Promise<Buchung[]>;
+  fetchAbsageStand?(leadId: string): Promise<Array<{ confirmation_id: number | null; test: boolean }>>;
 }
 
 export interface AnreiseKandidat {
@@ -320,7 +326,7 @@ export async function handleRequest(req: Request, deps: HandlerDeps): Promise<Re
   // Listonosz (docs/mm-events-plan.md §4): Rotation + Kolejka (events, co minutę)
   // und Akzept-Retry (retry, co 5 min) — jeweils eigener pg_cron-Eintrag.
   if (body.mode === "events" || body.mode === "retry") {
-    const fns: ListonoszFns = { detect, discoverLead, meldeAnreisenFuer, retryAcceptanceSyncs };
+    const fns: ListonoszFns = { detect, discoverLead, meldeAnreisenFuer, meldeAbsagenFuer, retryAcceptanceSyncs };
     const result = body.mode === "events"
       ? await runEvents(deps, fns, Date.now, mmEventsModus(Deno.env.get("MM_EVENTS")))
       : await runRetry(deps, fns);
@@ -756,6 +762,119 @@ async function postAnreise(
     console.error(`[anreise] bridge threw (lead=${k.lead_id}): ${err instanceof Error ? err.message : String(err)}`);
     return false;
   }
+}
+
+// ─── Absage-Mail (Registry #221) ───────────────────────────────────────────
+// Springt eine gebuchte Pflegekraft vor der Anreise ab, wird der Job neu
+// ausgeschrieben und der Kunde bekommt Mails mit neuen Pflegekräften — ohne zu
+// wissen, warum. Dieser Schritt (Listonosz, je Lead, VOR den Bewerbungen)
+// meldet die Absage der Bridge, die eine Info-Mail in die Warteschlange legt.
+//
+// ABSAGE_MAILS (Supabase-Secret, wirkt ohne Redeploy): aus (Standard, nur Log)
+// / test (Mail ans Team) / live. test- und live-Meldungen zählen getrennt.
+
+/** So lange nach der geplanten Anreise wird eine Buchung noch geprüft. */
+const ABSAGE_NACHLAUF_TAGE = 3;
+
+export interface AbsageResult {
+  modus: "aus" | "test" | "live";
+  buchungen: number;
+  gemeldet: number;
+  fehler: number;
+  /** Frühester Zeitpunkt, zu dem ein wartender Fall wieder geprüft werden soll. */
+  wiederAbMs: number | null;
+}
+
+export async function meldeAbsagenFuer(
+  deps: HandlerDeps,
+  lead: { id: string; token: string; mamamia_customer_id: number },
+  jetzt: Date = new Date(),
+): Promise<AbsageResult> {
+  const modus = absageModus(Deno.env.get("ABSAGE_MAILS"));
+  const out: AbsageResult = { modus, buchungen: 0, gemeldet: 0, fehler: 0, wiederAbMs: null };
+  const supa = deps.supabase;
+  if (!supa.fetchAbsageBuchungen || !supa.fetchAbsageStand) return out;
+  const fetcher = deps.fetchFn ?? globalThis.fetch;
+  try {
+    const buchungen = await supa.fetchAbsageBuchungen(lead.id, berlinDatumMinus(jetzt, ABSAGE_NACHLAUF_TAGE));
+    out.buchungen = buchungen.length;
+    if (buchungen.length === 0) return out;
+
+    const agencyToken = await getOrRefreshAgencyToken({
+      authEndpoint: deps.secrets.mamamiaAuthEndpoint,
+      email: deps.secrets.mamamiaAgencyEmail,
+      password: deps.secrets.mamamiaAgencyPassword,
+      fetchFn: fetcher,
+    });
+    const r = await mamamiaRequest<{ Customer: { job_offers?: AbsageJob[] | null } | null }>({
+      endpoint: deps.secrets.mamamiaEndpoint,
+      token: agencyToken,
+      query: GET_CUSTOMER_CANCELLATIONS,
+      variables: { id: lead.mamamia_customer_id },
+      fetchFn: fetcher,
+    });
+    const jobs = r.Customer?.job_offers ?? [];
+    let gemeldet: Set<number> | null = null;
+    for (const b of buchungen) {
+      const e = absageAusJobs(jobs, b, jetzt, parseMamamiaTimestamp);
+      if ("grund" in e) {
+        // Der Normalfall (niemand hat abgesagt) bleibt still.
+        if (e.grund !== "keine_absage") {
+          console.log(`[absage] modus=${modus} lead=${lead.id} job=${b.mamamia_job_offer_id} grund=${e.grund}`);
+        }
+        continue;
+      }
+      if ("warten" in e) {
+        console.log(`[absage] modus=${modus} lead=${lead.id} job=${b.mamamia_job_offer_id} warten=${e.warten}`);
+        out.wiederAbMs = Math.min(out.wiederAbMs ?? e.abMs, e.abMs);
+        continue;
+      }
+      if (modus === "aus") {
+        console.log(
+          `[absage][aus] lead=${lead.id} job=${b.mamamia_job_offer_id} conf=${e.daten.confirmation_id} ` +
+            `pflegekraft=${e.daten.pflegekraft_hat_abgesagt ? "ja" : "neutral"} ohne_mail=${e.daten.ohne_mail ?? "-"}`,
+        );
+        continue;
+      }
+      gemeldet ??= new Set(
+        (await supa.fetchAbsageStand(lead.id))
+          .filter((s) => s.test === (modus === "test") && s.confirmation_id !== null)
+          .map((s) => s.confirmation_id as number),
+      );
+      if (gemeldet.has(e.daten.confirmation_id)) continue;
+      if (await postAbsage(deps, lead, e.daten, modus === "test")) out.gemeldet += 1;
+      else out.fehler += 1;
+    }
+  } catch (err) {
+    out.fehler += 1;
+    console.error(`[absage] lead=${lead.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return out;
+}
+
+async function postAbsage(
+  deps: HandlerDeps,
+  lead: { id: string; token: string },
+  d: AbsageDaten,
+  test: boolean,
+): Promise<boolean> {
+  const fetcher = deps.fetchFn ?? globalThis.fetch;
+  const res = await fetcher(`${deps.secrets.kostenrechnerUrl.replace(/\/$/, "")}/api/lead-event`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      token: lead.token,
+      event: "caregiver_cancelled",
+      notify: true,
+      metadata: { ...d, ...(test ? { test: true } : {}) },
+    }),
+  });
+  if (!res.ok) {
+    console.error(`[absage] bridge HTTP ${res.status} (lead=${lead.id}, job=${d.mamamia_job_offer_id})`);
+    return false;
+  }
+  console.log(`[absage] gemeldet lead=${lead.id} job=${d.mamamia_job_offer_id} conf=${d.confirmation_id}${test ? " (test)" : ""}`);
+  return true;
 }
 
 // ─── Acceptance-Sync-Retry ─────────────────────────────────────────────────
@@ -2160,6 +2279,50 @@ function makeRealSupabase(url: string, serviceKey: string): DetectSupabase & Lis
           test: md.test === true,
         };
       });
+    },
+    // ── Absage-Mail (Registry #221) ──
+    async fetchAbsageBuchungen(leadId: string, abDatum: string) {
+      const { data, error } = await client
+        .from("lead_events")
+        .select("mamamia_job_offer_id, metadata, created_at")
+        .eq("lead_id", leadId)
+        .eq("event_type", "application_accepted_internal")
+        .order("created_at", { ascending: false });
+      if (error) throw new Error(`supabase fetchAbsageBuchungen: ${error.message}`);
+      const buchungen = new Map<string, Buchung>();
+      for (const row of (data ?? []) as Array<{ mamamia_job_offer_id: number | null; metadata: unknown; created_at: string }>) {
+        const job = row.mamamia_job_offer_id ?? extractMetadataInt(row.metadata, "mamamia_job_offer_id");
+        const cg = extractMetadataInt(row.metadata, "caregiver_id");
+        if (job === null || cg === null || buchungen.has(`${job}:${cg}`)) continue;
+        const name = ((row.metadata ?? {}) as Record<string, unknown>).caregiver_name;
+        buchungen.set(`${job}:${cg}`, {
+          mamamia_job_offer_id: job,
+          caregiver_id: cg,
+          caregiver_name: typeof name === "string" && name.trim() ? name.trim() : null,
+          created_at: row.created_at,
+        });
+      }
+      if (buchungen.size === 0) return [];
+      const { data: jobs, error: jobErr } = await client
+        .from("lead_jobs")
+        .select("mamamia_job_offer_id")
+        .eq("lead_id", leadId)
+        .gte("anreise", abDatum);
+      if (jobErr) throw new Error(`supabase fetchAbsageBuchungen (lead_jobs): ${jobErr.message}`);
+      const aktuell = new Set(((jobs ?? []) as Array<{ mamamia_job_offer_id: number }>).map((j) => j.mamamia_job_offer_id));
+      return [...buchungen.values()].filter((b) => aktuell.has(b.mamamia_job_offer_id));
+    },
+    async fetchAbsageStand(leadId: string) {
+      const { data, error } = await client
+        .from("lead_events")
+        .select("metadata")
+        .eq("lead_id", leadId)
+        .eq("event_type", "caregiver_cancelled");
+      if (error) throw new Error(`supabase fetchAbsageStand: ${error.message}`);
+      return ((data ?? []) as Array<{ metadata: unknown }>).map((row) => ({
+        confirmation_id: extractMetadataInt(row.metadata, "confirmation_id"),
+        test: ((row.metadata ?? {}) as Record<string, unknown>).test === true,
+      }));
     },
     async upsertLeadJobs(leadId, jobs) {
       if (jobs.length === 0) return;
