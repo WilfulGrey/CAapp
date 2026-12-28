@@ -10,7 +10,8 @@
  *      META_PAGE_TOKEN. META_PAGE_TOKEN darf ein Systemnutzer-Token sein —
  *      Meta verlangt für Formulare und Leads einen Seiten-Token; ist es schon
  *      einer, liefert Meta ihn unverändert zurück.
- *   2. Alle Formulare der Seite, je Formular die neuesten 100 Leads.
+ *   2. Alle Formulare der Seite, je Formular die neuesten 100 Leads. Formulare „Primundus_Bewerbung_…“
+ *      sind Bewerbungen und gehen an lib/bewerbung.ts, nie in fb_leads (Registry #220).
  *   3. In fb_leads einfügen, Duplikate ignorieren (id = Lead-ID von Meta).
  *      NUR die frisch eingefügten Zeilen gehen weiter — ein Lead bekommt nie
  *      zwei Mails, alte Leads nie eine.
@@ -38,6 +39,7 @@
 import { randomBytes } from 'crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { sendEmail } from './email';
+import { stelleZuFormular, supabaseBewerbungen, verarbeiteBewerbungen, type BewerbungsSpeicher } from './bewerbung';
 import { holeBewertungsStand, type BewertungsStand } from './bewertungen-stand';
 import {
   BESTAETIGUNG_MAX_ALTER_STUNDEN,
@@ -102,13 +104,13 @@ export function supabaseSpeicher(db: SupabaseClient): FbLeadsSpeicher {
 }
 
 /* Service-Key wie lib/lead-management.ts: fb_leads ist per RLS zu (keine Policies). */
-function standardSpeicher(): FbLeadsSpeicher {
+function serviceDb(): SupabaseClient {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error('meta-leads: SUPABASE_SERVICE_ROLE_KEY fehlt');
   /* auth-Optionen sind PFLICHT (OOM #218): ohne sie startet supabase-js je
      Client einen Refresh-Ticker, der nie wieder aufhört. */
-  return supabaseSpeicher(createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }));
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
 /** Meta-Zugang (Seite + Token). Felder fehlen, wenn die Quelle nichts hat. */
@@ -218,6 +220,7 @@ export type MetaLeadsErgebnis =
 
 export interface MetaLeadsOptionen {
   speicher?: FbLeadsSpeicher;
+  bewerbungen?: BewerbungsSpeicher;
   env?: NodeJS.ProcessEnv;
   jetzt?: () => Date;
   senden?: typeof sendEmail;
@@ -258,7 +261,22 @@ export async function syncMetaLeads(opt: MetaLeadsOptionen = {}): Promise<MetaLe
     basis, `${seite}/leadgen_forms`, { fields: 'id,name', limit: '100' }, token, geheim,
   );
   const zeilen = new Map<string, FbLeadZeile>();
+  const an = env.META_LEADS_TO?.trim() || TEAM_STANDARD;
   for (const form of forms.data ?? []) {
+    const stelle = stelleZuFormular(form.name);
+    if (stelle) {
+      // Ein Fehler bei den Bewerbungen darf die Kundenanfragen nie aufhalten.
+      try {
+        const leads = await graphGet<{ data?: GraphLead[] }>(
+          basis, `${form.id}/leads`, { fields: 'id,created_time,field_data,ad_name,campaign_name,platform', limit: '100' }, token, geheim,
+        );
+        const liste = (leads.data ?? []).map((l) => zuZeile(l, form));
+        if (liste.length) await verarbeiteBewerbungen(liste, stelle, opt.bewerbungen ?? supabaseBewerbungen(serviceDb()), senden, an, jetzt());
+      } catch (e) {
+        console.error('[bewerbung]', e instanceof Error ? e.message : String(e));
+      }
+      continue;
+    }
     const leads = await graphGet<{ data?: GraphLead[] }>(
       basis, `${form.id}/leads`, { fields: 'id,created_time,field_data,ad_name,campaign_name,platform', limit: '100' }, token, geheim,
     );
@@ -271,7 +289,7 @@ export async function syncMetaLeads(opt: MetaLeadsOptionen = {}): Promise<MetaLe
     return { ...basisErgebnis, inserted: 0, confirmations: 0, withoutConfirmation: 0, teamMail: 'keine' };
   }
 
-  const speicher = opt.speicher ?? standardSpeicher();
+  const speicher = opt.speicher ?? supabaseSpeicher(serviceDb());
   const frisch = (await speicher.neueEinfuegen(Array.from(zeilen.values())))
     .slice()
     .sort((a, b) => a.created_time.localeCompare(b.created_time));
@@ -309,7 +327,6 @@ export async function syncMetaLeads(opt: MetaLeadsOptionen = {}): Promise<MetaLe
   // 5. Team-Mail.
   const einer = frisch.length === 1 ? frisch[0] : null;
   const replyTo = einer ? mailAdresse(einer.email) : null;
-  const an = env.META_LEADS_TO?.trim() || TEAM_STANDARD;
   const team = await senden(an, metaLeadTeamMail(eintraege), undefined, replyTo ? { replyTo } : undefined)
     .catch(() => ({ success: false }));
   if (team.success) await markiere(frisch.map((l) => l.id), 'notified_at');
