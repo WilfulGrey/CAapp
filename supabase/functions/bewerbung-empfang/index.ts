@@ -1,6 +1,6 @@
 /* Bewerbungen aus den Tally-Formularen (Vertriebspartner DE, Agenturbetreuer PL): schickt sofort die Bestätigung
  * in der Sprache des Formulars und eine Mail ans Team. Kein Login davor (verify_jwt = false), Schutz ist die
- * Tally-Unterschrift; Geheimwort = Secret BEWERBUNG_TALLY_SECRET. Speichert keine personenbezogenen Daten,
+ * Tally-Unterschrift; Geheimwort = Vault-Eintrag bewerbung_tally_secret. Speichert keine personenbezogenen Daten,
  * nur welche Einsendung schon beantwortet ist (Tabelle bewerbung_mails). Registry #217. */
 import { createClient } from "npm:@supabase/supabase-js@2";
 import nodemailer from "npm:nodemailer@6.9.10";
@@ -21,8 +21,10 @@ async function senden(an: string, mail: Mail, antwortAn: string) {
 
 Deno.serve(async (req) => {
   try {
+    const { data: geheim, error: gError } = await db.rpc("bewerbung_tally_geheim");
+    if (gError) throw new Error(`Geheimwort: ${gError.message}`);
     return await empfangen(req, {
-      geheim: Deno.env.get("BEWERBUNG_TALLY_SECRET") ?? "",
+      geheim: geheim ?? "",
       async stand(id, formId) {
         const neu = await db.from("bewerbung_mails").upsert({ submission_id: id, form_id: formId }, { onConflict: "submission_id", ignoreDuplicates: true });
         if (neu.error) throw new Error(neu.error.message);
