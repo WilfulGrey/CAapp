@@ -212,7 +212,7 @@ Beispielwert → Bedeutung (Token beim Zurückbauen):
   „Warum Primundus"** → `project 3/supabase/functions/send-scheduled-emails/index.ts`
 - **Anreise** → `anreiseMail` in `project 3/supabase/functions/send-scheduled-emails/kundenMails.ts`
   (eingeplant von `/api/lead-event`, gemeldet von `supabase/functions/detect-caregiver-events`)
-- **Absage nach der Buchung** (Registry #220, Schalter `ABSAGE_MAILS`) → `absageNachBuchungMail`, sonst wie Anreise
+- **Absage nach der Buchung** (Registry #221, Schalter `ABSAGE_MAILS`) → `absageNachBuchungMail`, sonst wie Anreise
 - **Mail A (Interesse), B (Bewerbung), C (Buchung), D (Profil erfasst)** →
   `project 3/lib/email.ts`
 - **Bestätigung erneute Anfrage (Link + Code)** → `getRechnerBestaetigungTemplate` in

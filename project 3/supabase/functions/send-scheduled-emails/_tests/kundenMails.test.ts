@@ -695,7 +695,7 @@ Deno.test("Anreise: Text aus mamamia wird maskiert", () => {
   assert(!m.html.includes("<b>1</b>"));
 });
 
-// ── Absage nach der Buchung (Registry #220) ─────────────────────────────────
+// ── Absage nach der Buchung (Registry #221) ─────────────────────────────────
 Deno.test("Absage: Pflegekraft hat abgesagt", () => {
   const m = absageNachBuchungMail(k(), { name: "Anna K.", pflegekraftHatAbgesagt: true });
   ohnePlatzhalter("absage", m);

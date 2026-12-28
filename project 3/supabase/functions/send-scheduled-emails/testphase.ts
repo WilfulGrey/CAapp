@@ -36,7 +36,7 @@ export function testphaseUmleitung(
   };
 }
 
-/* Anreise- und Absage-Mail im Test (ANREISE_MAILS / ABSAGE_MAILS = test, Registry #119, #220) — NUR hier, kein
+/* Anreise- und Absage-Mail im Test (ANREISE_MAILS / ABSAGE_MAILS = test, Registry #119, #221) — NUR hier, kein
  * Spiegel in lib/. detect markiert die Meldung mit metadata.test, die Zeile
  * geht dann wie die Testphase der Portale ans Team; der Betreff nennt den
  * Kunden, die Kopie an den Kunden (CC) faellt weg. */

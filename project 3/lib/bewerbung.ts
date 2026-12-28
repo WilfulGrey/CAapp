@@ -1,77 +1,42 @@
-/* Bewerbungsformulare aus den Facebook-Anzeigen: Texte, Fragen und Prüfung (Registry #219).
- * Wortlaut freigegeben von Martin 28.12.2026. Pur (kein Next/React) — Root-Vitest importiert es direkt. */
-import type { Bewerbung } from './bewerbung-mails';
+/* Bewerbungen aus Meta-Sofortformularen (Registry #220): Vertriebspartner Deutschland, Agenturbetreuer Polen.
+ *
+ * lib/meta-leads.ts holt jede Minute ALLE Formulare der Seite. Formulare, deren Name mit „Primundus_Bewerbung_DE"
+ * bzw. „…_PL" beginnt, laufen hier durch statt durch fb_leads — sonst bekämen Bewerber die Kundenmail und
+ * zählten in den Kundenzahlen und bei den Meta-Conversions mit.
+ *
+ * Verschickt wird erst nach dem Eintrag in `bewerbungen`. Vor jeder Mail wird der Zeitstempel beansprucht und bei
+ * einem Fehlschlag wieder freigegeben: zwei Läufe zugleich schicken nichts doppelt, und eine gescheiterte Team-Mail
+ * kommt beim nächsten Lauf. */
+import { createHash } from 'crypto';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { bestaetigungDe, bestaetigungPl, teamMail, type Bewerbung, type Mail } from './bewerbung-mails';
 
-export interface Frage { frage: string; kurz: string; art: 'eine' | 'mehrere' | 'text'; optionen?: string[]; platzhalter?: string }
-export interface Stelle {
-  slug: string; sprache: 'de' | 'pl'; stelle: string; titel: string; einleitung: string; einleitungFett: string;
-  /** Fragen je Seite; auf der letzten Seite folgen die Kontaktfelder. */
-  seiten: Frage[][];
-  t: { name: string; telefon: string; email: string; weiter: string; zurueck: string; absenden: string; sendet: string;
-    datenschutz: string; datenschutzLink: string; danke: string; dankeText: string;
-    fWahl: string; fText: string; fTelefon: string; fEmail: string; fSenden: string; fLimit: string };
-}
+interface Frage { key: string; kurz: string; optionen: Record<string, string> }
+export interface Stelle { slug: string; sprache: 'de' | 'pl'; stelle: string; praefix: string; fragen: Frage[] }
 
-export const STELLEN: Record<string, Stelle> = {
-  vertriebspartner: {
-    slug: 'vertriebspartner', sprache: 'de', stelle: 'Vertriebspartner Deutschland', titel: 'Vertriebspartner werden',
-    einleitung: 'Du gewinnst Kunden für Primundus in deiner Region. Wir stellen die Betreuungskräfte und kümmern uns um alles Weitere.<br>',
-    einleitungFett: 'Selbstständig, ohne Franchise.',
-    seiten: [
-      [
-        { frage: 'Wie viel Erfahrung hast du im Vertrieb?', kurz: 'Vertriebserfahrung', art: 'eine', optionen: ['Noch keine', 'Unter 2 Jahre', '2 bis 5 Jahre', 'Über 5 Jahre'] },
-        { frage: 'Wie bist du aktuell beruflich tätig?', kurz: 'Aktuell tätig', art: 'eine', optionen: ['Selbstständig', 'Angestellt', 'Beides', 'Nichts davon'] },
-        { frage: 'Kennst du dich mit Pflege aus?', kurz: 'Kennt sich mit Pflege aus', art: 'eine', optionen: ['Ja, beruflich', 'Ja, aus der Familie', 'Noch nicht'] },
-      ],
-      [
-        { frage: 'Wie möchtest du deine ersten Kunden gewinnen? Du kannst mehrere Antworten wählen.', kurz: 'Erste Kunden über', art: 'mehrere', optionen: ['Eigenes Netzwerk', 'Persönliche Empfehlungen', 'Partner vor Ort', 'Social Media und Internet', 'Weiß ich noch nicht'] },
-        { frage: 'In welcher Region möchtest du starten?', kurz: 'Region', art: 'text', platzhalter: 'z. B. Raum Köln' },
-        { frage: 'Wie viele Stunden pro Woche kannst du investieren?', kurz: 'Stunden pro Woche', art: 'eine', optionen: ['Unter 10', '10 bis 20', '21 bis 30', 'Über 30'] },
-      ],
-      [],
+/** Schlüssel wie im Formular bei Meta angelegt; geliefert wird je nach Formular der Schlüssel oder der Text. */
+export const STELLEN: Stelle[] = [
+  {
+    slug: 'vertriebspartner', sprache: 'de', stelle: 'Vertriebspartner Deutschland', praefix: 'Primundus_Bewerbung_DE',
+    fragen: [
+      { key: 'erfahrung', kurz: 'Vertriebserfahrung', optionen: { keine: 'Noch keine', unter_2: 'Unter 2 Jahre', '2_bis_5': '2 bis 5 Jahre', ueber_5: 'Über 5 Jahre' } },
+      { key: 'taetigkeit', kurz: 'Aktuell tätig', optionen: { selbststaendig: 'Selbstständig', angestellt: 'Angestellt', beides: 'Beides', nichts: 'Nichts davon' } },
+      { key: 'stunden', kurz: 'Stunden pro Woche', optionen: { unter_10: 'Unter 10', '10_bis_20': '10 bis 20', '21_bis_30': '21 bis 30', ueber_30: 'Über 30' } },
     ],
-    t: {
-      name: 'Vor- und Nachname', telefon: 'Telefon', email: 'E-Mail', weiter: 'Weiter', zurueck: 'Zurück', absenden: 'Jetzt bewerben', sendet: 'Wird gesendet …',
-      datenschutz: 'Wir nutzen deine Daten nur für deine Bewerbung als Vertriebspartner. Verantwortlich: PRIMUNDUS Sp. z o.o., ul. Poznańska 21/48, 00-685 Warszawa.', datenschutzLink: 'Datenschutz',
-      danke: 'Danke für deine Bewerbung!', dankeText: 'Wir rufen dich an und besprechen, wie die Partnerschaft aussehen kann.',
-      fWahl: 'Bitte wähle eine Antwort.', fText: 'Bitte fülle dieses Feld aus.', fTelefon: 'Bitte gib deine vollständige Telefonnummer ein.', fEmail: 'Bitte gib eine gültige E-Mail-Adresse ein.',
-      fSenden: 'Das hat nicht geklappt. Bitte versuche es noch einmal.', fLimit: 'Deine Bewerbung haben wir schon. Fragen? Schreib an info@primundus.de.',
-    },
   },
-  'obsluga-agencji': {
-    slug: 'obsluga-agencji', sprache: 'pl', stelle: 'Agenturbetreuer Polen', titel: 'Obsługa agencji opieki po niemiecku',
-    einleitung: 'Praca zdalna. Twoi klienci to agencje opieki.<br>6 krótkich pytań. ', einleitungFett: 'CV? Później.',
-    seiten: [
-      [
-        { frage: 'Jak dobrze mówisz po niemiecku?', kurz: 'Deutsch', art: 'eine', optionen: ['Bardzo dobrze, swobodnie rozmawiam przez telefon', 'Dobrze, z drobnymi błędami', 'Średnio, więcej rozumiem, niż mówię', 'Dopiero się uczę'] },
-        { frage: 'Jakie masz doświadczenie w sprzedaży lub obsłudze klienta?', kurz: 'Erfahrung Vertrieb/Kundenbetreuung', art: 'eine', optionen: ['Jeszcze żadnego, ale chcę zacząć', 'Poniżej roku', '1–3 lata', 'Ponad 3 lata'] },
-        { frage: 'Znasz branżę opieki całodobowej?', kurz: 'Kennt die 24-Stunden-Pflege', art: 'eine', optionen: ['Tak, zawodowo lub prywatnie', 'Znam temat ogólnie', 'Jeszcze nie'] },
-      ],
-      [
-        { frage: 'Z jakich narzędzi już korzystasz? Możesz zaznaczyć kilka odpowiedzi.', kurz: 'Nutzt schon', art: 'mehrere', optionen: ['CRM (np. HubSpot, Pipedrive, Salesforce)', 'Portale i aplikacje dla klientów', 'Wideorozmowy i prezentacje online', 'Narzędzia AI (np. ChatGPT)', 'Z żadnego z powyższych'] },
-        { frage: 'W zespole pojawia się nowe narzędzie. Co robisz?', kurz: 'Umgang mit neuen Werkzeugen', art: 'eine', optionen: ['Klikam i sprawdzam, jak działa', 'Najpierw zaglądam do instrukcji', 'Wolę krótkie demo, potem próbuję samodzielnie'] },
-      ],
-      [
-        { frage: 'Kiedy możesz zacząć?', kurz: 'Kann anfangen', art: 'eine', optionen: ['Od zaraz', 'W ciągu 4 tygodni', 'Za 1–3 miesiące', 'Później'] },
-      ],
+  {
+    slug: 'obsluga-agencji', sprache: 'pl', stelle: 'Agenturbetreuer Polen', praefix: 'Primundus_Bewerbung_PL',
+    fragen: [
+      { key: 'niemiecki', kurz: 'Deutsch', optionen: { bardzo_dobrze: 'Bardzo dobrze, swobodnie rozmawiam przez telefon', dobrze: 'Dobrze, z drobnymi błędami', srednio: 'Średnio, więcej rozumiem, niż mówię', ucze_sie: 'Dopiero się uczę' } },
+      { key: 'doswiadczenie', kurz: 'Erfahrung Vertrieb/Kundenbetreuung', optionen: { brak: 'Jeszcze żadnego, ale chcę zacząć', ponizej_roku: 'Poniżej roku', '1_3_lata': '1–3 lata', ponad_3: 'Ponad 3 lata' } },
+      { key: 'start', kurz: 'Kann anfangen', optionen: { od_zaraz: 'Od zaraz', '4_tygodnie': 'W ciągu 4 tygodni', '1_3_miesiace': 'Za 1–3 miesiące', pozniej: 'Później' } },
     ],
-    t: {
-      name: 'Imię i nazwisko', telefon: 'Telefon', email: 'E-mail', weiter: 'Dalej', zurueck: 'Wstecz', absenden: 'Aplikuj teraz', sendet: 'Wysyłanie…',
-      datenschutz: 'Twoje dane wykorzystamy tylko w tej rekrutacji. Administrator: PRIMUNDUS Sp. z o.o., ul. Poznańska 21/48, 00-685 Warszawa.', datenschutzLink: 'Ochrona danych',
-      danke: 'Dzięki za odpowiedzi!', dankeText: 'Przeczytamy je i zadzwonimy do ciebie. Część rozmowy będzie po niemiecku.',
-      fWahl: 'Wybierz odpowiedź.', fText: 'Wypełnij to pole.', fTelefon: 'Podaj pełny numer telefonu.', fEmail: 'Podaj prawidłowy adres e-mail.',
-      fSenden: 'Nie udało się wysłać. Spróbuj jeszcze raz.', fLimit: 'Mamy już twoje zgłoszenie. Masz pytanie? Napisz na info@primundus.de.',
-    },
   },
-};
+];
 
-/** Stelle zu einem Adressteil; nur eigene Schlüssel („constructor" ist keine Stelle). */
-export const stelleZu = (slug: unknown): Stelle | undefined =>
-  typeof slug === 'string' && Object.prototype.hasOwnProperty.call(STELLEN, slug) ? STELLEN[slug] : undefined;
+export const stelleZuFormular = (name?: string | null): Stelle | undefined => STELLEN.find((s) => name?.startsWith(s.praefix));
 
 export const emailOk = (e: string) => e.length <= 200 && /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]{2,}$/.test(e);
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const UTM = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content'] as const;
 
 /** Wählbare Nummer für den Anruf-Knopf: ohne Vorwahl eingetippte Nummern bekommen die des Landes. */
 export function telLink(roh: string, sprache: 'de' | 'pl'): string {
@@ -83,29 +48,96 @@ export function telLink(roh: string, sprache: 'de' | 'pl'): string {
   return z.startsWith('0') ? `+49${z.slice(1)}` : z.startsWith('49') && z.length >= 11 ? `+${z}` : z;
 }
 
-const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+/** Feste uuid je Meta-Lead: derselbe Lead trifft bei jedem Lauf dieselbe Zeile. */
+export function bewerbungsId(leadId: string): string {
+  const h = createHash('sha256').update(`meta-lead:${leadId}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
 
-/** Eingaben des Browsers prüfen. Auswahlfragen kommen als Nummern der Antworten, nie als Text. null = ungültig. */
-export function lesen(body: any, s: Stelle): { id: string; b: Bewerbung; utm: Record<string, string> } | null {
-  if (!body || typeof body.id !== 'string' || !UUID.test(body.id) || !Array.isArray(body.antworten)) return null;
-  const antworten: [string, string][] = [];
-  const fragen = s.seiten.flat();
-  for (let i = 0; i < fragen.length; i++) {
-    const f = fragen[i], a = body.antworten[i];
-    if (f.art === 'text') {
-      const w = text(a, 120);
-      if (!w) return null;
-      antworten.push([f.kurz, w]);
-      continue;
+export interface BewerbungsLead {
+  id: string; created_time: string; name: string | null; email: string | null; phone: string | null;
+  platform: string | null; ad_name: string | null; campaign_name: string | null; fields: Record<string, string>;
+}
+export interface BewerbungsZeile {
+  id: string; stelle: string; name: string; telefon: string; email: string; eingang_at: string;
+  antworten: { frage: string; wert: string }[]; utm: Record<string, string>;
+}
+export type Feld = 'bestaetigung_at' | 'team_at';
+export interface BewerbungsSpeicher {
+  /** Fügt neue ein (vorhandene bleiben) und liefert, was noch keine Team-Mail hat. */
+  offene(zeilen: BewerbungsZeile[]): Promise<{ id: string; bestaetigung_at: string | null }[]>;
+  /** Setzt den Zeitstempel, falls noch leer. true = dieser Lauf darf senden. */
+  beanspruchen(id: string, feld: Feld, wann: string): Promise<boolean>;
+  freigeben(id: string, feld: Feld): Promise<void>;
+}
+
+export function zuBewerbung(l: BewerbungsLead, s: Stelle): { zeile: BewerbungsZeile; b: Bewerbung } {
+  const antworten = s.fragen.map((f): [string, string] => {
+    const w = l.fields[f.key]?.trim() ?? '';
+    return [f.kurz, f.optionen[w] ?? (w || 'keine Angabe')];
+  });
+  const b: Bewerbung = {
+    name: l.name?.trim() || 'Ohne Namen', telefon: l.phone?.trim() ?? '', telLink: telLink(l.phone ?? '', s.sprache),
+    email: l.email?.trim().toLowerCase() ?? '', antworten,
+  };
+  const utm: Record<string, string> = { meta_lead: l.id };
+  if (l.platform) utm.plattform = l.platform;
+  if (l.campaign_name) utm.kampagne = l.campaign_name;
+  if (l.ad_name) utm.anzeige = l.ad_name;
+  return {
+    b,
+    zeile: { id: bewerbungsId(l.id), stelle: s.slug, name: b.name, telefon: b.telefon, email: b.email, eingang_at: l.created_time, antworten: antworten.map(([frage, wert]) => ({ frage, wert })), utm },
+  };
+}
+
+type Senden = (an: string, m: Mail, anhang?: undefined, o?: { skipBcc?: boolean; replyTo?: string }) => Promise<{ success: boolean }>;
+const MAX_ALTER_MS = 72 * 3600_000; // wie die Kundenbestätigung: nach einem langen Ausfall keine verspätete Post
+
+export async function verarbeiteBewerbungen(leads: BewerbungsLead[], s: Stelle, speicher: BewerbungsSpeicher, senden: Senden, an: string, jetzt: Date): Promise<number> {
+  if (!leads.length) return 0;
+  const alle = new Map(leads.map((l) => { const x = zuBewerbung(l, s); return [x.zeile.id, x] as const; }));
+  const offene = await speicher.offene(Array.from(alle.values(), (x) => x.zeile));
+  const schicke = async (id: string, feld: Feld, los: () => Promise<{ success: boolean }>): Promise<boolean> => {
+    if (!(await speicher.beanspruchen(id, feld, jetzt.toISOString()))) return false;
+    const { success } = await los().catch(() => ({ success: false }));
+    if (!success) {
+      console.error(`[bewerbung] ${feld} fehlgeschlagen für`, id);
+      await speicher.freigeben(id, feld);
     }
-    if (!Array.isArray(a) || !a.length || (f.art === 'eine' && a.length !== 1)) return null;
-    if (a.some((n) => !Number.isInteger(n) || n < 0 || n >= f.optionen!.length) || new Set(a).size !== a.length) return null;
-    antworten.push([f.kurz, a.map((n: number) => f.optionen![n]).join(', ')]);
+    return success;
+  };
+  let gemeldet = 0;
+  for (const o of offene) {
+    const x = alle.get(o.id);
+    if (!x) continue;
+    let bestaetigt = !!o.bestaetigung_at;
+    if (!bestaetigt && emailOk(x.b.email) && jetzt.getTime() - new Date(x.zeile.eingang_at).getTime() < MAX_ALTER_MS) {
+      bestaetigt = await schicke(o.id, 'bestaetigung_at', () => senden(x.b.email, s.sprache === 'pl' ? bestaetigungPl(x.b) : bestaetigungDe(x.b), undefined, { skipBcc: true }));
+    }
+    const replyTo = emailOk(x.b.email) ? x.b.email : undefined;
+    if (await schicke(o.id, 'team_at', () => senden(an, teamMail(s.stelle, x.b, bestaetigt), undefined, { skipBcc: true, replyTo }))) gemeldet++;
   }
-  const name = text(body.name, 80), telefon = text(body.telefon, 40), email = text(body.email, 201).toLowerCase();
-  const ziffern = telefon.replace(/\D/g, '').length;
-  if (name.length < 2 || !/^\+?[\d ()/.-]+$/.test(telefon) || ziffern < 8 || ziffern > 15 || !emailOk(email)) return null;
-  const utm: Record<string, string> = {};
-  for (const k of UTM) { const w = text(body.utm?.[k], 120); if (w) utm[k] = w; }
-  return { id: body.id.toLowerCase(), utm, b: { name, telefon, telLink: telLink(telefon, s.sprache), email, antworten, region: antworten.find(([k]) => k === 'Region')?.[1] } };
+  return gemeldet;
+}
+
+export function supabaseBewerbungen(db: SupabaseClient): BewerbungsSpeicher {
+  const pruefe = (error: { message: string } | null, was: string) => { if (error) throw new Error(`bewerbungen ${was}: ${error.message}`); };
+  return {
+    async offene(zeilen) {
+      const neu = await db.from('bewerbungen').upsert(zeilen, { onConflict: 'id', ignoreDuplicates: true });
+      pruefe(neu.error, 'einfügen');
+      const { data, error } = await db.from('bewerbungen').select('id, bestaetigung_at').in('id', zeilen.map((z) => z.id)).is('team_at', null);
+      pruefe(error, 'lesen');
+      return (data ?? []) as { id: string; bestaetigung_at: string | null }[];
+    },
+    async beanspruchen(id, feld, wann) {
+      const { data, error } = await db.from('bewerbungen').update({ [feld]: wann }).eq('id', id).is(feld, null).select('id');
+      pruefe(error, feld);
+      return !!data?.length;
+    },
+    async freigeben(id, feld) {
+      const { error } = await db.from('bewerbungen').update({ [feld]: null }).eq('id', id);
+      pruefe(error, `${feld} freigeben`);
+    },
+  };
 }

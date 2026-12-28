@@ -951,7 +951,7 @@ ${MARTA_TEXT}`;
   };
 }
 
-// ── Absage nach der Buchung (Registry #220) ───────────────────────────────
+// ── Absage nach der Buchung (Registry #221) ───────────────────────────────
 // Die gebuchte Pflegekraft kommt nicht, der Job ist schon wieder ausgeschrieben (Regeln:
 // supabase/functions/detect-caregiver-events/absage.ts). Wortlaut nach Martin 28.12.2026, gegengelesen mit
 // ChatGPT; durchgehend „wir“ (Martin). Bewusst ohne Knopf: Der Kunde muss nichts tun, neue Bewerbungen kommen als eigene Mail.
