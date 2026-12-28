@@ -420,7 +420,7 @@ function buildMartaSig(siteUrl: string, fuer: "kunde" | "vermittler" = "kunde"):
  
 // Mails zur gebuchten Leistung (Mail C geht aus demselben Grund über die
 // Bridge ohne Abmelde-Prüfung): gehen trotz Abmelde-Link und trotz Pause.
-// Registry #119, Entscheidung Michał 09.10.2026; Absage der gebuchten Kraft: #218.
+// Registry #119, Entscheidung Michał 09.10.2026; Absage der gebuchten Kraft: #219.
 const TRANSAKTIONALE_MAILS: ReadonlySet<string> = new Set(["anreise", "absage_nach_buchung"]);
 
 // ── Portal-Link + Lead-Meilenstein ────────────────────────────────────────
@@ -2316,7 +2316,7 @@ Deno.serve(async (req: Request) => {
           continue;
         }
 
-        // Absage der gebuchten Kraft (Registry #218): Kunde hat inzwischen abgesagt, oder es gibt schon eine neue
+        // Absage der gebuchten Kraft (Registry #219): Kunde hat inzwischen abgesagt, oder es gibt schon eine neue
         // Buchung (die Zeile kann über Nacht liegen) ⇒ „Wir suchen bereits" stimmt nicht mehr.
         if (scheduledEmail.email_type === "absage_nach_buchung") {
           const { data: neueBuchung, error: buchungErr } = await supabase

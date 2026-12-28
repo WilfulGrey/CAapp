@@ -55,7 +55,7 @@ Deno.test("Anreise-Test: nur Typ anreise mit metadata.test wird umgeleitet", () 
   assertEquals(anreiseTestUmleitung("nachfass_2", { test: true }, "k@x.de"), null);
 });
 
-/* Registry #218: dieselbe Umleitung für die Absage-Mail (ABSAGE_MAILS=test). */
+/* Registry #219: dieselbe Umleitung für die Absage-Mail (ABSAGE_MAILS=test). */
 Deno.test("Absage-Test: metadata.test geht ans Team, live an den Kunden", () => {
   const u = anreiseTestUmleitung("absage_nach_buchung", { test: true }, "kunde@example.org");
   assertEquals([u?.empfaenger, u?.betreffPraefix], [TESTPHASE_EMPFAENGER, "[TEST Absage → kunde@example.org] "]);

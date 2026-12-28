@@ -1724,7 +1724,7 @@ export default function LeadDetailPage() {
                     email_anreise_sent: { label: 'Anreise-Mail gesendet', color: 'bg-green-600' },
                     email_anreise_failed: { label: 'Anreise-Mail fehlgeschlagen', color: 'bg-red-500' },
                     email_anreise_cancelled: { label: 'Anreise-Mail abgebrochen', color: 'bg-gray-400' },
-                    // Registry #218 — metadata.skipped = nur Eintrag ohne Mail (Grund unklar, Vermittler, keine Adresse).
+                    // Registry #219 — metadata.skipped = nur Eintrag ohne Mail (Grund unklar, Vermittler, keine Adresse).
                     caregiver_cancelled: { label: 'Gebuchte Pflegekraft kommt nicht (Mamamia)', color: 'bg-red-600' },
                     email_absage_nach_buchung_sent: { label: 'Absage-Mail gesendet', color: 'bg-green-600' },
                     email_absage_nach_buchung_failed: { label: 'Absage-Mail fehlgeschlagen', color: 'bg-red-500' },

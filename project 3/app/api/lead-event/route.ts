@@ -110,7 +110,7 @@ const ALLOWED_EVENTS = [
   // handlePost (planeAnreise): Kundenmail über die Warteschlange, keine Team-Mail
   // (die Kopie geht per BCC an info@).
   'caregiver_arrival_scheduled',
-  // Registry #218: detect-caregiver-events meldet, dass die gebuchte Pflegekraft vor der Anreise abgesprungen ist.
+  // Registry #219: detect-caregiver-events meldet, dass die gebuchte Pflegekraft vor der Anreise abgesprungen ist.
   // Eigener Zweig in handlePost (planeAbsage): Kundenmail über die Warteschlange, sonst nur der Eintrag im Verlauf.
   'caregiver_cancelled',
   // Registry #123: unsichtbare Messpunkte des Portals (Profil geöffnet, Einladen getippt, Pop-ups, Kosten, Fragen,
@@ -836,7 +836,7 @@ async function planeAnreise(
   return insErr ? insErr.message : null;
 }
 
-/** Absage-Mail (Registry #218): offene Anreise-Mail derselben Buchung abräumen, dann die Info-Mail einplanen.
+/** Absage-Mail (Registry #219): offene Anreise-Mail derselben Buchung abräumen, dann die Info-Mail einplanen.
  *  Liefert die Fehlermeldung oder null. */
 async function planeAbsage(
   supabaseAdmin: any, lead: { id: string; email: string }, m: Record<string, unknown>,
@@ -1417,7 +1417,7 @@ async function handlePost(request: NextRequest) {
       return NextResponse.json({ ok: true, ...(ohneMail ? { skipped: ohneMail } : {}) }, { headers: corsHeaders });
     }
 
-    // Registry #218: Die gebuchte Pflegekraft kommt nicht (Regeln: detect-caregiver-events/absage.ts). Eine Meldung je
+    // Registry #219: Die gebuchte Pflegekraft kommt nicht (Regeln: detect-caregiver-events/absage.ts). Eine Meldung je
     // Confirmation, test und live getrennt. Erst die Mail, DANN das Ereignis — wie bei der Anreise-Mail.
     if (event === 'caregiver_cancelled') {
       const m = (metadata ?? {}) as Record<string, unknown>;
