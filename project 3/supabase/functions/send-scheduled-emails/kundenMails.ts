@@ -359,20 +359,21 @@ Primundus Deutschland | www.primundus.de`;
 // Fassung 3, Martin 10.12.2026 („MACH“, Registry #198). Der Wortlaut folgt dem Portal
 // (src/components/portal/EinstiegMinimal.tsx): Titel der Liste, Zeile darüber und der grüne Knopf
 // „Pflegesituation vervollständigen“ stehen hier wortgleich (src/__tests__/mails/mailsVorProfil.test.ts
-// prüft den Gleichlauf). Der Kasten „Ihre Angaben sind noch unvollständig“ heißt im Portal seit Registry
-// #216 (28.12.2026) „So finden Sie die richtige Pflegekraft“; Mail 1 behält ihren Wortlaut.
+// prüft den Gleichlauf). Seit Registry #218 (28.12.2026) gilt das auch für den Abschnitt „So finden Sie die
+// richtige Pflegekraft“ in Mail 1 (vorher „Ihre Angaben sind noch unvollständig“).
 // Ohne Druck (Martin 09.12.2026): keine Frist, keine Verfügbarkeit einzelner Pflegekräfte, kein
 // „es fehlen nur 2 Minuten“. Jede Mail sagt in den ersten Zeilen, wer schreibt und worum es geht
 // (24-Stunden-Pflege, Angebot von Primundus). „Angebot erhalten“ statt „angefragt“, damit der Satz
 // auch für Anfragen über Vergleichsportale stimmt. Mail 4 fragt mit den drei Antwortknöpfen nach,
 // Mail 5 dankt und schließt ab.
 
-/** Wortgleich zu LISTE_TITEL / LISTE_ZEILE / LISTE_KNOPF im Portal; `unvollstaendig` und `warum` nur noch hier (#216). */
+/** Wortgleich zu LISTE_TITEL / LISTE_ZEILE / LISTE_HINWEIS_TITEL / LISTE_KNOPF im Portal. `hinweis` = LISTE_HINWEIS mit der
+ *  Dauer im Text statt „kurz“: In der Mail steht unter dem Knopf das Telefon und nicht „ca. 2 Minuten“. */
 export const VOR_PROFIL = {
   listeTitel: "Ihre Pflegekräfte-Auswahl",
   listeZeile: "Diese Pflegekräfte sind verfügbar und passen zu Ihrer Anfrage",
-  unvollstaendig: "Ihre Angaben sind noch unvollständig",
-  warum: "Beschreiben Sie kurz die Pflegesituation. So verstehen die Pflegekräfte, worauf es bei Ihnen ankommt, und können sich unverbindlich bewerben. Das dauert ca. 2 Minuten.",
+  hinweisTitel: "So finden Sie die richtige Pflegekraft",
+  hinweis: "Vervollständigen Sie Ihre Angaben, damit die Pflegekräfte verstehen, worauf es bei Ihnen ankommt. Das dauert ca. 2 Minuten. Dann laden Sie Ihre Favoriten ein, und alle anderen passenden Pflegekräfte können sich bewerben.",
   knopf: "Pflegesituation vervollständigen",
 } as const;
 
@@ -427,8 +428,8 @@ export function nudge1Mail(k: Kontext, liste: FuenfListe | null): KundenMail {
   const html = `${mVorschau(NUDGE1_VORSCHAU)}
     ${gruss(k)}
     ${n ? `${mp(einstieg, 4)}${liste!.html}` : mp(einstieg)}
-    <p style="margin:0 0 6px;font-size:16px;font-weight:700;line-height:1.4;color:${F.amberInk};">${VOR_PROFIL.unvollstaendig}</p>
-    ${mp(VOR_PROFIL.warum.replace("ca. 2 Minuten", "ca.&nbsp;2&nbsp;Minuten"), 12)}
+    <p style="margin:0 0 6px;font-size:16px;font-weight:700;line-height:1.4;color:${F.ink};">${VOR_PROFIL.hinweisTitel}</p>
+    ${mp(VOR_PROFIL.hinweis.replace("ca. 2 Minuten", "ca.&nbsp;2&nbsp;Minuten"), 12)}
     ${mp(danach, 20)}
     ${mKnopfGruen(url, VOR_PROFIL.knopf, 0, 14)}
     ${mKontakt()}
@@ -437,8 +438,8 @@ export function nudge1Mail(k: Kontext, liste: FuenfListe | null): KundenMail {
 
 ${einstieg}
 
-${n ? `${liste!.text}\n\n` : ""}${VOR_PROFIL.unvollstaendig}
-${VOR_PROFIL.warum}
+${n ? `${liste!.text}\n\n` : ""}${VOR_PROFIL.hinweisTitel}
+${VOR_PROFIL.hinweis}
 
 ${danach}
 

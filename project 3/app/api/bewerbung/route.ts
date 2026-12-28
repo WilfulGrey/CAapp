@@ -1,4 +1,4 @@
-/* Bewerbung annehmen (Registry #218): speichern, Bestätigung in der Sprache des Formulars, Mail ans Team.
+/* Bewerbung annehmen (Registry #219): speichern, Bestätigung in der Sprache des Formulars, Mail ans Team.
  *
  * Erst speichern, dann mailen. Scheitert die Team-Mail, sieht der Bewerber einen Fehler und schickt noch einmal ab;
  * die Kennung aus dem Browser bleibt gleich, verschickt wird dann nur, was noch fehlt. Scheitert nur die

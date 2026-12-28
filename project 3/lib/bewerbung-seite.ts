@@ -1,6 +1,6 @@
 /* HTML der Bewerbungsformulare. Bewusst eine eigene kleine Seite statt einer React-Seite unter app/layout.tsx:
  * dort hängen GTM, Clarity, Werbe-Pixel, Cookie-Leiste und unsere Besucherzählung — Bewerber gehören nicht in die
- * Kundenzahlen, und ohne Tracking braucht die (auch polnische) Seite keine Cookie-Leiste. Registry #218. */
+ * Kundenzahlen, und ohne Tracking braucht die (auch polnische) Seite keine Cookie-Leiste. Registry #219. */
 import type { Frage, Stelle } from './bewerbung';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

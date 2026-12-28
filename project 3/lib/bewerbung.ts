@@ -1,4 +1,4 @@
-/* Bewerbungsformulare aus den Facebook-Anzeigen: Texte, Fragen und Prüfung (Registry #218).
+/* Bewerbungsformulare aus den Facebook-Anzeigen: Texte, Fragen und Prüfung (Registry #219).
  * Wortlaut freigegeben von Martin 28.12.2026. Pur (kein Next/React) — Root-Vitest importiert es direkt. */
 import type { Bewerbung } from './bewerbung-mails';
 
