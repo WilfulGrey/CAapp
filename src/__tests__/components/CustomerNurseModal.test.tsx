@@ -90,6 +90,35 @@ describe('CustomerNurseModal – Aktionen', () => {
     expect(vormerken).toHaveBeenCalledTimes(1);
   });
 
+  it('vor dem Speichern mit weiteren Pflegekräften (Registry #216): Textlink „Weitere Pflegekräfte ansehen“ unter dem Knopf, Taupe statt grün', async () => {
+    const weitere = vi.fn();
+    const vormerken = vi.fn();
+    const r = render(<CustomerNurseModal nurse={nurse} onClose={() => {}} einladenVorSpeichern={vormerken} weitereAnsehen={weitere} />);
+    const link = screen.getByRole('button', { name: 'Weitere Pflegekräfte ansehen' });
+    expect(link.className).toContain('text-pm-taupe-ink');
+    expect(link.className).toContain('underline');
+    expect(link.className).toContain('min-h-[44px]');
+    expect(link.className).not.toMatch(/pm-green|pm-coral/);
+    const knopf = document.querySelector('[data-profil-einladen]') as HTMLElement;
+    expect(knopf.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.click(link);
+    expect(weitere).toHaveBeenCalledTimes(1);
+    expect(vormerken).not.toHaveBeenCalled();
+    r.unmount();
+    // Nur neben „Zur Bewerbung einladen“: nicht beim Knopf ins Formular, nicht nach dem Speichern, nicht bei Bewerbungen.
+    const ohne = [
+      <CustomerNurseModal nurse={nurse} onClose={() => {}} einladenVorSpeichern={vormerken} />,
+      <CustomerNurseModal nurse={nurse} onClose={() => {}} zumFormular={vi.fn()} weitereAnsehen={weitere} />,
+      <CustomerNurseModal nurse={nurse} onClose={() => {}} onInvite={async () => {}} weitereAnsehen={weitere} />,
+      <CustomerNurseModal nurse={nurse} onClose={() => {}} app={{ id: 'a1', nurse, agencyName: '', appliedAt: '', status: 'new', message: '' } as unknown as Application} einladenVorSpeichern={vormerken} weitereAnsehen={weitere} />,
+    ];
+    for (const fenster of ohne) {
+      const f = render(fenster);
+      expect(document.querySelector('[data-profil-weitere]')).toBeNull();
+      f.unmount();
+    }
+  });
+
   it('Rückfall vor dem Speichern (zumFormular): grüner Knopf ins Formular wie bisher, ohne Satz zum Einladen', () => {
     render(<CustomerNurseModal nurse={nurse} onClose={() => {}} zumFormular={vi.fn()} />);
     const knopf = document.querySelector('[data-profil-zum-formular]') as HTMLElement;

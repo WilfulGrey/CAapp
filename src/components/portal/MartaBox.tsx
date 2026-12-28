@@ -91,10 +91,12 @@ export function MartaZeile({ unterzeile, className = '', eng = false, ohneAnrufe
  *  `nurVertrauen` (Prototyp Gebucht-Kontakt 14.10.): nur Siegel und Sterne, ohne „Noch Fragen?" und Personenzeile — für den Fall,
  *  dass Marta mit denselben Knöpfen schon oben auf der Seite steht (Entscheidung 5 offen).
  *  `erreichbar` (Minimal-Einstieg, Registry #147): `false` = außerhalb von 8–20 Uhr, dann Anrufen ausgegraut und darunter
- *  `hinweisAusserhalb`. Ohne Angabe wie bisher. */
-export function MartaBox({ sterne, ohneVertrauen = false, nurVertrauen = false, erreichbar, hinweisAusserhalb, titel = 'Noch Fragen?' }: { sterne: SterneStand | null; ohneVertrauen?: boolean; nurVertrauen?: boolean; erreichbar?: boolean; hinweisAusserhalb?: string; /** Überschrift (Standard „Noch Fragen?“). */ titel?: string }) {
+ *  `hinweisAusserhalb`. Ohne Angabe wie bisher.
+ *  `ohneRahmen` (Registry #216): ohne eigene Karte und ohne Innenabstand, für Marta als Teil einer anderen Karte (Kasten unter
+ *  der Pflegekräfte-Liste); Abstand und Trennlinie gibt der Aufrufer. */
+export function MartaBox({ sterne, ohneVertrauen = false, nurVertrauen = false, ohneRahmen = false, erreichbar, hinweisAusserhalb, titel = 'Noch Fragen?' }: { sterne: SterneStand | null; ohneVertrauen?: boolean; nurVertrauen?: boolean; ohneRahmen?: boolean; erreichbar?: boolean; hinweisAusserhalb?: string; /** Überschrift (Standard „Noch Fragen?“). */ titel?: string }) {
   return (
-    <div className="rounded-card bg-white border border-[#EFEBE4] p-[18px]">
+    <div className={ohneRahmen ? undefined : 'rounded-card bg-white border border-[#EFEBE4] p-[18px]'}>
       {!nurVertrauen && (<>
       <p className="text-[15px] font-bold text-pm-ink">{titel}</p>
       <MartaZeile className="mt-3" unterzeile={<>Ihre Beraterin · {ERREICHBAR}</>} ohneAnrufen={erreichbar === false} />

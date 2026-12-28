@@ -357,16 +357,17 @@ Primundus Deutschland | www.primundus.de`;
 
 // ── 02–06 Die fünf Mails vor dem Profil (Kette nach der Angebotsmail) ──────
 // Fassung 3, Martin 10.12.2026 („MACH“, Registry #198). Der Wortlaut folgt dem Portal
-// (src/components/portal/EinstiegMinimal.tsx): Titel der Liste, Zeile darüber, der Kasten „Ihre
-// Angaben sind noch unvollständig“ und der grüne Knopf „Pflegesituation vervollständigen“ stehen
-// hier wortgleich (src/__tests__/mails/mailsVorProfil.test.ts prüft den Gleichlauf).
+// (src/components/portal/EinstiegMinimal.tsx): Titel der Liste, Zeile darüber und der grüne Knopf
+// „Pflegesituation vervollständigen“ stehen hier wortgleich (src/__tests__/mails/mailsVorProfil.test.ts
+// prüft den Gleichlauf). Der Kasten „Ihre Angaben sind noch unvollständig“ heißt im Portal seit Registry
+// #216 (28.12.2026) „So finden Sie die richtige Pflegekraft“; Mail 1 behält ihren Wortlaut.
 // Ohne Druck (Martin 09.12.2026): keine Frist, keine Verfügbarkeit einzelner Pflegekräfte, kein
 // „es fehlen nur 2 Minuten“. Jede Mail sagt in den ersten Zeilen, wer schreibt und worum es geht
 // (24-Stunden-Pflege, Angebot von Primundus). „Angebot erhalten“ statt „angefragt“, damit der Satz
 // auch für Anfragen über Vergleichsportale stimmt. Mail 4 fragt mit den drei Antwortknöpfen nach,
 // Mail 5 dankt und schließt ab.
 
-/** Wortgleich zu LISTE_TITEL / LISTE_ZEILE / LISTE_UNVOLLSTAENDIG / LISTE_WARUM / LISTE_KNOPF im Portal. */
+/** Wortgleich zu LISTE_TITEL / LISTE_ZEILE / LISTE_KNOPF im Portal; `unvollstaendig` und `warum` nur noch hier (#216). */
 export const VOR_PROFIL = {
   listeTitel: "Ihre Pflegekräfte-Auswahl",
   listeZeile: "Diese Pflegekräfte sind verfügbar und passen zu Ihrer Anfrage",

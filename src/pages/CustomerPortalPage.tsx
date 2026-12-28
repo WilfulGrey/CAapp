@@ -457,6 +457,9 @@ const WEITERE_VORSCHAU: Array<{ nurse: Nurse; caregiverId: number }> = ([
   language: { level: stufe, bars: stufe === 'Gut' ? 3 : 2 }, color: ['#8B7355', '#A18973', '#B5A184', '#6B5444'][i % 4], addedTime: 'heute', isLive: true, gender: 'female' as const,
   history: { assignments: 1 + (i % 4), avgDurationMonths: 2.5 },
 } }));
+// Vorschau: Beispielzahl für „5 von 267“ (Registry #216), weil es hier nur 20 Beispielkräfte gibt. Im echten Portal zählt
+// `pflegekraftAuswahl.mitFoto`.
+const VORSCHAU_MIT_FOTO = 267;
 const PREVIEW_MATCHINGS: Array<{ nurse: Nurse; caregiverId: number }> = [
   { caregiverId: 999010, nurse: { caregiverId: 999010, name: 'Anna Nowak', age: 58, experience: '8 J. Erfahrung', experienceYears: 8, availability: 'sofort verfügbar', availableSoon: true, language: { level: 'Gut', bars: 3 }, color: '#8B7355', addedTime: 'heute', isLive: true, gender: 'female', image: 'https://i.pravatar.cc/200?img=44', history: { assignments: 22, avgDurationMonths: 3.1 } } },
   { caregiverId: 999011, nurse: { caregiverId: 999011, name: 'Ewa Lewandowski', age: 65, experience: '12 J. Erfahrung', experienceYears: 12, availability: 'verfügbar ab 02.06.', availableSoon: true, language: { level: 'Gut', bars: 3 }, color: '#A18973', addedTime: 'gestern', isLive: true, gender: 'female', image: 'https://i.pravatar.cc/200?img=49', history: { assignments: 35, avgDurationMonths: 3.6 } } },
@@ -970,7 +973,8 @@ const CustomerPortalPage: FC = () => {
   useEffect(() => {
     if (listeGemeldet.current || !mmMatchings?.data) return;
     listeGemeldet.current = true;
-    messen('pflegekraefte_geladen', { anzahl: mmMatchings.data.length, dauer_ms: Math.round(performance.now()), vor_speichern: vorSpeichern });
+    // `mit_foto` = die Zahl hinter „5 von 267“ (Registry #216), damit sichtbar bleibt, was Kunden dort lesen.
+    messen('pflegekraefte_geladen', { anzahl: mmMatchings.data.length, mit_foto: pflegekraftAuswahl.mitFoto, dauer_ms: Math.round(performance.now()), vor_speichern: vorSpeichern });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mmMatchings]);
   useEffect(() => {
@@ -2564,7 +2568,10 @@ const CustomerPortalPage: FC = () => {
     // Bis Registry #166 rückte hier die Kraft mit den meisten Einsätzen auf Platz 1. Seitdem steht die Reihenfolge aus
     // rankComparator (Foto, dann Jahre, dann Einsätze) unverändert — Platz 1 ist schon die beste.
     const visibleNurses: VisibleNurse[] = [...pendingNurses, ...weitere];
-    return { allVisible, heldInvites, visibleNurses, nochWeitere, seiten };
+    // Registry #216: „5 von 267“ zählt nur Pflegekräfte mit Foto (Martin 28.12.2026). Mamamia liefert die mit Foto zuerst, sie
+    // liegen also vollständig in den ersten 1000 der Abfrage; ohne Foto wäre die Zahl oft nur diese Grenze.
+    const mitFoto = allePending.filter(({ nurse }) => !!nurse.image).length;
+    return { allVisible, heldInvites, visibleNurses, nochWeitere, seiten, mitFoto };
   })();
 
   // Registry #145, Nachbesserung 2: wer nach dem Speichern wirklich eingeladen wird — die Vorgemerkten, die als offene
@@ -3887,6 +3894,16 @@ const CustomerPortalPage: FC = () => {
   const profilEinladbarVorSpeichern = profilVorSpeichern && profilKennung !== undefined && offeneKartenIds.includes(profilKennung)
     && vormerkPlatzFrei(profilKennung);
 
+  // Die nächsten 5 Zeilen: Link unter der Liste (#164) und „Weitere Pflegekräfte ansehen“ im Profil (#216). null = keine mehr
+  // (höchstens zwei Seiten).
+  const weitereSeiteZeigen = pflegekraftAuswahl.seiten < 2 && pflegekraftAuswahl.nochWeitere > 0
+    ? (quelle?: 'profil') => {
+        const seite = pflegekraftAuswahl.seiten + 1;
+        setWeitereSeiten(seite);
+        messen('weitere_pflegekraefte', { seite, ...(quelle ? { quelle } : {}) });
+      }
+    : null;
+
   // Registry #145: die Vorgemerkten für die Zeile über dem Formular — genau die, die nach dem Speichern eingeladen werden
   // (`vorgemerktEinladbar`, Nachbesserung 2: nie mehr Namen, als eingeladen werden können).
   const vorgemerkteKraefte: VorgemerkteKraft[] = !pflegekraefteZuerst ? [] : vorgemerktEinladbar.flatMap((id) => {
@@ -4224,6 +4241,7 @@ const CustomerPortalPage: FC = () => {
           // Auch bevor die Sitzung steht (Onboard beim Erstbesuch bis ca. 10 s): Platzhalter statt leerer Liste.
           laedt={listeLaedt || (!IS_PREVIEW_ANY && !mmReady && !mmError)}
           zeilen={zeilenVorSpeichern}
+          gesamt={IS_PREVIEW_ANY ? VORSCHAU_MIT_FOTO : pflegekraftAuswahl.mitFoto}
           gehalteneEinladungen={pflegekraftAuswahl.heldInvites}
           vorschlaegeVorhanden={pflegekraftAuswahl.allVisible.length > 0}
           bereitsBearbeitet={bereitsBearbeitet}
@@ -4231,12 +4249,8 @@ const CustomerPortalPage: FC = () => {
           sterne={sterne}
           vorgemerkte={vorgemerkteKraefte}
           onListeZumFormular={zurPflegesituationAus('hauptknopf')}
-          weitereAnzeigen={pflegekraftAuswahl.seiten < 2 && pflegekraftAuswahl.nochWeitere > 0
-            ? { anzahl: Math.min(5, pflegekraftAuswahl.nochWeitere), onClick: () => {
-                const seite = pflegekraftAuswahl.seiten + 1;
-                setWeitereSeiten(seite);
-                messen('weitere_pflegekraefte', { seite });
-              } }
+          weitereAnzeigen={weitereSeiteZeigen
+            ? { anzahl: Math.min(5, pflegekraftAuswahl.nochWeitere), onClick: () => weitereSeiteZeigen() }
             : null}
           onAblaufZumFormular={zurPflegesituationAus('schritte')}
           onKostenAufgeklappt={() => messen('kosten_aufgeklappt')}
@@ -5171,6 +5185,15 @@ const CustomerPortalPage: FC = () => {
             messeEinladen(kraft, 'profil');
             setSelectedNurse(null); setNurseModalApp(null); setNurseMatchIdx(null); setSelectedFromInterestId(null); setNurseModalStufe(false);
             einladungVormerken(id, kraft);
+          } : undefined}
+          // Registry #216 (28.12.2026): wem diese Pflegekraft nicht zusagt, der kommt mit einem Tipp zu den nächsten der Liste statt
+          // nur zurück zu denselben fünf. Gescrollt wird erst nach dem Schließen (das Profil hält die Seite fest) zur ersten
+          // neuen Zeile; sie kommt UNTER den bisherigen dazu, oben verschiebt sich nichts.
+          weitereAnsehen={profilEinladbarVorSpeichern && weitereSeiteZeigen ? () => {
+            const ersteNeue = pflegekraftAuswahl.visibleNurses.length;
+            setSelectedNurse(null); setNurseModalApp(null); setNurseMatchIdx(null); setSelectedFromInterestId(null); setNurseModalStufe(false);
+            weitereSeiteZeigen('profil');
+            setTimeout(() => document.querySelectorAll('#pflegekraefte [data-pflegekraft-zeile]')[ersteNeue]?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
           } : undefined}
           zumFormular={profilVorSpeichern && !profilEinladbarVorSpeichern ? () => {
             setSelectedNurse(null); setNurseModalApp(null); setNurseMatchIdx(null); setSelectedFromInterestId(null); setNurseModalStufe(false);

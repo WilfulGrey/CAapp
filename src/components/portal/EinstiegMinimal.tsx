@@ -25,7 +25,7 @@
 // vervollständigen und Bewerbungen erhalten“.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertCircle, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Info, Phone, UserPlus, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Info, Phone, UserPlus, X } from 'lucide-react';
 import type { Nurse } from '../../types';
 import { formatEuro, type Lead } from '../../lib/supabase';
 import { eigenanteilAus } from '../../lib/angebotZuschuss';
@@ -56,21 +56,34 @@ export const WARUM_TITEL = 'Warum Primundus?';
 /** Unter der Listen-Überschrift (Martin 13.11.2026: „Es muss definitiv irgendwo stehen, diese Pflegekräfte sind verfügbar und
  *  passen zu ihrer Auswahl“). „Anfrage“ statt „Angaben“: im Portal filtert nur die Deutsch-Stufe. Nur über einer Liste mit Zeilen. */
 export const LISTE_ZEILE = 'Diese Pflegekräfte sind verfügbar und passen zu Ihrer Anfrage.';
-/** Kasten unter der Liste (Registry #163, 14.11.2026, Martin: „Im Portal fehlt der Text und Button unter den PKs“, Bild „Neu, ganze
- *  Seite“ vom 13.11. vormittags): Hinweis, Satz und Knopf wie dort, der Knopf jetzt grün wie alle anderen. Der Satz stand
- *  seit #162 über dem Formular und steht jetzt nur noch hier. */
-export const LISTE_UNVOLLSTAENDIG = 'Ihre Angaben sind noch unvollständig';
-export const LISTE_WARUM = 'Beschreiben Sie kurz die Pflegesituation. So verstehen die Pflegekräfte, worauf es bei Ihnen ankommt, und können sich unverbindlich bewerben. Das dauert ca. 2 Minuten.';
+/** Ab so vielen passenden Pflegekräften mit Foto steht neben der Überschrift „5 von 267“ (Registry #216, 28.12.2026, Martin:
+ *  „dass dort irgendwie … 5 von 267 … wir finden die passende“). Darunter nur die Zahl der gezeigten: „5 von 7“ hieße, dass
+ *  kaum noch jemand kommt. */
+export const LISTE_GESAMT_AB = 20;
+/** Zahl neben der Überschrift. `gesamt` = passende, offene Pflegekräfte MIT Foto (Martin 28.12.: „Ja, du kannst das machen mit
+ *  dem Foto“). Ohne die Foto-Regel stünde bei zwei von drei Kunden „5 von 1000“, und das ist nur die Grenze der Abfrage. */
+export const listeZahl = (gezeigt: number, gesamt: number) =>
+  (gesamt >= LISTE_GESAMT_AB && gesamt > gezeigt ? `${gezeigt} von ${gesamt}` : String(gezeigt));
+/** Kasten unter der Liste (Registry #163, 14.11.2026, Martin: „Im Portal fehlt der Text und Button unter den PKs“). Wortlaut seit
+ *  Registry #216 von Martin (28.12.2026, diktiert): „nicht … so finden wir die richtige Pflegekraft, sondern so finden Sie die
+ *  richtige Pflegekraft. Vervollständigen kurz die Angaben, dann laden Sie Ihre Favoriten ein und alle anderen Passenden
+ *  können sich bei Ihnen bewerben.“ Vorher „Ihre Angaben sind noch unvollständig“ mit Warnzeichen; Mail 1 (+4 h) sagt das
+ *  weiter so (kundenMails.ts, VOR_PROFIL). */
+export const LISTE_HINWEIS_TITEL = 'So finden Sie die richtige Pflegekraft';
+export const LISTE_HINWEIS = 'Vervollständigen Sie kurz Ihre Angaben. Dann laden Sie Ihre Favoriten ein, und alle anderen passenden Pflegekräfte können sich bei Ihnen bewerben.';
 export const LISTE_KNOPF = 'Pflegesituation vervollständigen';
+/** Kleine Zeile unter dem Knopf (Registry #216). */
+export const LISTE_KNOPF_ZEILE = 'Kostenfrei und unverbindlich, ca.\u00a02\u00a0Minuten';
 /** ENTWURF 14.11.2026 (Martin: „weitere PKs anzuzeigen mit Textlink unter der letzten“): Textlink unter der letzten Zeile,
  *  höchstens zweimal, je 5 weitere; danach steht direkt unter der Liste nur noch der Kasten. */
 export const weitereText = (anzahl: number) => (anzahl === 1 ? '1 weitere Pflegekraft anzeigen' : `${anzahl} weitere Pflegekräfte anzeigen`);
-/** Titel des Marta-Kastens unter dem Formular (13.11.2026, Martin: „Anbieten von Beratung“). */
+/** Titel der Beratung durch Marta (13.11.2026, Martin: „Anbieten von Beratung“); seit Registry #216 direkt unter dem Knopf in
+ *  der Karte der Liste, ohne Liste wie bisher unter dem Formular. */
 export const MARTA_BERATUNG_TITEL = 'Lieber persönlich beraten lassen?';
 /** Kopf über der Formularkarte (13.11.2026, Martin: „ob das formular als popup kommen müsste und wenn nicht, dann besser
  *  sichtbar als formular“, „Titel nicht doppeln“, „Pflegesituation vervollständigen finde ich ganz gut … der Text … passt“):
  *  Formular offen direkt unter der Liste wie in der guten Phase, Titel auf dem Seitengrund über der Karte. Der Satz darunter
- *  steht seit 14.11. im Kasten unter der Liste (LISTE_WARUM), sonst stünde er zweimal untereinander. */
+ *  steht seit 14.11. im Kasten unter der Liste (LISTE_HINWEIS), sonst stünde er zweimal untereinander. */
 export function formularKopf(): { titel: string; zeile: string; aussen: boolean } {
   return { titel: FORMULAR_TITEL, aussen: true, zeile: '' };
 }
@@ -383,7 +396,9 @@ export function PflegekraftZeile({ nurse, vorgemerkt, onNurseClick, einladen }: 
   const mitEinladen = Boolean(einladen);
   const knopfDaneben = mitEinladen && !vorgemerkt;
   return (
-    <li className={`${mitEinladen ? 'relative ' : ''}border-t border-pm-line-soft`} data-pflegekraft-zeile={nurse.caregiverId} data-vorgemerkt={vorgemerkt || undefined}>
+    // `scroll-mt`: Der Sprung aus dem Profil („Weitere Pflegekräfte ansehen“, Registry #216) endet unter der Navigationsleiste
+    // (52 px), nicht dahinter.
+    <li className={`${mitEinladen ? 'relative ' : ''}scroll-mt-[52px] border-t border-pm-line-soft`} data-pflegekraft-zeile={nurse.caregiverId} data-vorgemerkt={vorgemerkt || undefined}>
       <button type="button" onClick={onNurseClick} className={`${FOKUS} focus-visible:outline-offset-[-3px] group flex w-full ${mitEinladen ? 'items-start' : 'items-center'} gap-4 px-4 py-4 text-left hover:bg-pm-paper`}>
         {nurse.image ? (
           <img src={nurse.image} alt="" className={`${KRAFT_FOTO} ${KRAFT_FOTO_BILD}`} />
@@ -698,10 +713,23 @@ export function AblaufGutePhase({ onZumFormular, ab = 0, onEinladen }: { onZumFo
   );
 }
 
+/** Ist das Element im Bild? Über einen Ref-Rückruf statt `useRef`, weil Marta in der Liste erst nach dem Laden dazukommt. */
+function useImBild<T extends Element>() {
+  const [element, setElement] = useState<T | null>(null);
+  const [imBild, setImBild] = useState(false);
+  useEffect(() => {
+    if (!element || typeof IntersectionObserver === 'undefined') { setImBild(false); return; }
+    const beobachter = new IntersectionObserver(([e]) => setImBild(e.isIntersecting));
+    beobachter.observe(element);
+    return () => beobachter.disconnect();
+  }, [element]);
+  return [setElement, imBild] as const;
+}
+
 // ── Die Seite vor dem Speichern: Minimal ──────────────────────────────────────────────────────────────────────────────
 export function EinstiegMinimal({
   anrede, lead, onBestpreis, heimEigenanteil, heimQuelle,
-  laedt, zeilen, gehalteneEinladungen, vorschlaegeVorhanden, bereitsBearbeitet, formular, sterne, vorgemerkte,
+  laedt, zeilen, gesamt = 0, gehalteneEinladungen, vorschlaegeVorhanden, bereitsBearbeitet, formular, sterne, vorgemerkte,
   onListeZumFormular, onAblaufZumFormular, onKostenAufgeklappt, onFaqGeoeffnet, weitereAnzeigen,
 }: {
   /** Anrede für „Guten Tag, …“ (customerSalutation), ohne Anrede nur „Guten Tag“. */
@@ -714,6 +742,8 @@ export function EinstiegMinimal({
   laedt: boolean;
   /** Die sichtbaren Pflegekräfte als `PflegekraftZeile` (Empfehlung zuerst, wie die Karten). */
   zeilen: ReactNode[];
+  /** Registry #216: alle passenden, offenen Pflegekräfte mit Foto, für „5 von 267“ neben der Überschrift (`listeZahl`). */
+  gesamt?: number;
   gehalteneEinladungen: number;
   vorschlaegeVorhanden: boolean;
   bereitsBearbeitet: ReactNode;
@@ -741,16 +771,10 @@ export function EinstiegMinimal({
     beobachter.observe(ziel);
     return () => beobachter.disconnect();
   }, []);
-  // Marta-Kasten im Bild → Reiter weg (sonst steht Marta am Seitenende doppelt).
-  const martaKasten = useRef<HTMLDivElement>(null);
-  const [kastenImBild, setKastenImBild] = useState(false);
-  useEffect(() => {
-    const ziel = martaKasten.current;
-    if (!ziel || typeof IntersectionObserver === 'undefined') return;
-    const beobachter = new IntersectionObserver(([e]) => setKastenImBild(e.isIntersecting));
-    beobachter.observe(ziel);
-    return () => beobachter.disconnect();
-  }, []);
+  // Marta-Kasten im Bild → Reiter weg (sonst steht Marta doppelt da: am Seitenende und seit Registry #216 unter der Liste, wo
+  // der Reiter sonst über ihrem WhatsApp-Knopf läge).
+  const [martaUnten, martaUntenImBild] = useImBild<HTMLDivElement>();
+  const [martaListe, martaListeImBild] = useImBild<HTMLDivElement>();
   // Marta erreichbar (täglich 8–20 Uhr deutscher Zeit)? Jede Minute neu, damit eine offene Seite um 20 Uhr umspringt.
   const [erreichbar, setErreichbar] = useState(() => istErreichbar());
   useEffect(() => {
@@ -759,6 +783,8 @@ export function EinstiegMinimal({
   }, []);
   const anzahl = zeilen.length;
   const leer = !laedt && anzahl === 0;
+  // Kasten unter der Liste nur, wenn Zeilen da sind; Marta steht dann darin, sonst (Liste lädt oder ist leer) unter dem Formular.
+  const mitKasten = !laedt && anzahl > 0 && !!onListeZumFormular;
   const hinweis = (titel: string, text: string) => (
     <div className="border-t border-pm-line-soft px-5 pt-4 pb-5 text-center">
       <p className="text-[15px] font-semibold mb-1 text-pm-ink">{titel}</p>
@@ -781,10 +807,12 @@ export function EinstiegMinimal({
         {/* id = Sprungziel des Mail-Deeplinks `goto=matches`. Ohne Vorschläge (und ohne Hinweis) entfällt der Abschnitt. */}
         {!(leer && gehalteneEinladungen === 0 && !vorschlaegeVorhanden) && (
           <section id="pflegekraefte" style={{ scrollMarginTop: 96 }} aria-labelledby="pflegekraefte-titel" className={`${KARTE} mt-3 overflow-hidden`}>
-            <h2 id="pflegekraefte-titel" className="flex items-center gap-2 px-4 pt-3.5 pb-2.5 text-[18px] font-semibold leading-6 text-pm-ink">
+            {/* Auch „15 von 267“ passt ab 360 px neben die Überschrift (unter 390 px dafür etwas enger), sonst spränge die Liste
+                beim Tipp auf „weitere“. Nur am kleinsten Handy (320 px) steht die Zahl von Anfang an darunter. */}
+            <h2 id="pflegekraefte-titel" className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-3.5 pb-2.5 text-[18px] font-semibold leading-6 text-pm-ink max-[389px]:gap-x-1.5 max-[374px]:gap-x-1">
               {LISTE_TITEL}
               {!laedt && anzahl > 0 && (
-                <span className="rounded-full bg-pm-grund px-2 py-px text-[13px] font-semibold leading-5 tabular-nums text-pm-muted">{anzahl}</span>
+                <span className="whitespace-nowrap rounded-full bg-pm-grund px-2 py-px text-[13px] font-semibold leading-5 tabular-nums text-pm-muted max-[389px]:px-1.5 max-[389px]:text-[12px]" data-liste-zahl>{listeZahl(anzahl, gesamt)}</span>
               )}
             </h2>
             {(laedt || anzahl > 0) && <p className="-mt-1 px-4 pb-3.5 text-[15px] leading-5 text-pm-muted" data-liste-zeile>{LISTE_ZEILE}</p>}
@@ -808,15 +836,14 @@ export function EinstiegMinimal({
                     <ChevronDown className="h-[18px] w-[18px] flex-none" strokeWidth={2.5} aria-hidden="true" />
                   </button>
                 )}
-                {/* Registry #163, 14.11.2026 (Martin: „Im Portal fehlt der Text und Button unter den PKs“): wie im Bild vom 13.11.
-                    vormittags, Knopf grün über die ganze Breite, Pfeil nach unten (das Formular steht direkt darunter). */}
-                {onListeZumFormular && (
+                {/* Registry #163, 14.11.2026 (Martin: „Im Portal fehlt der Text und Button unter den PKs“): Knopf grün über die ganze
+                    Breite, Pfeil nach unten (das Formular steht direkt darunter). Registry #216 (28.12.2026, Martin: „die gucken sich
+                    die Pflegekräfte manchmal an und denken: ‚Oh, die passen vielleicht alle gar nicht‘“): Überschrift wie die der
+                    Liste statt orangem Warnhinweis, kleine Zeile unter dem Knopf, darunter Marta. */}
+                {mitKasten && (
                   <div className="border-t border-pm-line-soft px-4 pt-5 pb-5" data-liste-knopf>
-                    <p className="flex items-center gap-2 text-[16px] font-semibold leading-[22px] text-pm-amber-ink" data-liste-unvollstaendig>
-                      <AlertCircle className="h-5 w-5 flex-none text-pm-amber" strokeWidth={2.25} aria-hidden="true" />
-                      {LISTE_UNVOLLSTAENDIG}
-                    </p>
-                    <p className="mt-2 text-[16px] leading-[22px] text-pm-ink" data-liste-warum>{LISTE_WARUM}</p>
+                    <h3 className="text-[18px] font-semibold leading-6 text-pm-ink max-[374px]:text-[17px]" data-liste-hinweis-titel>{LISTE_HINWEIS_TITEL}</h3>
+                    <p className="mt-2 text-[16px] leading-[22px] text-pm-ink" data-liste-hinweis>{LISTE_HINWEIS}</p>
                     <button
                       type="button"
                       onClick={onListeZumFormular}
@@ -825,6 +852,13 @@ export function EinstiegMinimal({
                       <span className="whitespace-nowrap">{LISTE_KNOPF}</span>
                       <ArrowDown className="h-[18px] w-[18px] flex-none max-[339px]:hidden" strokeWidth={2.5} aria-hidden="true" />
                     </button>
+                    <p className="mt-2.5 text-center text-[14px] leading-5 text-pm-muted" data-liste-knopf-zeile>{LISTE_KNOPF_ZEILE}</p>
+                  </div>
+                )}
+                {/* Registry #216 (Martin: „oder kontaktieren uns“): der Standard-Baustein von unter dem Formular, hier Teil der Karte. */}
+                {mitKasten && (
+                  <div ref={martaListe} className="border-t border-pm-line-soft px-4 pt-4 pb-5" data-marta-beratung>
+                    <MartaBox sterne={sterne} erreichbar={erreichbar} hinweisAusserhalb={AUSSERHALB_ZEITEN} ohneVertrauen ohneRahmen titel={MARTA_BERATUNG_TITEL} />
                   </div>
                 )}
               </>
@@ -843,10 +877,13 @@ export function EinstiegMinimal({
         {bereitsBearbeitet && <div className="pt-6">{bereitsBearbeitet}</div>}
         <AbschnittPflegesituation vorgemerkte={vorgemerkte} formular={formular} schlicht />
         {/* Martin 13.11.2026: „einen Marta-Kasten … mit Anbieten von Beratung und dann Schreiben, Anrufen“ (Standard-Baustein
-            MartaBox, ohne Siegel und Sterne, die stehen schon im Kopf), darunter „So geht es weiter“ wie in der guten Phase. */}
-        <div className="pt-2" data-marta-beratung>
-          <MartaBox sterne={sterne} erreichbar={erreichbar} hinweisAusserhalb={AUSSERHALB_ZEITEN} ohneVertrauen titel={MARTA_BERATUNG_TITEL} />
-        </div>
+            MartaBox, ohne Siegel und Sterne, die stehen schon im Kopf), darunter „So geht es weiter“ wie in der guten Phase.
+            Seit Registry #216 steht er oben in der Karte der Liste; hier nur noch, solange es dort keinen Kasten gibt. */}
+        {!mitKasten && (
+          <div className="pt-2" data-marta-beratung>
+            <MartaBox sterne={sterne} erreichbar={erreichbar} hinweisAusserhalb={AUSSERHALB_ZEITEN} ohneVertrauen titel={MARTA_BERATUNG_TITEL} />
+          </div>
+        )}
         <div className="pt-2"><AblaufGutePhase onZumFormular={onAblaufZumFormular} /></div>
       </div>
 
@@ -855,13 +892,13 @@ export function EinstiegMinimal({
         <div className="pt-6">
           <FaqListe ruhig karte minimal onFrageGeoeffnet={onFaqGeoeffnet} />
         </div>
-        <div className="pt-4" ref={martaKasten}>
+        <div className="pt-4" ref={martaUnten}>
           <MartaBox sterne={sterne} erreichbar={erreichbar} hinweisAusserhalb={AUSSERHALB_ZEITEN} />
         </div>
       </div>
       {/* Martas Reiter: eigener Sticky-Anker über die ganze Seite (rechter Rand), im Formular eingeklappt, weg beim Marta-Kasten. */}
       <div className="sticky bottom-0 z-20 h-0" data-reiter-anker>
-        <KontaktReiter eingeklappt={formularImBild} erreichbar={erreichbar} sterne={sterne} verborgen={kastenImBild} />
+        <KontaktReiter eingeklappt={formularImBild} erreichbar={erreichbar} sterne={sterne} verborgen={martaUntenImBild || martaListeImBild} />
       </div>
     </div>
   );
