@@ -363,6 +363,7 @@ export const CustomerNurseModal: FC<{
                     </button>
                   </p>
                 )}
+                {nurse.caregiverId != null && <p className="mt-1 text-[15px] leading-[22px] text-pm-muted">Profil-Nr. {nurse.caregiverId}</p>}
               </div>
             </div>
 
