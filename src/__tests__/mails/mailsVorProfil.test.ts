@@ -4,8 +4,6 @@ import { resolve } from 'node:path';
 import {
   LISTE_KNOPF,
   LISTE_TITEL,
-  LISTE_UNVOLLSTAENDIG,
-  LISTE_WARUM,
   LISTE_ZEILE,
 } from '../../components/portal/EinstiegMinimal';
 
@@ -13,6 +11,8 @@ import {
 // Die Edge-Funktion kann nicht aus src/ importieren, deshalb stehen die Texte dort noch einmal
 // (VOR_PROFIL in kundenMails.ts). Dieser Test hält beide Stellen gleich: Wer den Text im Portal
 // ändert, ändert ihn auch in der Mail.
+// Ausnahme seit Registry #216 (28.12.2026): Der Kasten im Portal heißt „So finden Sie die richtige Pflegekraft“,
+// Mail 1 sagt weiter „Ihre Angaben sind noch unvollständig“. Martin hat nur das Portal freigegeben.
 
 const mailDatei = (datei: string) =>
   readFileSync(resolve(__dirname, '../../../project 3/supabase/functions/send-scheduled-emails', datei), 'utf8');
@@ -21,17 +21,18 @@ const portalDatei = (datei: string) => readFileSync(resolve(__dirname, '../../co
 describe('Mails vor dem Profil: Wortlaut wie im Portal', () => {
   const mails = mailDatei('kundenMails.ts');
 
-  it('Titel der Liste, Zeile darüber, Kasten und Knopf stehen wortgleich in der Mail', () => {
+  it('Titel der Liste, Zeile darüber und Knopf stehen wortgleich in der Mail', () => {
     expect(mails).toContain(`listeTitel: "${LISTE_TITEL}"`);
     // In der Mail endet die Zeile mit einem Doppelpunkt, weil die Liste direkt folgt.
     expect(LISTE_ZEILE.endsWith('.')).toBe(true);
     expect(mails).toContain(`listeZeile: "${LISTE_ZEILE.slice(0, -1)}"`);
-    expect(mails).toContain(`unvollstaendig: "${LISTE_UNVOLLSTAENDIG}"`);
-    // Das Portal schützt „ca. 2 Minuten“ mit festen Leerzeichen vor dem Umbruch; die Mail tut das im HTML (&nbsp;).
-    expect(LISTE_WARUM).toContain('ca.\u00a02\u00a0Minuten');
-    expect(mails).toContain(`warum: "${LISTE_WARUM.replace(/\u00a0/g, ' ')}"`);
-    expect(mails).toContain('"ca.&nbsp;2&nbsp;Minuten"');
     expect(mails).toContain(`knopf: "${LISTE_KNOPF}"`);
+  });
+
+  it('der Kasten in Mail 1 behält seinen freigegebenen Wortlaut (Registry #198), auch wenn das Portal seit #216 anders spricht', () => {
+    expect(mails).toContain('unvollstaendig: "Ihre Angaben sind noch unvollständig"');
+    expect(mails).toContain('warum: "Beschreiben Sie kurz die Pflegesituation. So verstehen die Pflegekräfte, worauf es bei Ihnen ankommt, und können sich unverbindlich bewerben. Das dauert ca. 2 Minuten."');
+    expect(mails).toContain('"ca.&nbsp;2&nbsp;Minuten"');
   });
 
   it('die Haken der Mail „Unverbindlich“ stammen aus dem Portal', () => {

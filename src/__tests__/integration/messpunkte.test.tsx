@@ -48,6 +48,8 @@ const ERLAUBTE_FELDER = [
   'tipp', 'im_bild', 'versuch', 'ergebnis', 'fehler_art', 'dauer_ms', 'art', 'sekunden', 'formular_offen', 'name', 'text', 'quelle_laden', 'anzahl',
   // Pflegekräfte zuerst (Registry #145): Zahl der angekommenen Einladungen.
   'ok',
+  // „5 von 267“ (Registry #216): passende Pflegekräfte mit Foto, nur eine Zahl.
+  'mit_foto',
 ];
 // Lesende Aufrufe der Seite (Ereignisse für die Karten, Sterne) — hier ohne Inhalt.
 const lesen = [

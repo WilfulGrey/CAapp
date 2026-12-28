@@ -4,9 +4,10 @@
 // Button unter den PKs … einladen zur Bewerbung … Dann Popup, wenn Daten noch fehlen“):
 //   - Reihenfolge: Kopf mit Testsieger statt „Hilfe“ → „Guten Tag, …“ klein → Titel „Ihr Preis für die Betreuung zu Hause“
 //     → Preiskarte mit „Warum Primundus?“ über den Punkten → „Ihre Pflegekräfte-Auswahl“ mit Anzahl und Satz, Zeilen ohne
-//     Preis und ohne Knopf, darunter der Kasten „Ihre Angaben sind noch unvollständig“ mit Satz und grünem Knopf →
-//     Pflegesituation (Titel über der Karte, „Betreuung für 1 Person“ oben in der Karte) → Marta „Lieber persönlich beraten
-//     lassen?“ → So geht es weiter → Fragen → Marta „Noch Fragen?“; dazu der Kontakt-Reiter rechts (Panel: Anrufen, WhatsApp)
+//     Preis und ohne Knopf, darunter der Kasten „So finden Sie die richtige Pflegekraft“ mit Satz, grünem Knopf und kleiner
+//     Zeile, darin Marta „Lieber persönlich beraten lassen?“ (Registry #216, 28.12.2026) → Pflegesituation (Titel über der
+//     Karte, „Betreuung für 1 Person“ oben in der Karte) → So geht es weiter → Fragen → Marta „Noch Fragen?“; dazu der
+//     Kontakt-Reiter rechts (Panel: Anrufen, WhatsApp)
 //   - kein fester Knopf, nirgends ein Knopf „Bewerbungen erhalten“ vor dem Speichern
 //   - Platzhalterzeilen ohne Text und ohne Knopf, solange die Liste lädt (auch ohne Kasten)
 //   - Einladen über das Profil: „Zur Bewerbung einladen“ öffnet das Fenster „{Name} einladen“ (#145) und merkt vor; die Zeile
@@ -16,7 +17,7 @@
 //     `einladen_fenster`; „Zur Bewerbung einladen“ als `einladen_getippt` (Quelle `profil`) und `einladung_vorgemerkt`;
 //     „Details“ als `kosten_aufgeklappt`, Profil wie die Karte (`profil_geoeffnet`, Quelle `karte`)
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { server } from '../../../test/mocks/server';
 import { http, HttpResponse } from 'msw';
@@ -24,7 +25,8 @@ import { defaultHandlers, defaultLead, sampleCaregiver, sampleCustomer, sampleMa
 import { vormerkSchluessel } from '../../lib/vormerkungen';
 import {
   ABLAUF_GUTE_PHASE, EinstiegMinimal, FEST_TITEL, FEST_ZEILE, FORMULAR_TITEL, KOPF_PUNKTE, KOPF_TITEL, LISTE_KNOPF, LISTE_TITEL,
-  LISTE_UNVOLLSTAENDIG, LISTE_WARUM, LISTE_ZEILE, MARTA_BERATUNG_TITEL, WARUM_TITEL, formularKopf, zeilenFakten,
+  LISTE_GESAMT_AB, LISTE_HINWEIS, LISTE_HINWEIS_TITEL, LISTE_KNOPF_ZEILE, LISTE_ZEILE, MARTA_BERATUNG_TITEL, WARUM_TITEL, formularKopf, listeZahl,
+  zeilenFakten,
 } from '../../components/portal/EinstiegMinimal';
 import { FAQ_MINIMAL } from '../../components/portal/FaqListe';
 import type { Nurse } from '../../types';
@@ -105,9 +107,8 @@ const vollerEntwurf = (token: string) => localStorage.setItem(`patient_${token}`
 type Meldung = { token?: string; event?: string; metadata?: Record<string, unknown>; notify?: boolean };
 /** Der frühere feste Knopf (bis 13.11.2026). Vor dem Speichern darf es ihn nirgends mehr geben. */
 const HAUPTKNOPF = /^Bewerbungen erhalten/;
-/** Satz im Kasten unter der Liste (Registry #163; bis dahin über der Formularkarte mit „die Situation“), „ca. 2 Minuten“ mit
- *  geschützten Leerzeichen. */
-const LISTE_SATZ = 'Beschreiben Sie kurz die Pflegesituation. So verstehen die Pflegekräfte, worauf es bei Ihnen ankommt, und können sich unverbindlich bewerben. Das dauert ca.\u00a02\u00a0Minuten.';
+/** Satz im Kasten unter der Liste (Registry #163), Wortlaut seit Registry #216 von Martin (28.12.2026, diktiert). */
+const LISTE_SATZ = 'Vervollständigen Sie kurz Ihre Angaben. Dann laden Sie Ihre Favoriten ein, und alle anderen passenden Pflegekräfte können sich bei Ihnen bewerben.';
 const NBSP = '\u00a0';
 /** Tipp auf eine feste, preisrelevante Angabe. */
 const PREIS_SATZ = 'Diese Angabe bestimmt den Preis. Ändern kann sie Ihre Beraterin, dann schicken wir Ihnen ein neues Angebot.';
@@ -235,18 +236,22 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
       expect(pfeil).toHaveAttribute('aria-hidden', 'true');
     }
     expect(screen.queryAllByRole('button', { name: /Einladen|Eingeladen/ })).toHaveLength(0);
-    // Unter der Liste der Kasten (Registry #163, Martin 14.11.: „Im Portal fehlt der Text und Button unter den PKs“; wie im Bild
-    // vom 13.11. vormittags): Hinweis mit Zeichen, Satz, EIN grüner Knopf mit Pfeil nach unten. Im Abschnitt also drei Knöpfe.
+    // Unter der Liste der Kasten (Registry #163, Martin 14.11.: „Im Portal fehlt der Text und Button unter den PKs“; Wortlaut
+    // seit Registry #216 von Martin, 28.12.2026): Überschrift wie die der Liste, Satz, EIN grüner Knopf mit Pfeil nach unten,
+    // kleine Zeile. Kein Warnhinweis und kein Warnzeichen mehr. Im Abschnitt also drei Knöpfe.
     const kasten = abschnitt.querySelector('[data-liste-knopf]') as HTMLElement;
-    const unvollstaendig = kasten.querySelector('[data-liste-unvollstaendig]') as HTMLElement;
-    expect(unvollstaendig.textContent).toBe('Ihre Angaben sind noch unvollständig');
-    expect(LISTE_UNVOLLSTAENDIG).toBe(unvollstaendig.textContent);
-    expect(unvollstaendig.className).toContain('text-pm-amber-ink');
-    expect(unvollstaendig.querySelector('svg')!.getAttribute('class')).toContain('lucide-alert-circle');
-    expect(unvollstaendig.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
-    const kastenSatz = kasten.querySelector('[data-liste-warum]') as HTMLElement;
+    const hinweisTitel = within(kasten).getByRole('heading', { level: 3 });
+    expect(hinweisTitel.textContent).toBe('So finden Sie die richtige Pflegekraft');
+    expect(LISTE_HINWEIS_TITEL).toBe(hinweisTitel.textContent);
+    expect(hinweisTitel.className).toContain('text-pm-ink');
+    expect(hinweisTitel.querySelector('svg')).toBeNull();
+    expect(document.body.textContent).not.toContain('noch unvollständig');
+    const kastenSatz = kasten.querySelector('[data-liste-hinweis]') as HTMLElement;
     expect(kastenSatz.textContent).toBe(LISTE_SATZ);
-    expect(LISTE_WARUM).toBe(LISTE_SATZ);
+    expect(LISTE_HINWEIS).toBe(LISTE_SATZ);
+    const kastenZeile = kasten.querySelector('[data-liste-knopf-zeile]') as HTMLElement;
+    expect(kastenZeile.textContent).toBe('Kostenfrei und unverbindlich, ca.\u00a02\u00a0Minuten');
+    expect(LISTE_KNOPF_ZEILE).toBe(kastenZeile.textContent);
     const kastenKnopf = within(kasten).getByRole('button');
     expect(kastenKnopf.textContent).toBe('Pflegesituation vervollständigen');
     expect(LISTE_KNOPF).toBe(kastenKnopf.textContent);
@@ -296,8 +301,8 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
     expect(FORMULAR_TITEL).toBe('Pflegesituation vervollständigen');
     expect(screen.getAllByRole('heading', { name: 'Pflegesituation vervollständigen' })).toHaveLength(1);
     expect(formularKopfAussen.querySelector('p')).toBeNull();
-    expect(formularKopfAussen.textContent).not.toMatch(/Beschreiben Sie kurz/);
-    expect(document.body.textContent!.split('Beschreiben Sie kurz die Pflegesituation. So verstehen')).toHaveLength(2);
+    expect(formularKopfAussen.textContent).not.toMatch(/Vervollständigen Sie kurz/);
+    expect(document.body.textContent!.split('Vervollständigen Sie kurz Ihre Angaben.')).toHaveLength(2);
     expect(formularKopf()).toEqual({ titel: FORMULAR_TITEL, zeile: '', aussen: true });
     expect(within(pflegesituation).queryByText('Für Ihre Bewerbungen')).toBeNull();
     expect(screen.queryByText(/Danach können Sie Pflegekräfte einladen/)).toBeNull();
@@ -336,10 +341,14 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
     // unterteilt“).
     expect((formKarte.querySelector('[data-field="geschlecht"]')!.parentElement as HTMLElement).className).toContain('[&_[data-field]]:border-t-0');
 
-    // Unter der Karte: Speicherhinweis, Marta mit Beratung (ohne Siegel und Sterne, die stehen im Kopf), So geht es weiter
-    // wie in der guten Phase, Fragen, Marta.
+    // Unter der Karte: Speicherhinweis, So geht es weiter wie in der guten Phase, Fragen, Marta.
     const gespeichert = screen.getByText('Ihre Eingaben bleiben auf diesem Gerät gespeichert.');
-    const martaBeratung = document.querySelector('[data-marta-beratung]') as HTMLElement;
+    // Marta mit Beratung genau einmal, seit Registry #216 in der Karte der Liste direkt unter dem Knopf (ohne eigenen Rahmen,
+    // ohne Siegel und Sterne, die stehen im Kopf).
+    expect(document.querySelectorAll('[data-marta-beratung]')).toHaveLength(1);
+    const martaBeratung = abschnitt.querySelector('[data-marta-beratung]') as HTMLElement;
+    expect(kasten.nextElementSibling).toBe(martaBeratung);
+    expect((martaBeratung.firstElementChild as HTMLElement).className).toBe('');
     expect(within(martaBeratung).getByText('Lieber persönlich beraten lassen?')).toBeInTheDocument();
     expect(MARTA_BERATUNG_TITEL).toBe('Lieber persönlich beraten lassen?');
     expect(within(martaBeratung).queryByAltText('Testsieger DIE WELT')).toBeNull();
@@ -352,8 +361,8 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
     const fragen = screen.getByRole('heading', { level: 2, name: 'Häufige Fragen' });
     const marta = screen.getByText('Noch Fragen?');
     const reihe = [
-      gruss, h1, karte, preis, warum, garantie, vertrauen, abschnitt, listeZeile, erste, zweite, kasten, unvollstaendig, kastenSatz,
-      kastenKnopf, pflegesituation, formularKopfAussen, formKarte, personen, schritt, formKnopf, gespeichert, martaBeratung, soGehts, fragen, marta,
+      gruss, h1, karte, preis, warum, garantie, vertrauen, abschnitt, listeZeile, erste, zweite, kasten, hinweisTitel, kastenSatz,
+      kastenKnopf, kastenZeile, martaBeratung, pflegesituation, formularKopfAussen, formKarte, personen, schritt, formKnopf, gespeichert, soGehts, fragen, marta,
     ];
     for (let i = 1; i < reihe.length; i++) expect(davor(reihe[i - 1], reihe[i])).toBe(true);
     // Wortlaut-Regeln: nie „Betreuungskräfte“, nie „vermitteln“.
@@ -394,11 +403,18 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
     expect(screen.queryByRole('button', { name: HAUPTKNOPF })).toBeNull();
     expect(abschnitt.querySelectorAll('button')).toHaveLength(0);
     expect(zeilen()).toHaveLength(0);
+    // Solange es keinen Kasten gibt, steht Martas Beratung wie bisher unter dem Formular (Registry #216), genau einmal.
+    const beratung = () => [...document.querySelectorAll('[data-marta-beratung]')] as HTMLElement[];
+    expect(beratung()).toHaveLength(1);
+    expect(abschnitt.contains(beratung()[0])).toBe(false);
+    expect(davor(document.getElementById('patientendaten')!, beratung()[0])).toBe(true);
 
     freigeben();
     await waitFor(() => expect(zeilen()).toHaveLength(2), { timeout: 5000 });
     expect(platzhalter()).toHaveLength(0);
     expect(within(abschnitt).getByRole('heading', { level: 2 }).textContent).toBe('Ihre Pflegekräfte-Auswahl2');
+    expect(beratung()).toHaveLength(1);
+    expect(abschnitt.contains(beratung()[0])).toBe(true);
   }, 20_000);
 
   it('Zeilen ohne Preis und ohne Knopf; das Profil lädt mit „Zur Bewerbung einladen“ ein: Fenster „{Name} einladen“ (#145), „Später“, grün „Eingeladen“ in der Zeile, Vormerkzeile über dem Formular, der Fenster-Knopf führt ins Formular; vor dem Speichern niemand eingeladen', async () => {
@@ -940,6 +956,75 @@ describe('zeilenFakten (Registry #147)', () => {
     expect(zeilenFakten(kraft(0, 'Gut'))).toEqual(['Deutsch Gut']);
     expect(zeilenFakten(kraft(4, '—'))).toEqual(['4 Jahre Erfahrung']);
     expect(zeilenFakten(kraft(0, ''))).toEqual([]);
+  });
+});
+
+describe('Zahl neben der Überschrift, „5 von 267“ (Registry #216)', () => {
+  it('erst ab 20 passenden Pflegekräften mit Foto und nur, wenn es mehr sind als gezeigt; sonst wie bisher die Zahl der Zeilen', () => {
+    expect(listeZahl(5, 267)).toBe('5 von 267');
+    expect(listeZahl(15, 267)).toBe('15 von 267');
+    expect(listeZahl(5, LISTE_GESAMT_AB)).toBe('5 von 20');
+    expect(listeZahl(5, LISTE_GESAMT_AB - 1)).toBe('5');
+    expect(listeZahl(5, 5)).toBe('5');
+    expect(listeZahl(5, 0)).toBe('5');
+    expect(listeZahl(20, 20)).toBe('20');
+  });
+});
+
+describe('Marta und ihr Reiter (Registry #216)', () => {
+  type Beobachter = { ziel: Element; melden: (imBild: boolean) => void };
+  const beobachter: Beobachter[] = [];
+  const echt = window.IntersectionObserver;
+  beforeEach(() => {
+    beobachter.length = 0;
+    (window as unknown as { IntersectionObserver: unknown }).IntersectionObserver = class {
+      constructor(private rueckruf: (e: Array<{ isIntersecting: boolean; boundingClientRect: { top: number } }>) => void) {}
+      observe(ziel: Element) { beobachter.push({ ziel, melden: (imBild) => this.rueckruf([{ isIntersecting: imBild, boundingClientRect: { top: 1 } }]) }); }
+      disconnect() {}
+      unobserve() {}
+    };
+  });
+  afterEach(() => { window.IntersectionObserver = echt; });
+  const seite = (laedt: boolean) => (
+    <EinstiegMinimal
+      anrede="Frau Testerin" lead={null} onBestpreis={() => {}} heimEigenanteil={0} heimQuelle=""
+      laedt={laedt} zeilen={laedt ? [] : [<li key="1" />]} gesamt={267} gehalteneEinladungen={0} vorschlaegeVorhanden bereitsBearbeitet={null}
+      formular={<div />} sterne={null} vorgemerkte={[]} onListeZumFormular={() => {}} onAblaufZumFormular={() => {}}
+    />
+  );
+  it('der Reiter am rechten Rand verschwindet, solange Marta in der Karte der Liste im Bild ist (auch wenn sie erst nach dem Laden dazukommt)', () => {
+    const { rerender } = render(seite(true));
+    const reiter = () => document.querySelector('[data-kontakt-reiter]') as HTMLElement;
+    expect(document.getElementById('pflegekraefte')!.querySelector('[data-marta-beratung]')).toBeNull();
+    rerender(seite(false));
+    const marta = document.getElementById('pflegekraefte')!.querySelector('[data-marta-beratung]')!;
+    const auge = beobachter.find((b) => b.ziel === marta)!;
+    expect(reiter()).not.toHaveAttribute('aria-hidden');
+    act(() => auge.melden(true));
+    expect(reiter()).toHaveAttribute('aria-hidden', 'true');
+    act(() => auge.melden(false));
+    expect(reiter()).not.toHaveAttribute('aria-hidden');
+  });
+  it('dasselbe beim Marta-Kasten am Seitenende und bei ihrer Beratung unter dem Formular, solange die Liste lädt', () => {
+    render(seite(true));
+    const reiter = () => document.querySelector('[data-kontakt-reiter]') as HTMLElement;
+    const beratung = beobachter.find((b) => b.ziel.matches('[data-marta-beratung]'))!;
+    const unten = beobachter.find((b) => b.ziel.textContent!.includes('Noch Fragen?'))!;
+    for (const kasten of [beratung, unten]) {
+      expect(reiter()).not.toHaveAttribute('aria-hidden');
+      act(() => kasten.melden(true));
+      expect(reiter()).toHaveAttribute('aria-hidden', 'true');
+      act(() => kasten.melden(false));
+    }
+    expect(reiter()).not.toHaveAttribute('aria-hidden');
+  });
+  it('ohne Pflegekräfte steht Martas Beratung unter dem Formular, genau einmal', () => {
+    render(seite(true));
+    const beratung = [...document.querySelectorAll('[data-marta-beratung]')];
+    expect(beratung).toHaveLength(1);
+    expect(document.getElementById('pflegekraefte')!.contains(beratung[0])).toBe(false);
+    expect(within(beratung[0] as HTMLElement).getByText(MARTA_BERATUNG_TITEL)).toBeInTheDocument();
+    expect((beratung[0].firstElementChild as HTMLElement).className).toContain('rounded-card');
   });
 });
 
