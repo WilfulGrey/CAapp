@@ -16,9 +16,10 @@ vi.mock('../../lib/supabase', async () => {
   const actual = await vi.importActual<typeof import('../../lib/supabase')>('../../lib/supabase');
   return {
     ...actual,
-    // Token mit „gespeichert“: Pflegesituation schon abgeschickt (wie in nachAbsendenAngebot.test.tsx).
+    // Token mit „gespeichert“: Pflegesituation schon abgeschickt (wie in nachAbsendenAngebot.test.tsx); mit „abgelehnt“: zwei
+    // Pflegekräfte mit Foto schon abgelehnt.
     fetchLeadByToken: vi.fn(async (token: string) => token.startsWith('token-wp-')
-      ? { lead: { ...defaultLead, token, ...(token.includes('gespeichert') ? { patient_form_at: '2026-09-24T10:00:00Z', patient_form: { startDate: '2099-11-15' } } : {}) } as unknown as import('../../lib/supabase').Lead, error: null }
+      ? { lead: { ...defaultLead, token, ...(token.includes('gespeichert') ? { patient_form_at: '2026-09-24T10:00:00Z', patient_form: { startDate: '2099-11-15' } } : {}), ...(token.includes('abgelehnt') ? { declined_caregiver_ids: [60002, 60003] } : {}) } as unknown as import('../../lib/supabase').Lead, error: null }
       : { lead: null, error: 'Token nicht gefunden' }),
     fetchNotfallTelefon: vi.fn(async () => null),
   };
@@ -96,7 +97,7 @@ describe('5 weitere Pflegekräfte anzeigen (Registry #164, vor dem ersten Speich
     expect(weitereText(1)).toBe('1 weitere Pflegekraft anzeigen');
     expect(link()!.className).toContain('text-pm-taupe-ink');
     expect(link()!.className).not.toMatch(/pm-green/);
-    // Der Link steht zwischen der letzten Zeile und dem Kasten „Ihre Angaben sind noch unvollständig“.
+    // Der Link steht zwischen der letzten Zeile und dem Kasten „So finden Sie die richtige Pflegekraft“.
     const kasten = document.querySelector('[data-liste-knopf]')!;
     expect(zeilen()[4].compareDocumentPosition(link()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(link()!.compareDocumentPosition(kasten) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -132,6 +133,86 @@ describe('5 weitere Pflegekräfte anzeigen (Registry #164, vor dem ersten Speich
     await new Promise((r) => setTimeout(r, 200));
     expect(JSON.parse(localStorage.getItem(vormerkSchluessel(TOKEN))!)).toEqual([60008]);
   }, 20_000);
+});
+
+describe('„5 von 267“: nur passende Pflegekräfte mit Foto zählen (Registry #216, Martin 28.12.2026)', () => {
+  // 30 Vorschläge, die ersten `mitFoto` mit Foto. Mamamia liefert die mit Foto zuerst.
+  const dreissig = (mitFoto: number) => () => ({ JobOfferMatchingsWithPagination: { total: 30, data: Array.from({ length: 30 }, (_, i) => {
+    const m = matching(`Kraft${String.fromCharCode(65 + i % 26)}${i}`, i);
+    return i < mitFoto ? m : { ...m, caregiver: { ...m.caregiver, avatar_retouched: null } };
+  }) } });
+
+  it('25 von 30 mit Foto: „5 von 25“, wächst mit jedem „weitere“; die Zahl steht auch im Messpunkt', async () => {
+    const meldungen: Meldung[] = [];
+    server.use(bridgeHandler((b) => { meldungen.push(b as Meldung); }), ...lesen, ...defaultHandlers({ proxy: { ...ohneBewerbung, listMatchings: dreissig(25) } }));
+    window.history.replaceState({}, '', '/?token=token-wp-zahl25');
+    const user = userEvent.setup();
+    render(<CustomerPortalPage />);
+    await waitFor(() => expect(zeilen()).toHaveLength(5), { timeout: 5000 });
+    expect(ueberschrift()).toBe('Ihre Pflegekräfte-Auswahl5 von 25');
+    await user.click(link()!);
+    await waitFor(() => expect(ueberschrift()).toBe('Ihre Pflegekräfte-Auswahl10 von 25'));
+    await user.click(link()!);
+    await waitFor(() => expect(ueberschrift()).toBe('Ihre Pflegekräfte-Auswahl15 von 25'));
+    await waitFor(() => expect(meldungen.find((m) => m.event === 'pflegekraefte_geladen')?.metadata).toMatchObject({ anzahl: 30, mit_foto: 25, vor_speichern: true }));
+  }, 20_000);
+
+  it('schon abgelehnte Pflegekräfte zählen nicht mit: 25 mit Foto, zwei davon abgelehnt, also „5 von 23“', async () => {
+    server.use(...lesen, ...defaultHandlers({ proxy: { ...ohneBewerbung, listMatchings: dreissig(25) } }));
+    window.history.replaceState({}, '', '/?token=token-wp-zahl-abgelehnt');
+    render(<CustomerPortalPage />);
+    await waitFor(() => expect(zeilen()).toHaveLength(5), { timeout: 5000 });
+    expect(ueberschrift()).toBe('Ihre Pflegekräfte-Auswahl5 von 23');
+  }, 20_000);
+
+  it('weniger als 20 mit Foto: wie bisher nur die Zahl der Zeilen, auch wenn ohne Foto viele da sind', async () => {
+    server.use(...lesen, ...defaultHandlers({ proxy: { ...ohneBewerbung, listMatchings: dreissig(19) } }));
+    window.history.replaceState({}, '', '/?token=token-wp-zahl19');
+    render(<CustomerPortalPage />);
+    await waitFor(() => expect(zeilen()).toHaveLength(5), { timeout: 5000 });
+    expect(ueberschrift()).toBe('Ihre Pflegekräfte-Auswahl5');
+  }, 20_000);
+});
+
+describe('„Weitere Pflegekräfte ansehen“ im Profil (Registry #216)', () => {
+  const profilLink = () => document.querySelector('[data-profil-weitere]') as HTMLElement | null;
+  const einladenKnopf = () => document.querySelector('[data-profil-einladen]') as HTMLElement | null;
+  const gescrollt = () => (Element.prototype.scrollIntoView as unknown as { mock: { contexts: Element[] } }).mock.contexts;
+  const oeffnen = async (user: ReturnType<typeof userEvent.setup>, platz: number) => {
+    await user.click(within(zeilen()[platz]).getByRole('button'));
+    await waitFor(() => expect(einladenKnopf()).not.toBeNull(), { timeout: 5000 });
+  };
+
+  it('schließt das Profil, zeigt die nächsten fünf und springt zur ersten neuen Zeile; nach der zweiten Seite kein Link mehr', async () => {
+    const meldungen: Meldung[] = [];
+    server.use(bridgeHandler((b) => { meldungen.push(b as Meldung); }), ...lesen, ...defaultHandlers({ proxy: { ...ohneBewerbung, listMatchings: viele } }));
+    window.history.replaceState({}, '', '/?token=token-wp-profil-weitere');
+    const user = userEvent.setup();
+    render(<CustomerPortalPage />);
+    await waitFor(() => expect(zeilen()).toHaveLength(5), { timeout: 5000 });
+
+    await oeffnen(user, 1);
+    expect(profilLink()!.textContent).toBe('Weitere Pflegekräfte ansehen');
+    (Element.prototype.scrollIntoView as unknown as { mockClear: () => void }).mockClear();
+    await user.click(profilLink()!);
+    await waitFor(() => expect(zeilen()).toHaveLength(10));
+    expect(einladenKnopf()).toBeNull();
+    await waitFor(() => expect(gescrollt()).toEqual([zeilen()[5]]));
+    // Der Fokus geht mit zur neuen Zeile, sonst stünden Tastatur und Vorleser wieder am Seitenanfang.
+    expect(document.activeElement).toBe(within(zeilen()[5]).getByRole('button'));
+    // Nichts vorgemerkt, nichts eingeladen: Der Link blättert nur.
+    expect(document.querySelector('[data-zeile-eingeladen]')).toBeNull();
+
+    await oeffnen(user, 6);
+    (Element.prototype.scrollIntoView as unknown as { mockClear: () => void }).mockClear();
+    await user.click(profilLink()!);
+    await waitFor(() => expect(zeilen()).toHaveLength(15));
+    await waitFor(() => expect(gescrollt()).toEqual([zeilen()[10]]));
+
+    await oeffnen(user, 12);
+    expect(profilLink()).toBeNull();
+    await waitFor(() => expect(meldungen.filter((m) => m.event === 'weitere_pflegekraefte').map((m) => m.metadata)).toEqual([{ seite: 1, quelle: 'profil' }, { seite: 2, quelle: 'profil' }]));
+  }, 30_000);
 });
 
 describe('Nach dem Speichern: dieselben Zeilen mit „Einladen“ (Registry #164)', () => {

@@ -157,6 +157,9 @@ export const CustomerNurseModal: FC<{
    *  statt „Nein danke“ und „Einladen“; das Portal merkt vor und öffnet „{Name} einladen“ (Logik #145). Seit dem neuen Profil
    *  in Koralle (Martin 14.11.2026: Grün nur für Knöpfe, die zu „Pflegesituation vervollständigen“ führen). */
   einladenVorSpeichern?: () => void;
+  /** Registry #216 (28.12.2026): Textlink „Weitere Pflegekräfte ansehen“ unter „Zur Bewerbung einladen“ für alle, denen diese eine
+   *  nicht zusagt. Schließt das Profil und zeigt die nächsten der Liste; ohne Rückruf (keine weiteren) kein Link. */
+  weitereAnsehen?: () => void;
   /** 13.11.2026 (#162): vor dem Speichern EIN grüner Knopf ins Formular. Seit #163 nur noch für Profile, die das Portal vor dem
    *  Speichern nicht einladen kann (nicht in der offenen Liste); `einladenVorSpeichern` hat Vorrang. */
   zumFormular?: () => void;
@@ -170,7 +173,7 @@ export const CustomerNurseModal: FC<{
    *  Modal zeigt dann unter dem Kopf einen Hinweis, dass eine Einladung
    *  ihre offizielle Bewerbung ermöglicht. */
   hasInterest?: boolean;
-}> = ({ nurse, profileLoading = false, aboutLoading = false, kundenBedarf = null, onClose, app, onReview, onDecline, onUndo, onInvite, onDeclineMatch, onChat, isInvited = false, hasInterest = false, nurProfil = false, einladenVorSpeichern, zumFormular }) => {
+}> = ({ nurse, profileLoading = false, aboutLoading = false, kundenBedarf = null, onClose, app, onReview, onDecline, onUndo, onInvite, onDeclineMatch, onChat, isInvited = false, hasInterest = false, nurProfil = false, einladenVorSpeichern, weitereAnsehen, zumFormular }) => {
   const [invited, setInvited] = useState(isInvited);
   const [invitePhaseModal, setInvitePhaseModal] = useState<'idle' | 'sending' | 'done'>('idle');
   // Erklärung der Sprachstufe klappt unter dem Kopf auf, zweiter Tipp schließt (Entwurf mockup_profil_v3, 14.11.2026).
@@ -570,6 +573,17 @@ export const CustomerNurseModal: FC<{
               </>
             )}
             </div>
+            {/* Registry #216: 44 px Tippfläche, der Abstand darunter rückt in den Rand des Fußes (sonst stünde der Link in der Luft). */}
+            {!app && einladenVorSpeichern && weitereAnsehen && (
+              <button
+                type="button"
+                onClick={weitereAnsehen}
+                className="-mb-4 mt-1 flex min-h-[44px] w-full items-center justify-center px-4 text-[15px] font-semibold text-pm-taupe-ink underline decoration-pm-taupe/40 underline-offset-4 hover:decoration-pm-taupe focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-pm-taupe"
+                data-profil-weitere
+              >
+                Weitere Pflegekräfte ansehen
+              </button>
+            )}
             </div>
             )}
           </div>

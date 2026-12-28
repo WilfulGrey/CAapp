@@ -33,7 +33,8 @@
 //   portal_verlassen        { art, sekunden, schritt, formular_offen, vor_speichern }    art: versteckt|verlassen
 //   portal_fehler           { art, name, text }                JS-Fehler; text ohne Adressen, Zahlen, Zitate (fehlerKurz)
 //   portal_ladefehler       { quelle_laden }                   lead|sitzung|abgelaufen|kunde|pflegekraefte
-//   pflegekraefte_geladen   { anzahl, dauer_ms, vor_speichern } erste Liste, dauer_ms ab Seitenstart
+//   pflegekraefte_geladen   { anzahl, mit_foto, dauer_ms, vor_speichern } erste Liste, dauer_ms ab Seitenstart; mit_foto = passend, offen,
+//                           mit Foto (die Zahl in „5 von 267“, Registry #216)
 // Pflegekräfte zuerst (Registry #145, Martin 03.11.2026): Vormerken vor dem Speichern, automatisches Einladen danach.
 //   einladung_vorgemerkt    { caregiver_id }                   „Einladen“ vor dem Speichern, Pflegekraft vorgemerkt
 //   einladung_nach_speichern { anzahl, ok }                     nach dem ersten Speichern: versucht / davon eingeladen
@@ -41,7 +42,8 @@
 // Minimal-Einstieg: `zur_pflegesituation` mit Quelle `hauptknopf` war vom 08. bis 13.11.2026 der feste Knopf „Bewerbungen
 // erhalten“ im ersten Bild (Registry #147, mit #162 entfernt); seit Registry #163 (14.11.2026) ist es der grüne Knopf
 // „Pflegesituation vervollständigen“ im Kasten unter der Liste.
-//   weitere_pflegekraefte   { seite }                          Link „5 weitere Pflegekräfte anzeigen“ (Seite 1 oder 2)
+//   weitere_pflegekraefte   { seite, quelle? }                 Link „5 weitere Pflegekräfte anzeigen“ (Seite 1 oder 2); quelle: 'profil' =
+//                           „Weitere Pflegekräfte ansehen“ im Profil (Registry #216)
 // `portal_reopened` trägt zusätzlich geraet, browser, in_app, hoehe (Klassen, src/lib/messWerte.ts).
 // `vor_speichern` = die Pflegesituation wurde noch nie gespeichert (Portal: !patientSaved && !schonAbgesendet).
 export const MESSPUNKTE = [

@@ -54,11 +54,12 @@ export const MESSPUNKTE = [
   'portal_verlassen',         // Seite versteckt oder verlassen {art, sekunden, schritt, formular_offen, vor_speichern}
   'portal_fehler',            // JS-Fehler {art, name, text} (ohne Werte, fehlerKurz)
   'portal_ladefehler',        // Laden gescheitert {quelle}
-  'pflegekraefte_geladen',    // erste Liste {anzahl, dauer_ms, vor_speichern}
+  'pflegekraefte_geladen',    // erste Liste {anzahl, mit_foto, dauer_ms, vor_speichern}
   // Pflegekräfte zuerst (Registry #145, Martin 03.11.): Vormerken vor dem Speichern, Einladen danach.
   'einladung_vorgemerkt',     // „Einladen" vor dem Speichern → Pflegekraft vorgemerkt {caregiver_id}, je Pflegekraft einmal
   'einladung_nach_speichern', // nach dem ersten Speichern automatisch eingeladen {anzahl: versucht, ok: davon eingeladen}
-  // Minimal-Einstieg: Link „5 weitere Pflegekräfte anzeigen“ unter der Liste, höchstens zweimal {seite: 1 | 2}.
+  // Minimal-Einstieg: Link „5 weitere Pflegekräfte anzeigen“ unter der Liste, höchstens zweimal {seite: 1 | 2}; aus dem Profil
+  // („Weitere Pflegekräfte ansehen“, Registry #216) mit {quelle: 'profil'}.
   'weitere_pflegekraefte',
 ] as const;
 export type Messpunkt = typeof MESSPUNKTE[number];
@@ -182,6 +183,8 @@ export interface LeadEventMetadata {
   text?: string;
   quelle_laden?: 'lead' | 'stoerung' | 'sitzung' | 'abgelaufen' | 'kunde' | 'pflegekraefte';
   anzahl?: number;
+  /** pflegekraefte_geladen (Registry #216): davon passend, offen und mit Foto (die Zahl in „5 von 267“). */
+  mit_foto?: number;
   // einladung_nach_speichern (Registry #145): wie viele der versuchten Einladungen angekommen sind (Zahl, kein Name).
   ok?: number;
   /** weitere_pflegekraefte: die wievielte weitere Seite (1 oder 2). */
