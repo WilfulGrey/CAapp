@@ -1535,7 +1535,7 @@ Pozostałe typy bez zmian. Obok: `GET /api/contract-pdf/<lead>?token=…&applica
 zwraca umowę dokładnie tej Bewerbung tego leada (obca ⇒ 404, zły format ⇒ 400); bez parametru
 jak dotąd najnowszy wiersz (test `src/__tests__/contractPdfBewerbung.test.ts`).
 
-### Mail po rezygnacji zarezerwowanej opiekunki (Registry #219)
+### Mail po rezygnacji zarezerwowanej opiekunki (Registry #220)
 
 Opiekunka odpada po Akcepcie, job wraca do publikacji, klient dostaje maile o nowych
 Bewerbungach — i nie wie dlaczego. Ścieżka = wzorzec maila o przyjeździe:

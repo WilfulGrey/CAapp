@@ -1,4 +1,4 @@
-// Absage-Mail (Registry #219): Regeln, Meldung an die Bridge und Einbau in die Lead-Visite.
+// Absage-Mail (Registry #220): Regeln, Meldung an die Bridge und Einbau in die Lead-Visite.
 import { assert, assertEquals } from "@std/assert";
 import {
   type AbsageConfirmation,

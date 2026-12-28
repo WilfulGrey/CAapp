@@ -209,7 +209,7 @@ export interface DetectSupabase {
   // Optional — fehlen sie, macht der Modus "anreise" nichts.
   fetchAnreiseKandidaten?(abDatum: string, limit: number): Promise<AnreiseKandidat[]>;
   fetchAnreiseStand?(leadIds: string[]): Promise<AnreiseStandRow[]>;
-  // Absage-Mail (Registry #219): Buchungen des Leads mit Anreise ab `abDatum` + schon gemeldete Absagen.
+  // Absage-Mail (Registry #220): Buchungen des Leads mit Anreise ab `abDatum` + schon gemeldete Absagen.
   // Optional — fehlen sie, macht der Schritt nichts.
   fetchAbsageBuchungen?(leadId: string, abDatum: string): Promise<Buchung[]>;
   fetchAbsageStand?(leadId: string): Promise<Array<{ confirmation_id: number | null; test: boolean }>>;
@@ -764,7 +764,7 @@ async function postAnreise(
   }
 }
 
-// ─── Absage-Mail (Registry #219) ───────────────────────────────────────────
+// ─── Absage-Mail (Registry #220) ───────────────────────────────────────────
 // Springt eine gebuchte Pflegekraft vor der Anreise ab, wird der Job neu
 // ausgeschrieben und der Kunde bekommt Mails mit neuen Pflegekräften — ohne zu
 // wissen, warum. Dieser Schritt (Listonosz, je Lead, VOR den Bewerbungen)
@@ -2280,7 +2280,7 @@ function makeRealSupabase(url: string, serviceKey: string): DetectSupabase & Lis
         };
       });
     },
-    // ── Absage-Mail (Registry #219) ──
+    // ── Absage-Mail (Registry #220) ──
     async fetchAbsageBuchungen(leadId: string, abDatum: string) {
       const { data, error } = await client
         .from("lead_events")

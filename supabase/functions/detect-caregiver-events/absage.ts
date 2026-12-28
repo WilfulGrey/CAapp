@@ -1,4 +1,4 @@
-// Absage-Mail (Registry #219): reine Logik — keine I/O. Entscheidet aus den
+// Absage-Mail (Registry #220): reine Logik — keine I/O. Entscheidet aus den
 // Jobs des Kunden in mamamia, ob eine Pflegekraft, die der Kunde fest gebucht
 // hatte, vor der Anreise abgesprungen ist und ob schon neu gesucht wird.
 //

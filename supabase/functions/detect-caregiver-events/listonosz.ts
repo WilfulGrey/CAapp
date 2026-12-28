@@ -219,7 +219,7 @@ export async function odswiez(lead: LeadStan, deps: HandlerDeps, fns: ListonoszF
     }
   }
 
-  // 2b. Odwołana rezerwacja (Registry #219): przed Bewerbungami, żeby klient najpierw wiedział, dlaczego szukamy dalej.
+  // 2b. Odwołana rezerwacja (Registry #220): przed Bewerbungami, żeby klient najpierw wiedział, dlaczego szukamy dalej.
   // Przy `aus` błąd nie liczy się do wizyty — nowy krok nie może zatrzymać rotacji, zanim jest włączony.
   if (fns.meldeAbsagenFuer && lead.token && lead.mamamia_customer_id && lead.status !== "nicht_interessiert") {
     const r = await fns.meldeAbsagenFuer(deps, { id: lead.id, token: lead.token, mamamia_customer_id: lead.mamamia_customer_id }, jetzt);

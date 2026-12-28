@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * Bridge /api/lead-event — `caregiver_cancelled` (Registry #219): Die gebuchte Pflegekraft kommt nicht.
+ * Bridge /api/lead-event — `caregiver_cancelled` (Registry #220): Die gebuchte Pflegekraft kommt nicht.
  *
  * Info-Mail in die Warteschlange (nie nachts), offene Anreise-Mail derselben Buchung weg, Ereignis im Verlauf,
  * jede Confirmation einmal. Echter Handler mit Supabase-Attrappe (Muster: leadEventBonus.test.ts); keine echte Mail.
@@ -92,7 +92,7 @@ beforeEach(() => {
   sendEmail.mockClear();
 });
 
-describe('lead-event: caregiver_cancelled (Registry #219)', () => {
+describe('lead-event: caregiver_cancelled (Registry #220)', () => {
   it('plant die Info-Mail außerhalb der Nachtruhe, räumt die Anreise-Mail ab und schreibt das Ereignis', async () => {
     expect(await senden()).toEqual({ body: { ok: true }, status: 200 });
     expect(geplant()).toEqual([{
