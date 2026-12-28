@@ -184,3 +184,21 @@ export const GET_JOB_OFFER_ARRIVAL = /* GraphQL */ `
     }
   }
 `;
+
+// Absage-Mail (Registry #218): alle Jobs des Kunden mit stornierten Buchungen, eine Abfrage pro Lead. Auch hier
+// BEWUSST eigene Abfrage statt Felder in GET_CUSTOMER_JOB_OFFERS (Lehre vom 11.07.). `final_confirmation` zeigt nur
+// gültige Buchungen, stornierte stehen in `reject_confirmations`. `reject_message` wird absichtlich nicht gelesen.
+export const GET_CUSTOMER_CANCELLATIONS = /* GraphQL */ `
+  query DetectCustomerCancellations($id: Int!) {
+    Customer(id: $id) {
+      id
+      job_offers {
+        id
+        status
+        visibility
+        final_confirmation { id created_at caregiver_id }
+        reject_confirmations { id rejected_at reject_type reject_category arrival_date caregiver_id }
+      }
+    }
+  }
+`;

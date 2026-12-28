@@ -72,6 +72,8 @@ auto_timeout_72h          → „Reservierung abgelaufen – Ihre Suche läuft w
 application_accepted      → Mail C „Buchung bestätigt"
 Anreise in mamamia        → „Anreisedaten Ihrer Pflegekraft" (bei Änderung von Datum,
                              Uhrzeit oder Verkehrsmittel noch einmal als „Geänderte …")
+Buchung in mamamia weg    → „Wichtige Information: Ihre Pflegekraft hat leider abgesagt"
+                             (nur vor der Anreise und wenn schon neu gesucht wird)
 ```
 Seit Registry #197 (Martin 09.12.2026: „wir reservieren keine 72 Stunden mehr“) nennen Mail B,
 die drei Nachfragen, Mail A, Mail D und das Portal keine Reservierung, keine Frist und keinen
@@ -140,6 +142,7 @@ einen dynamischen Wert **verschiebst**, bleibt er dynamisch; wenn du ihn
 | Reservierung abgelaufen | `{VORNAME}`s Reservierung ist abgelaufen – Ihre Suche läuft weiter *(nur mit automatischer Absage; auf Prod aus, alter Wortlaut)* |
 | Mail C | Buchung bestätigt – so geht es jetzt weiter |
 | Anreise | Anreisedaten Ihrer Pflegekraft – `{DATUM}` *(geändert: „Geänderte Anreisedaten Ihrer Pflegekraft – {DATUM}"; im Test „[TEST Anreise → kunde@…]" davor)* |
+| Absage nach der Buchung | Wichtige Information: Ihre Pflegekraft hat leider abgesagt *(Grund nicht bei der Pflegekraft oder unklar: „Wichtige Information: Ihre Pflegekraft kann leider nicht kommen“)* |
 
 ## Feste Bausteine (überall gleich, am besten nicht pro Mail einzeln ändern)
 
@@ -201,6 +204,7 @@ Beispielwert → Bedeutung (Token beim Zurückbauen):
 | `13-mailC-buchung` | ANREDE, NAME, VORNAME, FOTO, PORTAL_URL |
 | `14-mailD-profil-erfasst` | ANREDE, PORTAL_URL (keine Pflegekraft) |
 | `20-anreise` | ANREDE, NAME (Vor- + Nachname aus mamamia; die API liefert den Nachnamen heute nur als Initial, also „Ewa L.“ — Entmaskieren mit MM in Klärung), VORNAME, FOTO, STRASSE, PLZ_ORT, VERKEHRSMITTEL, ANKUNFT_DATUM, ANKUNFT_ZEIT (Zeile „Hinweis“ der Vorlage entfällt — dort stehen Busunternehmen + Disponenten-Nummer; Adresse fällt ohne Daten weg; bei „Eigene Anreise": „Hierhin reist {VORNAME} selbst an.") |
+| `21-absage-nach-buchung` | ANREDE, NAME (wie in der Buchung, „Anna K."; ohne Namen „Ihre Pflegekraft hat …"). Neutraler Wortlaut, wenn der Grund nicht bei der Pflegekraft lag: „kann leider nicht zu Ihnen kommen. Das hat auch uns überrascht." |
 
 ## Wo es im Code lebt (für mich)
 
@@ -208,6 +212,7 @@ Beispielwert → Bedeutung (Token beim Zurückbauen):
   „Warum Primundus"** → `project 3/supabase/functions/send-scheduled-emails/index.ts`
 - **Anreise** → `anreiseMail` in `project 3/supabase/functions/send-scheduled-emails/kundenMails.ts`
   (eingeplant von `/api/lead-event`, gemeldet von `supabase/functions/detect-caregiver-events`)
+- **Absage nach der Buchung** (Registry #218, Schalter `ABSAGE_MAILS`) → `absageNachBuchungMail`, sonst wie Anreise
 - **Mail A (Interesse), B (Bewerbung), C (Buchung), D (Profil erfasst)** →
   `project 3/lib/email.ts`
 - **Bestätigung erneute Anfrage (Link + Code)** → `getRechnerBestaetigungTemplate` in

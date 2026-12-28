@@ -8,7 +8,7 @@
 //
 // Kolejka zdarzeń Mamamii (detect_queue) i dosyłanie Mail C dochodzą w PR 3b.
 
-import type { AnreiseKandidat, AnreiseResult, DetectResult, HandlerDeps, LeadRow } from "./index.ts";
+import type { AbsageResult, AnreiseKandidat, AnreiseResult, DetectResult, HandlerDeps, LeadRow } from "./index.ts";
 import { berlinDatumMinus } from "./anreise.ts";
 
 /** Lead z polami potrzebnymi do decyzji „aktywny / discovery / zamknięty”. */
@@ -117,6 +117,12 @@ export interface ListonoszFns {
   detect(lead: LeadRow & { token: string; mamamia_job_offer_id: number }, deps: HandlerDeps): Promise<DetectResult>;
   discoverLead(lead: LeadRow & { status?: string | null }, deps: HandlerDeps): Promise<{ folgeEinsatz: boolean }>;
   meldeAnreisenFuer(deps: HandlerDeps, kandidaten: AnreiseKandidat[], jetzt: Date): Promise<AnreiseResult & { frisch: number }>;
+  /** Optional: fehlt sie (alte Tests), entfällt der Schritt. */
+  meldeAbsagenFuer?(
+    deps: HandlerDeps,
+    lead: { id: string; token: string; mamamia_customer_id: number },
+    jetzt: Date,
+  ): Promise<AbsageResult>;
   retryAcceptanceSyncs(deps: HandlerDeps, opts: RetryOpts): Promise<{ scanned: number; completed: number; errors: number; alerts: number }>;
 }
 
@@ -171,13 +177,14 @@ export interface WizytaResult {
   nextAt: Date | null;
   detect: DetectResult | null;
   anreise: { gemeldet: number; fehler: number } | null;
+  absage: { gemeldet: number; fehler: number } | null;
   folgeEinsatz: boolean;
 }
 
-/** §5: discovery (poza active-setem) → anreise z danych → stop przy nicht_interessiert → detect. */
+/** §5: discovery (poza active-setem) → anreise z danych → odwołana rezerwacja → stop przy nicht_interessiert → detect. */
 export async function odswiez(lead: LeadStan, deps: HandlerDeps, fns: ListonoszFns, jetzt = new Date()): Promise<WizytaResult> {
   const supa = supaOf(deps)!;
-  const out: WizytaResult = { wynik: "ok", nextAt: null, detect: null, anreise: null, folgeEinsatz: false };
+  const out: WizytaResult = { wynik: "ok", nextAt: null, detect: null, anreise: null, absage: null, folgeEinsatz: false };
   const frueher = (d: Date) => { if (!out.nextAt || d < out.nextAt) out.nextAt = d; };
   let kompletny = true;
 
@@ -210,6 +217,15 @@ export async function odswiez(lead: LeadStan, deps: HandlerDeps, fns: ListonoszF
       kompletny = false;
       console.error(`[listonosz] lead=${lead.id} anreise failed: ${(e as Error).message}`);
     }
+  }
+
+  // 2b. Odwołana rezerwacja (Registry #218): przed Bewerbungami, żeby klient najpierw wiedział, dlaczego szukamy dalej.
+  // Przy `aus` błąd nie liczy się do wizyty — nowy krok nie może zatrzymać rotacji, zanim jest włączony.
+  if (fns.meldeAbsagenFuer && lead.token && lead.mamamia_customer_id && lead.status !== "nicht_interessiert") {
+    const r = await fns.meldeAbsagenFuer(deps, { id: lead.id, token: lead.token, mamamia_customer_id: lead.mamamia_customer_id }, jetzt);
+    out.absage = { gemeldet: r.gemeldet, fehler: r.fehler };
+    if (r.fehler > 0 && r.modus !== "aus") kompletny = false;
+    if (r.wiederAbMs !== null) frueher(new Date(r.wiederAbMs + 60_000));
   }
 
   // 3. nicht_interessiert: żadnych maili o Bewerbungach (jak dziś).

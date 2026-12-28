@@ -1531,6 +1531,38 @@ Pozostałe typy bez zmian. Obok: `GET /api/contract-pdf/<lead>?token=…&applica
 zwraca umowę dokładnie tej Bewerbung tego leada (obca ⇒ 404, zły format ⇒ 400); bez parametru
 jak dotąd najnowszy wiersz (test `src/__tests__/contractPdfBewerbung.test.ts`).
 
+### Mail po rezygnacji zarezerwowanej opiekunki (Registry #218)
+
+Opiekunka odpada po Akcepcie, job wraca do publikacji, klient dostaje maile o nowych
+Bewerbungach — i nie wie dlaczego. Ścieżka = wzorzec maila o przyjeździe:
+
+1. **`detect-caregiver-events`, wizyta leada (`odswiez`)**, krok między przyjazdem a
+   Bewerbungami. Kandydaci: `application_accepted_internal` z `caregiver_id`, job z
+   `lead_jobs.anreise ≥ dziś−3`. Jedno zapytanie `GET_CUSTOMER_CANCELLATIONS` na lead
+   (`job_offers { visibility final_confirmation reject_confirmations }`). Reguły w czystej
+   funkcji `absage.ts:absageAusJobs`:
+
+   | Stan w mamamii | Wynik |
+   |---|---|
+   | `reject_category` = `family` | nic — klient sam zrezygnował |
+   | `caregiver` | mail „hat leider abgesagt“ (po 15 min) |
+   | `vitanas` | mail neutralny „kann leider nicht kommen“ (po 15 min) |
+   | brak / `unknown` | czekamy 60 min; storno agencji opiekunki ⇒ mail neutralny, inaczej tylko wpis (`skipped: grund_unklar`) |
+   | ta sama lub inna opiekunka już zarezerwowana | nic |
+   | żaden job klienta nie jest `public` / `public_limited` | czekamy (do 48 h) |
+   | storno starsze niż 48 h albo po dniu przyjazdu | nic |
+
+   `status` joba nie mówi, czy trwa szukanie: bez rezerwacji zawsze `search`, także gdy zamknięty.
+2. **Bridge** `/api/lead-event` event `caregiver_cancelled` (własna gałąź, `planeAbsage`): raz na
+   `confirmation_id` (test i live osobno); Vermittler / brak e-maila / `ohne_mail` ⇒ tylko event
+   `seeded`; inaczej anuluje oczekujący mail o przyjeździe tej rezerwacji i dodaje wiersz
+   `email_type='absage_nach_buchung'` (`sendezeitIso`), potem event.
+3. **`send-scheduled-emails`** `absageNachBuchungMail` (`kundenMails.ts`), typ transakcyjny. Tuż
+   przed wysyłką: nowa rezerwacja po stornie albo `nicht_interessiert` ⇒ wiersz anulowany.
+
+Przełącznik `ABSAGE_MAILS` jak `ANREISE_MAILS`. Przy `aus` krok czyta i loguje
+(`[absage][aus] …`), a jego błąd nie psuje wizyty.
+
 ---
 
 ## Round-tripy do mamamii — sumarycznie
