@@ -107,8 +107,9 @@ const vollerEntwurf = (token: string) => localStorage.setItem(`patient_${token}`
 type Meldung = { token?: string; event?: string; metadata?: Record<string, unknown>; notify?: boolean };
 /** Der frühere feste Knopf (bis 13.11.2026). Vor dem Speichern darf es ihn nirgends mehr geben. */
 const HAUPTKNOPF = /^Bewerbungen erhalten/;
-/** Satz im Kasten unter der Liste (Registry #163), Wortlaut seit Registry #216 von Martin (28.12.2026, diktiert). */
-const LISTE_SATZ = 'Vervollständigen Sie kurz Ihre Angaben. Dann laden Sie Ihre Favoriten ein, und alle anderen passenden Pflegekräfte können sich bei Ihnen bewerben.';
+/** Satz im Kasten unter der Liste (Registry #163), Wortlaut seit Registry #216 von Martin (28.12.2026, diktiert); seit #218 mit
+ *  der Begründung „damit die Pflegekräfte verstehen, worauf es bei Ihnen ankommt“. */
+const LISTE_SATZ = 'Vervollständigen Sie kurz Ihre Angaben, damit die Pflegekräfte verstehen, worauf es bei Ihnen ankommt. Dann laden Sie Ihre Favoriten ein, und alle anderen passenden Pflegekräfte können sich bewerben.';
 const NBSP = '\u00a0';
 /** Tipp auf eine feste, preisrelevante Angabe. */
 const PREIS_SATZ = 'Diese Angabe bestimmt den Preis. Ändern kann sie Ihre Beraterin, dann schicken wir Ihnen ein neues Angebot.';
@@ -302,7 +303,7 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
     expect(screen.getAllByRole('heading', { name: 'Pflegesituation vervollständigen' })).toHaveLength(1);
     expect(formularKopfAussen.querySelector('p')).toBeNull();
     expect(formularKopfAussen.textContent).not.toMatch(/Vervollständigen Sie kurz/);
-    expect(document.body.textContent!.split('Vervollständigen Sie kurz Ihre Angaben.')).toHaveLength(2);
+    expect(document.body.textContent!.split('Vervollständigen Sie kurz Ihre Angaben')).toHaveLength(2);
     expect(formularKopf()).toEqual({ titel: FORMULAR_TITEL, zeile: '', aussen: true });
     expect(within(pflegesituation).queryByText('Für Ihre Bewerbungen')).toBeNull();
     expect(screen.queryByText(/Danach können Sie Pflegekräfte einladen/)).toBeNull();

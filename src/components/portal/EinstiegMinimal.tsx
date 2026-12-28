@@ -67,10 +67,12 @@ export const listeZahl = (gezeigt: number, gesamt: number) =>
 /** Kasten unter der Liste (Registry #163, 14.11.2026, Martin: „Im Portal fehlt der Text und Button unter den PKs“). Wortlaut seit
  *  Registry #216 von Martin (28.12.2026, diktiert): „nicht … so finden wir die richtige Pflegekraft, sondern so finden Sie die
  *  richtige Pflegekraft. Vervollständigen kurz die Angaben, dann laden Sie Ihre Favoriten ein und alle anderen Passenden
- *  können sich bei Ihnen bewerben.“ Vorher „Ihre Angaben sind noch unvollständig“ mit Warnzeichen; Mail 1 (+4 h) sagt das
- *  weiter so (kundenMails.ts, VOR_PROFIL). */
+ *  können sich bei Ihnen bewerben.“ Vorher „Ihre Angaben sind noch unvollständig“ mit Warnzeichen. Registry #218 (am selben
+ *  Tag, Martin: „Ich fand es ganz gut, dass man sagt, dass die Pflegekräfte verstehen, worum es geht“) holt die Begründung in
+ *  den ersten Satz zurück; das zweite „bei Ihnen“ am Ende entfällt dafür. Mail 1 (+4 h) sagt dasselbe (kundenMails.ts,
+ *  VOR_PROFIL; Gleichlauf prüft mailsVorProfil.test.ts). */
 export const LISTE_HINWEIS_TITEL = 'So finden Sie die richtige Pflegekraft';
-export const LISTE_HINWEIS = 'Vervollständigen Sie kurz Ihre Angaben. Dann laden Sie Ihre Favoriten ein, und alle anderen passenden Pflegekräfte können sich bei Ihnen bewerben.';
+export const LISTE_HINWEIS = 'Vervollständigen Sie kurz Ihre Angaben, damit die Pflegekräfte verstehen, worauf es bei Ihnen ankommt. Dann laden Sie Ihre Favoriten ein, und alle anderen passenden Pflegekräfte können sich bewerben.';
 export const LISTE_KNOPF = 'Pflegesituation vervollständigen';
 /** Kleine Zeile unter dem Knopf (Registry #216). */
 export const LISTE_KNOPF_ZEILE = 'Kostenfrei und unverbindlich, ca.\u00a02\u00a0Minuten';

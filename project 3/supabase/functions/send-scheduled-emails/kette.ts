@@ -2,7 +2,7 @@
 // Testbarkeit. nachfass_3 hängt nicht hier, sondern an nachfass_2 (+48 h).
 //
 //   0h    Eingangsbestätigung
-//   +4h   profil_nudge_1        („Ihre Pflegekräfte-Auswahl": Liste + „Ihre Angaben sind noch unvollständig")
+//   +4h   profil_nudge_1        („Ihre Pflegekräfte-Auswahl": Liste + „So finden Sie die richtige Pflegekraft")
 //   +28h  profil_nudge_2        („Soll ich die Angaben zur Pflege für Sie eintragen?")
 //   +48h  warum_primundus       („Unverbindlich, bis Sie einer Pflegekraft zusagen")
 //   +72h  nachfass_2            (Nachfrage mit den drei Antwortknöpfen)
