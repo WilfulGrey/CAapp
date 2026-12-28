@@ -31,7 +31,3 @@ enabled = true
 
 [analytics]
 enabled = false
-
-# Tally ruft ohne Supabase-Schlüssel auf; Schutz ist die Tally-Unterschrift (Registry #217).
-[functions.bewerbung-empfang]
-verify_jwt = false

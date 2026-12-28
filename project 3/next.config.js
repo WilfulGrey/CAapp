@@ -16,6 +16,7 @@ const NOINDEX_PATHS = [
   '/abmelden',
   '/rueckmeldung',
   '/feedback',
+  '/bewerbung/:path*',
 ];
 
 const nextConfig = {
