@@ -1,6 +1,6 @@
 /* Bewerbungsmails (Bestätigung DE, Bestätigung PL, Meldung ans Team). Wortlaut und Look freigegeben von Martin 28.12.2026. */
 export interface Mail { subject: string; html: string; text: string }
-export interface Bewerbung { name: string; telefon: string; email: string; antworten: [string, string][]; region?: string }
+export interface Bewerbung { name: string; telefon: string; telLink: string; email: string; antworten: [string, string][]; region?: string }
 
 const BILDER = "https://kostenrechner.primundus.de/images";
 const DATENSCHUTZ = "https://www.primundus.de/datenschutz";
@@ -93,8 +93,7 @@ export function bestaetigungPl(b: Bewerbung): Mail {
   });
 }
 
-export function teamMail(stelle: string, b: Bewerbung, formId: string, bestaetigt: boolean): Mail {
-  const link = `https://tally.so/forms/${formId}/submissions`;
+export function teamMail(stelle: string, b: Bewerbung, bestaetigt: boolean): Mail {
   const hinweis = bestaetigt
     ? "Interne Mail von Primundus. Die Bestätigung an den Bewerber ging automatisch raus."
     : "Achtung: Die Bestätigung an den Bewerber konnte nicht verschickt werden.";
@@ -105,9 +104,9 @@ export function teamMail(stelle: string, b: Bewerbung, formId: string, bestaetig
     subject: `Neue Bewerbung: ${stelle}, ${name}`,
     html: rahmen("Neue Bewerbung",
       `<div style="display:inline-block;background:#E7F4EC;color:#1E5C3A;font-size:13px;font-weight:700;border-radius:12px;padding:3px 12px;margin-bottom:10px;">${esc(stelle)}</div>` + h1(esc(name)) +
-      `${TABELLE} style="margin-bottom:18px;"><tr><td align="center" style="background:#E76F63;border-radius:10px;padding:14px;"><a href="tel:${b.telefon.replace(/[^\d+]/g, "")}" style="color:#ffffff;text-decoration:none;font-weight:700;font-size:17px;">Anrufen: ${esc(b.telefon)}</a></td></tr></table>` +
+      `${TABELLE} style="margin-bottom:18px;"><tr><td align="center" style="background:#E76F63;border-radius:10px;padding:14px;"><a href="tel:${esc(b.telLink)}" style="color:#ffffff;text-decoration:none;font-weight:700;font-size:17px;">Anrufen: ${esc(b.telefon)}</a></td></tr></table>` +
       p(`E-Mail: <a href="mailto:${esc(b.email)}" style="color:#8B7355;font-weight:600;">${esc(b.email)}</a>`) +
-      kasten("Antworten", `${TABELLE}>${zeilen}</table>`) + p(`<a href="${link}" style="color:#8B7355;font-weight:600;">Alle Bewerbungen ansehen ›</a>`, 0), hinweis, false),
-    text: [`${stelle}: ${name}`, `Telefon: ${b.telefon}\nE-Mail: ${b.email}`, b.antworten.map(([a, w]) => `${a}: ${w}`).join("\n"), link, hinweis].join("\n\n"),
+      kasten("Antworten", `${TABELLE}>${zeilen}</table>`), hinweis, false),
+    text: [`${stelle}: ${name}`, `Telefon: ${b.telefon}\nE-Mail: ${b.email}`, b.antworten.map(([a, w]) => `${a}: ${w}`).join("\n"), hinweis].join("\n\n"),
   };
 }
