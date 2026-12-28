@@ -2568,8 +2568,9 @@ const CustomerPortalPage: FC = () => {
     // Bis Registry #166 rückte hier die Kraft mit den meisten Einsätzen auf Platz 1. Seitdem steht die Reihenfolge aus
     // rankComparator (Foto, dann Jahre, dann Einsätze) unverändert — Platz 1 ist schon die beste.
     const visibleNurses: VisibleNurse[] = [...pendingNurses, ...weitere];
-    // Registry #216: „5 von 267“ zählt nur Pflegekräfte mit Foto (Martin 28.12.2026). Mamamia liefert die mit Foto zuerst, sie
-    // liegen also vollständig in den ersten 1000 der Abfrage; ohne Foto wäre die Zahl oft nur diese Grenze.
+    // Registry #216: „5 von 267“ zählt nur Pflegekräfte mit Foto (Martin 28.12.2026); alle zusammen wären bei den meisten Kunden
+    // genau 1000, die Grenze der Abfrage. Mit Foto lagen am 14.11. alle in den ersten 829 Treffern (siehe `useMatchings` oben).
+    // Wächst der Bestand, ist die Zahl also eher zu niedrig, nie zu hoch.
     const mitFoto = allePending.filter(({ nurse }) => !!nurse.image).length;
     return { allVisible, heldInvites, visibleNurses, nochWeitere, seiten, mitFoto };
   })();
@@ -5193,7 +5194,13 @@ const CustomerPortalPage: FC = () => {
             const ersteNeue = pflegekraftAuswahl.visibleNurses.length;
             setSelectedNurse(null); setNurseModalApp(null); setNurseMatchIdx(null); setSelectedFromInterestId(null); setNurseModalStufe(false);
             weitereSeiteZeigen('profil');
-            setTimeout(() => document.querySelectorAll('#pflegekraefte [data-pflegekraft-zeile]')[ersteNeue]?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+            setTimeout(() => {
+              const zeile = document.querySelectorAll('#pflegekraefte [data-pflegekraft-zeile]')[ersteNeue];
+              zeile?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              // Fokus mitnehmen: Mit dem Fenster verschwindet auch der angetippte Link, Tastatur und Vorleser stünden sonst wieder
+              // am Seitenanfang.
+              zeile?.querySelector('button')?.focus({ preventScroll: true });
+            }, 60);
           } : undefined}
           zumFormular={profilVorSpeichern && !profilEinladbarVorSpeichern ? () => {
             setSelectedNurse(null); setNurseModalApp(null); setNurseMatchIdx(null); setSelectedFromInterestId(null); setNurseModalStufe(false);

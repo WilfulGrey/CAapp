@@ -1005,6 +1005,19 @@ describe('Marta und ihr Reiter (Registry #216)', () => {
     act(() => auge.melden(false));
     expect(reiter()).not.toHaveAttribute('aria-hidden');
   });
+  it('dasselbe beim Marta-Kasten am Seitenende und bei ihrer Beratung unter dem Formular, solange die Liste lädt', () => {
+    render(seite(true));
+    const reiter = () => document.querySelector('[data-kontakt-reiter]') as HTMLElement;
+    const beratung = beobachter.find((b) => b.ziel.matches('[data-marta-beratung]'))!;
+    const unten = beobachter.find((b) => b.ziel.textContent!.includes('Noch Fragen?'))!;
+    for (const kasten of [beratung, unten]) {
+      expect(reiter()).not.toHaveAttribute('aria-hidden');
+      act(() => kasten.melden(true));
+      expect(reiter()).toHaveAttribute('aria-hidden', 'true');
+      act(() => kasten.melden(false));
+    }
+    expect(reiter()).not.toHaveAttribute('aria-hidden');
+  });
   it('ohne Pflegekräfte steht Martas Beratung unter dem Formular, genau einmal', () => {
     render(seite(true));
     const beratung = [...document.querySelectorAll('[data-marta-beratung]')];

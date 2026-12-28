@@ -16,9 +16,10 @@ vi.mock('../../lib/supabase', async () => {
   const actual = await vi.importActual<typeof import('../../lib/supabase')>('../../lib/supabase');
   return {
     ...actual,
-    // Token mit „gespeichert“: Pflegesituation schon abgeschickt (wie in nachAbsendenAngebot.test.tsx).
+    // Token mit „gespeichert“: Pflegesituation schon abgeschickt (wie in nachAbsendenAngebot.test.tsx); mit „abgelehnt“: zwei
+    // Pflegekräfte mit Foto schon abgelehnt.
     fetchLeadByToken: vi.fn(async (token: string) => token.startsWith('token-wp-')
-      ? { lead: { ...defaultLead, token, ...(token.includes('gespeichert') ? { patient_form_at: '2026-09-24T10:00:00Z', patient_form: { startDate: '2099-11-15' } } : {}) } as unknown as import('../../lib/supabase').Lead, error: null }
+      ? { lead: { ...defaultLead, token, ...(token.includes('gespeichert') ? { patient_form_at: '2026-09-24T10:00:00Z', patient_form: { startDate: '2099-11-15' } } : {}), ...(token.includes('abgelehnt') ? { declined_caregiver_ids: [60002, 60003] } : {}) } as unknown as import('../../lib/supabase').Lead, error: null }
       : { lead: null, error: 'Token nicht gefunden' }),
     fetchNotfallTelefon: vi.fn(async () => null),
   };
@@ -156,6 +157,14 @@ describe('„5 von 267“: nur passende Pflegekräfte mit Foto zählen (Registry
     await waitFor(() => expect(meldungen.find((m) => m.event === 'pflegekraefte_geladen')?.metadata).toMatchObject({ anzahl: 30, mit_foto: 25, vor_speichern: true }));
   }, 20_000);
 
+  it('schon abgelehnte Pflegekräfte zählen nicht mit: 25 mit Foto, zwei davon abgelehnt, also „5 von 23“', async () => {
+    server.use(...lesen, ...defaultHandlers({ proxy: { ...ohneBewerbung, listMatchings: dreissig(25) } }));
+    window.history.replaceState({}, '', '/?token=token-wp-zahl-abgelehnt');
+    render(<CustomerPortalPage />);
+    await waitFor(() => expect(zeilen()).toHaveLength(5), { timeout: 5000 });
+    expect(ueberschrift()).toBe('Ihre Pflegekräfte-Auswahl5 von 23');
+  }, 20_000);
+
   it('weniger als 20 mit Foto: wie bisher nur die Zahl der Zeilen, auch wenn ohne Foto viele da sind', async () => {
     server.use(...lesen, ...defaultHandlers({ proxy: { ...ohneBewerbung, listMatchings: dreissig(19) } }));
     window.history.replaceState({}, '', '/?token=token-wp-zahl19');
@@ -189,6 +198,8 @@ describe('„Weitere Pflegekräfte ansehen“ im Profil (Registry #216)', () => 
     await waitFor(() => expect(zeilen()).toHaveLength(10));
     expect(einladenKnopf()).toBeNull();
     await waitFor(() => expect(gescrollt()).toEqual([zeilen()[5]]));
+    // Der Fokus geht mit zur neuen Zeile, sonst stünden Tastatur und Vorleser wieder am Seitenanfang.
+    expect(document.activeElement).toBe(within(zeilen()[5]).getByRole('button'));
     // Nichts vorgemerkt, nichts eingeladen: Der Link blättert nur.
     expect(document.querySelector('[data-zeile-eingeladen]')).toBeNull();
 

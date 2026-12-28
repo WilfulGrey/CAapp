@@ -713,7 +713,7 @@ export function AblaufGutePhase({ onZumFormular, ab = 0, onEinladen }: { onZumFo
   );
 }
 
-/** Ist das Element im Bild? Über einen Ref-Rückruf statt `useRef`, weil Marta in der Liste erst nach dem Laden dazukommt. */
+/** Ist das Element im Bild? Über einen Ref-Rückruf statt `useRef`, weil Martas Beratung nach dem Laden den Platz wechselt. */
 function useImBild<T extends Element>() {
   const [element, setElement] = useState<T | null>(null);
   const [imBild, setImBild] = useState(false);
@@ -771,10 +771,10 @@ export function EinstiegMinimal({
     beobachter.observe(ziel);
     return () => beobachter.disconnect();
   }, []);
-  // Marta-Kasten im Bild → Reiter weg (sonst steht Marta doppelt da: am Seitenende und seit Registry #216 unter der Liste, wo
-  // der Reiter sonst über ihrem WhatsApp-Knopf läge).
+  // Marta-Kasten im Bild → Reiter weg (sonst steht Marta doppelt da). Seit Registry #216 auch bei ihrer Beratung unter der Liste
+  // bzw. unter dem Formular: Dort läge der Reiter sonst über ihrem WhatsApp-Knopf.
   const [martaUnten, martaUntenImBild] = useImBild<HTMLDivElement>();
-  const [martaListe, martaListeImBild] = useImBild<HTMLDivElement>();
+  const [martaBeratung, martaBeratungImBild] = useImBild<HTMLDivElement>();
   // Marta erreichbar (täglich 8–20 Uhr deutscher Zeit)? Jede Minute neu, damit eine offene Seite um 20 Uhr umspringt.
   const [erreichbar, setErreichbar] = useState(() => istErreichbar());
   useEffect(() => {
@@ -808,11 +808,12 @@ export function EinstiegMinimal({
         {!(leer && gehalteneEinladungen === 0 && !vorschlaegeVorhanden) && (
           <section id="pflegekraefte" style={{ scrollMarginTop: 96 }} aria-labelledby="pflegekraefte-titel" className={`${KARTE} mt-3 overflow-hidden`}>
             {/* Auch „15 von 267“ passt ab 360 px neben die Überschrift (unter 390 px dafür etwas enger), sonst spränge die Liste
-                beim Tipp auf „weitere“. Nur am kleinsten Handy (320 px) steht die Zahl von Anfang an darunter. */}
-            <h2 id="pflegekraefte-titel" className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-3.5 pb-2.5 text-[18px] font-semibold leading-6 text-pm-ink max-[389px]:gap-x-1.5 max-[374px]:gap-x-1">
+                beim Tipp auf „weitere“. Nur am kleinsten Handy (320 px) steht die Zahl von Anfang an darunter. `md:` = Tablet und
+                Rechner: Dort steht das Portal in einem Handyrahmen, innen 374 px breit, mit Scrollleiste noch 15 px weniger. */}
+            <h2 id="pflegekraefte-titel" className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-3.5 pb-2.5 text-[18px] font-semibold leading-6 text-pm-ink max-[389px]:gap-x-1.5 max-[374px]:gap-x-1 md:gap-x-1.5 md:text-[17px]">
               {LISTE_TITEL}
               {!laedt && anzahl > 0 && (
-                <span className="whitespace-nowrap rounded-full bg-pm-grund px-2 py-px text-[13px] font-semibold leading-5 tabular-nums text-pm-muted max-[389px]:px-1.5 max-[389px]:text-[12px]" data-liste-zahl>{listeZahl(anzahl, gesamt)}</span>
+                <span className="whitespace-nowrap rounded-full bg-pm-grund px-2 py-px text-[13px] font-semibold leading-5 tabular-nums text-pm-muted max-[389px]:px-1.5 max-[389px]:text-[12px] md:px-1.5 md:text-[12px]" data-liste-zahl>{listeZahl(anzahl, gesamt)}</span>
               )}
             </h2>
             {(laedt || anzahl > 0) && <p className="-mt-1 px-4 pb-3.5 text-[15px] leading-5 text-pm-muted" data-liste-zeile>{LISTE_ZEILE}</p>}
@@ -842,7 +843,7 @@ export function EinstiegMinimal({
                     Liste statt orangem Warnhinweis, kleine Zeile unter dem Knopf, darunter Marta. */}
                 {mitKasten && (
                   <div className="border-t border-pm-line-soft px-4 pt-5 pb-5" data-liste-knopf>
-                    <h3 className="text-[18px] font-semibold leading-6 text-pm-ink max-[374px]:text-[17px]" data-liste-hinweis-titel>{LISTE_HINWEIS_TITEL}</h3>
+                    <h3 className="text-[18px] font-semibold leading-6 text-pm-ink max-[374px]:text-[17px] md:text-[17px]" data-liste-hinweis-titel>{LISTE_HINWEIS_TITEL}</h3>
                     <p className="mt-2 text-[16px] leading-[22px] text-pm-ink" data-liste-hinweis>{LISTE_HINWEIS}</p>
                     <button
                       type="button"
@@ -857,7 +858,7 @@ export function EinstiegMinimal({
                 )}
                 {/* Registry #216 (Martin: „oder kontaktieren uns“): der Standard-Baustein von unter dem Formular, hier Teil der Karte. */}
                 {mitKasten && (
-                  <div ref={martaListe} className="border-t border-pm-line-soft px-4 pt-4 pb-5" data-marta-beratung>
+                  <div ref={martaBeratung} className="border-t border-pm-line-soft px-4 pt-4 pb-5" data-marta-beratung>
                     <MartaBox sterne={sterne} erreichbar={erreichbar} hinweisAusserhalb={AUSSERHALB_ZEITEN} ohneVertrauen ohneRahmen titel={MARTA_BERATUNG_TITEL} />
                   </div>
                 )}
@@ -880,7 +881,7 @@ export function EinstiegMinimal({
             MartaBox, ohne Siegel und Sterne, die stehen schon im Kopf), darunter „So geht es weiter“ wie in der guten Phase.
             Seit Registry #216 steht er oben in der Karte der Liste; hier nur noch, solange es dort keinen Kasten gibt. */}
         {!mitKasten && (
-          <div className="pt-2" data-marta-beratung>
+          <div ref={martaBeratung} className="pt-2" data-marta-beratung>
             <MartaBox sterne={sterne} erreichbar={erreichbar} hinweisAusserhalb={AUSSERHALB_ZEITEN} ohneVertrauen titel={MARTA_BERATUNG_TITEL} />
           </div>
         )}
@@ -898,7 +899,7 @@ export function EinstiegMinimal({
       </div>
       {/* Martas Reiter: eigener Sticky-Anker über die ganze Seite (rechter Rand), im Formular eingeklappt, weg beim Marta-Kasten. */}
       <div className="sticky bottom-0 z-20 h-0" data-reiter-anker>
-        <KontaktReiter eingeklappt={formularImBild} erreichbar={erreichbar} sterne={sterne} verborgen={martaUntenImBild || martaListeImBild} />
+        <KontaktReiter eingeklappt={formularImBild} erreichbar={erreichbar} sterne={sterne} verborgen={martaUntenImBild || martaBeratungImBild} />
       </div>
     </div>
   );
