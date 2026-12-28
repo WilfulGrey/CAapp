@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
+  LISTE_HINWEIS,
+  LISTE_HINWEIS_TITEL,
   LISTE_KNOPF,
   LISTE_TITEL,
   LISTE_ZEILE,
@@ -11,8 +13,7 @@ import {
 // Die Edge-Funktion kann nicht aus src/ importieren, deshalb stehen die Texte dort noch einmal
 // (VOR_PROFIL in kundenMails.ts). Dieser Test hält beide Stellen gleich: Wer den Text im Portal
 // ändert, ändert ihn auch in der Mail.
-// Ausnahme seit Registry #216 (28.12.2026): Der Kasten im Portal heißt „So finden Sie die richtige Pflegekraft“,
-// Mail 1 sagt weiter „Ihre Angaben sind noch unvollständig“. Martin hat nur das Portal freigegeben.
+// Seit Registry #218 (28.12.2026) gilt das auch für den Kasten „So finden Sie die richtige Pflegekraft“ (Mail 1).
 
 const mailDatei = (datei: string) =>
   readFileSync(resolve(__dirname, '../../../project 3/supabase/functions/send-scheduled-emails', datei), 'utf8');
@@ -29,10 +30,15 @@ describe('Mails vor dem Profil: Wortlaut wie im Portal', () => {
     expect(mails).toContain(`knopf: "${LISTE_KNOPF}"`);
   });
 
-  it('der Kasten in Mail 1 behält seinen freigegebenen Wortlaut (Registry #198), auch wenn das Portal seit #216 anders spricht', () => {
-    expect(mails).toContain('unvollstaendig: "Ihre Angaben sind noch unvollständig"');
-    expect(mails).toContain('warum: "Beschreiben Sie kurz die Pflegesituation. So verstehen die Pflegekräfte, worauf es bei Ihnen ankommt, und können sich unverbindlich bewerben. Das dauert ca. 2 Minuten."');
+  it('der Abschnitt „So finden Sie die richtige Pflegekraft“ steht wie im Portal in Mail 1, nur die Dauer im Text statt „kurz“ (Registry #218)', () => {
+    expect(mails).toContain(`hinweisTitel: "${LISTE_HINWEIS_TITEL}"`);
+    // Im Portal steht die Dauer klein unter dem Knopf, in der Mail steht dort das Telefon.
+    const [erster, zweiter, ...rest] = LISTE_HINWEIS.split(/(?<=\.) /);
+    expect(rest).toHaveLength(0);
+    expect(erster).toContain('Vervollständigen Sie kurz Ihre Angaben, damit die Pflegekräfte verstehen, worauf es bei Ihnen ankommt.');
+    expect(mails).toContain(`hinweis: "${erster.replace(' kurz ', ' ')} Das dauert ca. 2 Minuten. ${zweiter}"`);
     expect(mails).toContain('"ca.&nbsp;2&nbsp;Minuten"');
+    expect(mails).not.toContain('"Ihre Angaben sind noch unvollständig"');
   });
 
   it('die Haken der Mail „Unverbindlich“ stammen aus dem Portal', () => {

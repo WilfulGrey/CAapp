@@ -34,7 +34,7 @@ import {
   wochentagBerlin,
 } from "../kundenMails.ts";
 import { RUECKMELDUNG_KNOEPFE } from "../kette.ts";
-import { BESTPREIS_URL, TELEFON_HREF, WHATSAPP_HREF } from "../mailBausteine.ts";
+import { BESTPREIS_URL, MAIL_FARBEN, TELEFON_HREF, WHATSAPP_HREF } from "../mailBausteine.ts";
 import { martaKarteHtml } from "../martaKarte.ts";
 
 const PORTAL = "https://kundenportal.primundus.de";
@@ -434,8 +434,15 @@ Deno.test("02 Nudge 1: Betreff nach Anzahl, Wortlaut des Portals, grüner Knopf"
   assertStringIncludes(mit.html, "LISTE");
   const s = lesbar(mit.html);
   assertStringIncludes(s, "Sie haben von Primundus Ihr Angebot zur 24-Stunden-Pflege erhalten. Diese Pflegekräfte sind verfügbar und passen zu Ihrer Anfrage:");
-  assertStringIncludes(s, "Ihre Angaben sind noch unvollständig");
-  assertStringIncludes(s, "Beschreiben Sie kurz die Pflegesituation. So verstehen die Pflegekräfte, worauf es bei Ihnen ankommt, und können sich unverbindlich bewerben. Das dauert ca. 2 Minuten.");
+  // Wortlaut des Portals seit Registry #218, Überschrift dunkel statt bernsteinfarben (kein Warnhinweis mehr).
+  assertStringIncludes(s, "So finden Sie die richtige Pflegekraft Vervollständigen Sie Ihre Angaben, damit die Pflegekräfte verstehen, worauf es bei Ihnen ankommt. Das dauert ca. 2 Minuten. Dann laden Sie Ihre Favoriten ein, und alle anderen passenden Pflegekräfte können sich bewerben.");
+  assertStringIncludes(mit.html, `color:${MAIL_FARBEN.ink};">So finden Sie die richtige Pflegekraft</p>`);
+  assert(!s.includes("noch unvollständig"));
+  assertStringIncludes(mit.text, "So finden Sie die richtige Pflegekraft\nVervollständigen Sie Ihre Angaben, damit die Pflegekräfte verstehen, worauf es bei Ihnen ankommt. Das dauert ca. 2 Minuten. Dann laden Sie Ihre Favoriten ein, und alle anderen passenden Pflegekräfte können sich bewerben.\n\n");
+  // Telefon und WhatsApp direkt unter dem Knopf, antippbar (Martin 28.12.2026: „finde ich auch sehr wichtig“).
+  assertStringIncludes(s, "Pflegesituation vervollständigen Lieber am Telefon? 089 200 000 830");
+  assertStringIncludes(mit.html, TELEFON_HREF);
+  assertStringIncludes(mit.html, WHATSAPP_HREF);
   assertStringIncludes(s, "Jede Bewerbung bekommen Sie per E-Mail, mit Anreisedatum und Preis. Ein Vertrag entsteht erst, wenn Sie zusagen.");
   gruenerKnopf("02", mit);
   ohneDruck("02", mit);
@@ -445,7 +452,7 @@ Deno.test("02 Nudge 1: Betreff nach Anzahl, Wortlaut des Portals, grüner Knopf"
   const ohne = nudge1Mail(k(), null);
   pruefe("02 ohne Liste", ohne, VOR_PROFIL.knopf, "goto=anfragen&m=pn1", VOR);
   assert(!lesbar(ohne.html).includes("verfügbar"));
-  assertStringIncludes(lesbar(ohne.html), "Sie haben von Primundus Ihr Angebot zur 24-Stunden-Pflege erhalten. Ihre Angaben sind noch unvollständig");
+  assertStringIncludes(lesbar(ohne.html), "Sie haben von Primundus Ihr Angebot zur 24-Stunden-Pflege erhalten. So finden Sie die richtige Pflegekraft");
   gruenerKnopf("02 ohne Liste", ohne);
 });
 
