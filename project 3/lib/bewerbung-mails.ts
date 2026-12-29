@@ -101,8 +101,9 @@ export function teamMail(stelle: string, b: Bewerbung, bestaetigt: boolean): Mai
   const zeilen = b.antworten.map(([a, w]) =>
     `<tr><td style="padding:8px 0;border-top:1px solid #f0ebe4;font-size:15px;line-height:1.45;"><span style="color:#777;font-size:13px;">${esc(a)}</span><br><b style="color:#2D1F0F;font-weight:600;">${esc(w)}</b></td></tr>`).join("");
   return {
-    subject: `Neue Bewerbung: ${stelle}, ${name}`,
-    html: rahmen("Neue Bewerbung",
+    // Nicht „Neue Bewerbung“: so heißen auch die Mails über Bewerbungen von Pflegekräften (Martin 29.12.2026).
+    subject: `Jobbewerbung bei Primundus: ${stelle}, ${name}`,
+    html: rahmen("Jobbewerbung bei Primundus",
       `<div style="display:inline-block;background:#E7F4EC;color:#1E5C3A;font-size:13px;font-weight:700;border-radius:12px;padding:3px 12px;margin-bottom:10px;">${esc(stelle)}</div>` + h1(esc(name)) +
       `${TABELLE} style="margin-bottom:18px;"><tr><td align="center" style="background:#E76F63;border-radius:10px;padding:14px;"><a href="tel:${esc(b.telLink)}" style="color:#ffffff;text-decoration:none;font-weight:700;font-size:17px;">Anrufen: ${esc(b.telefon)}</a></td></tr></table>` +
       p(`E-Mail: <a href="mailto:${esc(b.email)}" style="color:#8B7355;font-weight:600;">${esc(b.email)}</a>`) +

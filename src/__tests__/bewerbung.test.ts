@@ -58,6 +58,9 @@ describe('Bewerbungen aus Facebook-Formularen', () => {
     expect(de.html).toContain('Danke, Thomas!');
     expect(pl.subject).toBe('Mamy twoje zgłoszenie do Primundus');
     expect(pl.text).not.toMatch(/Danke|Bewerbung/);
+    expect(teamDe.subject).toBe('Jobbewerbung bei Primundus: Vertriebspartner Deutschland, thomas Beispiel');
+    expect(teamPl.subject).toBe('Jobbewerbung bei Primundus: Agenturbetreuer Polen, Anna Przykład');
+    expect(teamDe.html).not.toContain('Neue Bewerbung');
     for (const w of ['Über 5 Jahre', 'Angestellt', '10 bis 20', 'tel:+4915100000000']) expect(teamDe.html).toContain(w);
     for (const w of ['Dobrze, z drobnymi błędami', 'Ponad 3 lata', 'Od zaraz', 'tel:+48600000000']) expect(teamPl.html).toContain(w);
     expect(senden.mock.calls[1][3]).toEqual({ skipBcc: true, replyTo: 'thomas@example.org' });
