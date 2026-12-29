@@ -11,7 +11,8 @@ import { createHash } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { bestaetigungDe, bestaetigungPl, teamMail, type Bewerbung, type Mail } from './bewerbung-mails';
 
-interface Frage { key: string; kurz: string; optionen: Record<string, string> }
+/** `deutsch`: dieselben Schlüssel, Fassung für die interne Team-Mail. Gespeichert wird der Wortlaut aus dem Formular. */
+interface Frage { key: string; kurz: string; optionen: Record<string, string>; deutsch?: Record<string, string> }
 export interface Stelle { slug: string; sprache: 'de' | 'pl'; stelle: string; praefix: string; fragen: Frage[] }
 
 /** Schlüssel wie im Formular bei Meta angelegt; geliefert wird je nach Formular der Schlüssel oder der Text. */
@@ -27,9 +28,12 @@ export const STELLEN: Stelle[] = [
   {
     slug: 'obsluga-agencji', sprache: 'pl', stelle: 'Agenturbetreuer Polen', praefix: 'Primundus_Bewerbung_PL',
     fragen: [
-      { key: 'niemiecki', kurz: 'Deutsch', optionen: { bardzo_dobrze: 'Bardzo dobrze, swobodnie rozmawiam przez telefon', dobrze: 'Dobrze, z drobnymi błędami', srednio: 'Średnio, więcej rozumiem, niż mówię', ucze_sie: 'Dopiero się uczę' } },
-      { key: 'doswiadczenie', kurz: 'Erfahrung Vertrieb/Kundenbetreuung', optionen: { brak: 'Jeszcze żadnego, ale chcę zacząć', ponizej_roku: 'Poniżej roku', '1_3_lata': '1–3 lata', ponad_3: 'Ponad 3 lata' } },
-      { key: 'start', kurz: 'Kann anfangen', optionen: { od_zaraz: 'Od zaraz', '4_tygodnie': 'W ciągu 4 tygodni', '1_3_miesiace': 'Za 1–3 miesiące', pozniej: 'Później' } },
+      { key: 'niemiecki', kurz: 'Deutsch', optionen: { bardzo_dobrze: 'Bardzo dobrze, swobodnie rozmawiam przez telefon', dobrze: 'Dobrze, z drobnymi błędami', srednio: 'Średnio, więcej rozumiem, niż mówię', ucze_sie: 'Dopiero się uczę' },
+        deutsch: { bardzo_dobrze: 'Sehr gut, telefoniert ohne Probleme', dobrze: 'Gut, mit kleinen Fehlern', srednio: 'Mittel, versteht mehr, als er oder sie spricht', ucze_sie: 'Lernt gerade erst Deutsch' } },
+      { key: 'doswiadczenie', kurz: 'Erfahrung Vertrieb/Kundenbetreuung', optionen: { brak: 'Jeszcze żadnego, ale chcę zacząć', ponizej_roku: 'Poniżej roku', '1_3_lata': '1–3 lata', ponad_3: 'Ponad 3 lata' },
+        deutsch: { brak: 'Noch keine, möchte aber anfangen', ponizej_roku: 'Unter 1 Jahr', '1_3_lata': '1 bis 3 Jahre', ponad_3: 'Über 3 Jahre' } },
+      { key: 'start', kurz: 'Kann anfangen', optionen: { od_zaraz: 'Od zaraz', '4_tygodnie': 'W ciągu 4 tygodni', '1_3_miesiace': 'Za 1–3 miesiące', pozniej: 'Później' },
+        deutsch: { od_zaraz: 'Sofort', '4_tygodnie': 'Innerhalb von 4 Wochen', '1_3_miesiace': 'In 1 bis 3 Monaten', pozniej: 'Später' } },
     ],
   },
 ];
@@ -72,13 +76,15 @@ export interface BewerbungsSpeicher {
 }
 
 export function zuBewerbung(l: BewerbungsLead, s: Stelle): { zeile: BewerbungsZeile; b: Bewerbung } {
-  const antworten = s.fragen.map((f): [string, string] => {
+  const antworten = s.fragen.map((f) => {
     const w = l.fields[f.key]?.trim() ?? '';
-    return [f.kurz, f.optionen[w] ?? (w || 'keine Angabe')];
+    const key = w in f.optionen ? w : Object.keys(f.optionen).find((k) => f.optionen[k] === w);
+    const wert = key ? f.optionen[key] : w || 'keine Angabe';
+    return { frage: f.kurz, wert, team: (key && f.deutsch?.[key]) || wert };
   });
   const b: Bewerbung = {
     name: l.name?.trim() || 'Ohne Namen', telefon: l.phone?.trim() ?? '', telLink: telLink(l.phone ?? '', s.sprache),
-    email: l.email?.trim().toLowerCase() ?? '', antworten,
+    email: l.email?.trim().toLowerCase() ?? '', antworten: antworten.map((a): [string, string] => [a.frage, a.team]),
   };
   const utm: Record<string, string> = { meta_lead: l.id };
   if (l.platform) utm.plattform = l.platform;
@@ -86,7 +92,7 @@ export function zuBewerbung(l: BewerbungsLead, s: Stelle): { zeile: BewerbungsZe
   if (l.ad_name) utm.anzeige = l.ad_name;
   return {
     b,
-    zeile: { id: bewerbungsId(l.id), stelle: s.slug, name: b.name, telefon: b.telefon, email: b.email, eingang_at: l.created_time, antworten: antworten.map(([frage, wert]) => ({ frage, wert })), utm },
+    zeile: { id: bewerbungsId(l.id), stelle: s.slug, name: b.name, telefon: b.telefon, email: b.email, eingang_at: l.created_time, antworten: antworten.map(({ frage, wert }) => ({ frage, wert })), utm },
   };
 }
 
