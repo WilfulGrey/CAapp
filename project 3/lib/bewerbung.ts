@@ -11,8 +11,9 @@ import { createHash } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { bestaetigungDe, bestaetigungPl, teamMail, type Bewerbung, type Mail } from './bewerbung-mails';
 
-/** `deutsch`: dieselben Schlüssel, Fassung für die interne Team-Mail. Gespeichert wird der Wortlaut aus dem Formular. */
-interface Frage { key: string; kurz: string; optionen: Record<string, string>; deutsch?: Record<string, string> }
+/** `frage`: Wortlaut aus dem Formular, beim polnischen übersetzt (Admin → Bewerber). `deutsch`: dieselben Schlüssel, Fassung für
+ *  Team-Mail und Admin. Gespeichert wird der Wortlaut aus dem Formular. */
+interface Frage { key: string; kurz: string; frage: string; optionen: Record<string, string>; deutsch?: Record<string, string> }
 export interface Stelle { slug: string; sprache: 'de' | 'pl'; stelle: string; praefix: string; fragen: Frage[] }
 
 /** Schlüssel wie im Formular bei Meta angelegt; geliefert wird je nach Formular der Schlüssel oder der Text. */
@@ -20,19 +21,19 @@ export const STELLEN: Stelle[] = [
   {
     slug: 'vertriebspartner', sprache: 'de', stelle: 'Vertriebspartner Deutschland', praefix: 'Primundus_Bewerbung_DE',
     fragen: [
-      { key: 'erfahrung', kurz: 'Vertriebserfahrung', optionen: { keine: 'Noch keine', unter_2: 'Unter 2 Jahre', '2_bis_5': '2 bis 5 Jahre', ueber_5: 'Über 5 Jahre' } },
-      { key: 'taetigkeit', kurz: 'Aktuell tätig', optionen: { selbststaendig: 'Selbstständig', angestellt: 'Angestellt', beides: 'Beides', nichts: 'Nichts davon' } },
-      { key: 'stunden', kurz: 'Stunden pro Woche', optionen: { unter_10: 'Unter 10', '10_bis_20': '10 bis 20', '21_bis_30': '21 bis 30', ueber_30: 'Über 30' } },
+      { key: 'erfahrung', kurz: 'Vertriebserfahrung', frage: 'Wie viel Erfahrung hast du im Vertrieb?', optionen: { keine: 'Noch keine', unter_2: 'Unter 2 Jahre', '2_bis_5': '2 bis 5 Jahre', ueber_5: 'Über 5 Jahre' } },
+      { key: 'taetigkeit', kurz: 'Aktuell tätig', frage: 'Wie bist du aktuell beruflich tätig?', optionen: { selbststaendig: 'Selbstständig', angestellt: 'Angestellt', beides: 'Beides', nichts: 'Nichts davon' } },
+      { key: 'stunden', kurz: 'Stunden pro Woche', frage: 'Wie viele Stunden pro Woche kannst du investieren?', optionen: { unter_10: 'Unter 10', '10_bis_20': '10 bis 20', '21_bis_30': '21 bis 30', ueber_30: 'Über 30' } },
     ],
   },
   {
     slug: 'obsluga-agencji', sprache: 'pl', stelle: 'Agenturbetreuer Polen', praefix: 'Primundus_Bewerbung_PL',
     fragen: [
-      { key: 'niemiecki', kurz: 'Deutsch', optionen: { bardzo_dobrze: 'Bardzo dobrze, swobodnie rozmawiam przez telefon', dobrze: 'Dobrze, z drobnymi błędami', srednio: 'Średnio, więcej rozumiem, niż mówię', ucze_sie: 'Dopiero się uczę' },
+      { key: 'niemiecki', kurz: 'Deutsch', frage: 'Wie gut sprichst du Deutsch?', optionen: { bardzo_dobrze: 'Bardzo dobrze, swobodnie rozmawiam przez telefon', dobrze: 'Dobrze, z drobnymi błędami', srednio: 'Średnio, więcej rozumiem, niż mówię', ucze_sie: 'Dopiero się uczę' },
         deutsch: { bardzo_dobrze: 'Sehr gut, telefoniert ohne Probleme', dobrze: 'Gut, mit kleinen Fehlern', srednio: 'Mittel, versteht mehr, als er oder sie spricht', ucze_sie: 'Lernt gerade erst Deutsch' } },
-      { key: 'doswiadczenie', kurz: 'Erfahrung Vertrieb/Kundenbetreuung', optionen: { brak: 'Jeszcze żadnego, ale chcę zacząć', ponizej_roku: 'Poniżej roku', '1_3_lata': '1–3 lata', ponad_3: 'Ponad 3 lata' },
+      { key: 'doswiadczenie', kurz: 'Erfahrung Vertrieb/Kundenbetreuung', frage: 'Wie viel Erfahrung hast du in Verkauf oder Kundenbetreuung?', optionen: { brak: 'Jeszcze żadnego, ale chcę zacząć', ponizej_roku: 'Poniżej roku', '1_3_lata': '1–3 lata', ponad_3: 'Ponad 3 lata' },
         deutsch: { brak: 'Noch keine, möchte aber anfangen', ponizej_roku: 'Unter 1 Jahr', '1_3_lata': '1 bis 3 Jahre', ponad_3: 'Über 3 Jahre' } },
-      { key: 'start', kurz: 'Kann anfangen', optionen: { od_zaraz: 'Od zaraz', '4_tygodnie': 'W ciągu 4 tygodni', '1_3_miesiace': 'Za 1–3 miesiące', pozniej: 'Później' },
+      { key: 'start', kurz: 'Kann anfangen', frage: 'Wann kannst du anfangen?', optionen: { od_zaraz: 'Od zaraz', '4_tygodnie': 'W ciągu 4 tygodni', '1_3_miesiace': 'Za 1–3 miesiące', pozniej: 'Później' },
         deutsch: { od_zaraz: 'Sofort', '4_tygodnie': 'Innerhalb von 4 Wochen', '1_3_miesiace': 'In 1 bis 3 Monaten', pozniej: 'Später' } },
     ],
   },
@@ -42,11 +43,12 @@ export const stelleZuFormular = (name?: string | null): Stelle | undefined => ST
 
 export const emailOk = (e: string) => e.length <= 200 && /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]{2,}$/.test(e);
 
-/** Wählbare Nummer für den Anruf-Knopf: ohne Vorwahl eingetippte Nummern bekommen die des Landes. */
+/** Wählbare Nummer für den Anruf-Knopf: ohne Vorwahl eingetippte Nummern bekommen die des Landes, eine doppelte
+ *  Vorwahl („+49 49 170 …“, „+49 0170 …“) fällt weg. Kein gültiger Anschluss sieht so aus. */
 export function telLink(roh: string, sprache: 'de' | 'pl'): string {
   const plus = roh.trim().startsWith('+');
   const z = roh.replace(/\D/g, '');
-  if (plus) return `+${z}`;
+  if (plus) return `+${z.replace(/^4949(?=1[5-7]\d{8,9}$)/, '49').replace(/^490(?=[1-9]\d{8,10}$)/, '49').replace(/^4848(?=\d{9}$)/, '48')}`;
   if (z.startsWith('00')) return `+${z.slice(2)}`;
   if (sprache === 'pl') return z.length === 9 ? `+48${z}` : z.length === 11 && z.startsWith('48') ? `+${z}` : z;
   return z.startsWith('0') ? `+49${z.slice(1)}` : z.startsWith('49') && z.length >= 11 ? `+${z}` : z;
