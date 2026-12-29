@@ -224,8 +224,12 @@ export async function odswiez(lead: LeadStan, deps: HandlerDeps, fns: ListonoszF
   if (fns.meldeAbsagenFuer && lead.token && lead.mamamia_customer_id && lead.status !== "nicht_interessiert") {
     const r = await fns.meldeAbsagenFuer(deps, { id: lead.id, token: lead.token, mamamia_customer_id: lead.mamamia_customer_id }, jetzt);
     out.absage = { gemeldet: r.gemeldet, fehler: r.fehler };
-    if (r.fehler > 0 && r.modus !== "aus") kompletny = false;
     if (r.wiederAbMs !== null) frueher(new Date(r.wiederAbMs + 60_000));
+    // Nie wiadomo, czy jest rezygnacja: Bewerbungen czekają do następnej wizyty, inaczej wyprzedziłyby Absage-Mail (Registry #225).
+    if (r.fehler > 0 && r.modus !== "aus") {
+      out.wynik = "fehler";
+      return out;
+    }
   }
 
   // 3. nicht_interessiert: żadnych maili o Bewerbungach (jak dziś).

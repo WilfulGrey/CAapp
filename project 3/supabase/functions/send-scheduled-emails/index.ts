@@ -54,7 +54,10 @@ import {
   unverbindlichMail,
   VOR_PROFIL,
   portalLink,
+  absageFreigabe,
+  absageMailAbbruch,
   absageNachBuchungMail,
+  ERST_NACH_DER_ABSAGE,
   anreiseMail,
   reservierungBeendetMail,
   sucheStandMail,
@@ -2019,21 +2022,28 @@ Deno.serve(async (req: Request) => {
       return new Response(JSON.stringify(ergebnis), { status: ergebnis.error ? 400 : 200, headers: jsonH });
     }
 
+    // ── EINE ZEILE SOFORT ─────────────────────────────────────────────────────
+    // Body: { nur: <scheduled_emails.id> }. Die Bridge schickt so die Absage-Mail direkt vor der Mail zu einer neuen
+    // Bewerbung (Registry #225); alle Prüfungen vor dem Versand gelten wie sonst. Nur mit Service-Rolle.
+    const nur = demoBody?.nur ? String(demoBody.nur) : null;
+    if (nur && !isServiceRoleBearer(req.headers.get("Authorization"), supabaseServiceKey)) {
+      return new Response(JSON.stringify({ error: "unauthorized" }), {
+        status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     // Bewertungsanfragen (Tag 7) — unabhängig von der pending-Queue, damit
     // die Runde auch bei leerer Queue läuft.
-    let bewertungen: Record<string, unknown>;
+    let bewertungen: Record<string, unknown> = {};
     try {
-      bewertungen = await runBewertungsRunde(supabase, smtpConfig);
+      if (!nur) bewertungen = await runBewertungsRunde(supabase, smtpConfig);
     } catch (e) {
       // Die Bewertungsrunde darf den Versand der übrigen Mails nie aufhalten.
       bewertungen = { error: String((e as Error)?.message ?? e) };
     }
 
-    const { data: pendingEmails, error: fetchError } = await supabase
-      .from("scheduled_emails")
-      .select("*")
-      .eq("status", "pending")
-      .lte("scheduled_for", now)
+    const faellig = supabase.from("scheduled_emails").select("*").eq("status", "pending");
+    const { data: pendingEmails, error: fetchError } = await (nur ? faellig.eq("id", nur) : faellig.lte("scheduled_for", now))
       // Älteste zuerst: sonst konnte eine überfällige Zeile hinter neueren hängen bleiben.
       .order("scheduled_for", { ascending: true })
       .limit(10);
@@ -2316,20 +2326,30 @@ Deno.serve(async (req: Request) => {
           continue;
         }
 
-        // Absage der gebuchten Kraft (Registry #221): Kunde hat inzwischen abgesagt, oder es gibt schon eine neue
-        // Buchung (die Zeile kann über Nacht liegen) ⇒ „Wir suchen bereits" stimmt nicht mehr.
+        // Absage der gebuchten Kraft (Registry #221, #225): Kunde hat inzwischen abgesagt, oder seit der Absage ist schon
+        // Ersatz gebucht (die Zeile kann über Nacht liegen) ⇒ „Wir suchen bereits" stimmt nicht mehr.
         if (scheduledEmail.email_type === "absage_nach_buchung") {
-          const { data: neueBuchung, error: buchungErr } = await supabase
+          const { data: seither, error: seitherErr } = await supabase
             .from("lead_events")
-            .select("id")
+            .select("event_type")
             .eq("lead_id", scheduledEmail.lead_id)
             .eq("event_type", "application_accepted_internal")
-            .gt("created_at", String((scheduledEmail.metadata as Record<string, unknown> | null)?.abgesagt_am))
-            .limit(1);
-          if (buchungErr) throw new Error(`absage_nach_buchung: ${buchungErr.message}`);
-          const grund = isNichtInteressiert ? "nicht_interessiert" : neueBuchung?.length ? "neue_buchung" : null;
+            .gt("created_at", String((scheduledEmail.metadata as Record<string, unknown> | null)?.abgesagt_am));
+          if (seitherErr) throw new Error(`absage_nach_buchung: ${seitherErr.message}`);
+          const freigabe = absageFreigabe(scheduledEmail.metadata as Record<string, unknown> | null, new Date());
+          const grund = absageMailAbbruch(isNichtInteressiert, seither ?? []) ?? (freigabe === "abgelaufen" ? freigabe : null);
           if (grund) {
             await zeileAbbrechen(supabase, scheduledEmail, grund);
+            results.push({ id: scheduledEmail.id, success: true });
+            continue;
+          }
+          if (freigabe === "warten") {
+            // `metadata` nicht anfassen: Die Freigabe kann in diesem Moment dazukommen.
+            const { error: warteErr } = await supabase
+              .from("scheduled_emails")
+              .update({ status: "pending", scheduled_for: new Date(Date.now() + 60 * 60_000).toISOString(), updated_at: new Date().toISOString() })
+              .eq("id", scheduledEmail.id);
+            if (warteErr) throw new Error(`absage_nach_buchung: ${warteErr.message}`);
             results.push({ id: scheduledEmail.id, success: true });
             continue;
           }
@@ -2391,6 +2411,33 @@ Deno.serve(async (req: Request) => {
             await supabase
               .from("scheduled_emails")
               .update({ status: "pending", scheduled_for: e.bis.toISOString(), updated_at: new Date().toISOString() })
+              .eq("id", scheduledEmail.id);
+            results.push({ id: scheduledEmail.id, success: true });
+            continue;
+          }
+        }
+
+        // Steht noch eine Absage-Mail aus, versteht der Kunde neue Pflegekräfte nicht: erst die Absage, dann diese Mail.
+        if (ERST_NACH_DER_ABSAGE.has(scheduledEmail.email_type) || ERINNERUNG_TYPEN.has(scheduledEmail.email_type)) {
+          const { data: absagen, error: absagenErr } = await supabase
+            .from("scheduled_emails")
+            .select("id, metadata")
+            .eq("lead_id", scheduledEmail.lead_id)
+            .eq("email_type", "absage_nach_buchung")
+            .eq("status", "pending");
+          if (absagenErr) throw new Error(`absage_zuerst: ${absagenErr.message}`);
+          const offen = ((absagen ?? []) as { id: string; metadata: Record<string, unknown> | null }[]).filter((a) => a.metadata?.test !== true);
+          if (offen.length > 0) {
+            for (const a of offen) {
+              const { error } = await supabase
+                .from("scheduled_emails")
+                .update({ metadata: { ...a.metadata, freigegeben: true }, scheduled_for: new Date().toISOString(), updated_at: new Date().toISOString() })
+                .eq("id", a.id);
+              if (error) throw new Error(`absage_zuerst: ${error.message}`);
+            }
+            await supabase
+              .from("scheduled_emails")
+              .update({ status: "pending", scheduled_for: new Date(Date.now() + 60_000).toISOString(), updated_at: new Date().toISOString() })
               .eq("id", scheduledEmail.id);
             results.push({ id: scheduledEmail.id, success: true });
             continue;

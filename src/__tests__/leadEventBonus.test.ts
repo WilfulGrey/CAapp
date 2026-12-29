@@ -36,6 +36,8 @@ vi.mock('@/lib/empfaenger', () => ({ kundenEmpfaenger: vi.fn(() => ({ to: 'kunde
 vi.mock('@/lib/bewertungen-stand', () => ({ holeBewertungsStand: vi.fn(async () => ({ schnitt: '4,9', anzahl: 126 })) }));
 vi.mock('@/lib/memlog', () => ({ withMem: (_name: string, fn: unknown) => fn }));
 vi.mock('@/lib/messpunkte', async () => import('../../project 3/lib/messpunkte'));
+vi.mock('@/lib/absage-mail-liste', async () => import('../../project 3/lib/absage-mail-liste'));
+vi.mock('@/lib/absage-team-mail', async () => import('../../project 3/lib/absage-team-mail'));
 vi.mock('@/lib/oeffentliche-ereignisse', async () => import('../../project 3/lib/oeffentliche-ereignisse'));
 vi.mock('@/lib/wieder-oeffnen', async () => import('../../project 3/lib/wieder-oeffnen'));
 

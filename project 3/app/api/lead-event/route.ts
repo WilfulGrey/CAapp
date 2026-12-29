@@ -15,7 +15,9 @@ import { buildVertragAttachmentPdf, formatSignedAtBerlin } from '@/lib/vertrag';
 import { appendJobParam, PORTAL_BASIS } from '@/lib/portal-url';
 import { sendezeitIso } from '@/lib/quiet-hours';
 import { eingaengeDerBewerbung, erinnerungenSchonOffen, erinnerungsplan, reservierungsEnde } from '@/lib/erinnerungsplan';
-import { testphaseUmleitung } from '@/lib/portal-schutz';
+import { TESTPHASE_EMPFAENGER, testphaseUmleitung } from '@/lib/portal-schutz';
+import { ABSAGE_ABGEWAEHLT } from '@/lib/absage-mail-liste';
+import { absageTeamMail } from '@/lib/absage-team-mail';
 import { createHash, timingSafeEqual } from 'crypto';
 import { kundenEmpfaenger } from '@/lib/empfaenger';
 import { holeBewertungsStand } from '@/lib/bewertungen-stand';
@@ -110,9 +112,10 @@ const ALLOWED_EVENTS = [
   // handlePost (planeAnreise): Kundenmail über die Warteschlange, keine Team-Mail
   // (die Kopie geht per BCC an info@).
   'caregiver_arrival_scheduled',
-  // Registry #221: detect-caregiver-events meldet, dass die gebuchte Pflegekraft vor der Anreise abgesprungen ist.
-  // Eigener Zweig in handlePost (planeAbsage): Kundenmail über die Warteschlange, sonst nur der Eintrag im Verlauf.
+  // Registry #221, #225: detect-caregiver-events meldet, dass die gebuchte Pflegekraft vor der Anreise abgesprungen
+  // ist — sofort (Team-Mail) und nach 30 Minuten ohne neue Bewerbung (Kundenmail). Eigener Zweig in handlePost.
   'caregiver_cancelled',
+  'caregiver_cancelled_customer_info',
   // Registry #123: unsichtbare Messpunkte des Portals (Profil geöffnet, Einladen getippt, Pop-ups, Kosten, Fragen,
   // Kalender). Reine Aufzeichnung — bewusst in KEINER Mail-Liste und ohne eigenen Zweig (lib/messpunkte.ts).
   ...MESSPUNKTE,
@@ -836,10 +839,10 @@ async function planeAnreise(
   return insErr ? insErr.message : null;
 }
 
-/** Absage-Mail (Registry #221): offene Anreise-Mail derselben Buchung abräumen, dann die Info-Mail einplanen.
+/** Absage (Registry #225): offene Anreise-Mail derselben Buchung abräumen und das Team sofort informieren.
  *  Liefert die Fehlermeldung oder null. */
-async function planeAbsage(
-  supabaseAdmin: any, lead: { id: string; email: string }, m: Record<string, unknown>,
+async function meldeAbsageDemTeam(
+  supabaseAdmin: any, lead: any, m: Record<string, unknown>, ohneMail: 'vermittler' | 'keine_email' | null,
 ): Promise<string | null> {
   const { error: anreiseErr } = await supabaseAdmin
     .from('scheduled_emails')
@@ -849,25 +852,129 @@ async function planeAbsage(
     .eq('status', 'pending')
     .filter('metadata->>confirmation_id', 'eq', String(m.confirmation_id));
   if (anreiseErr) return anreiseErr.message;
-  // Einplanen geklappt, Ereignis nicht ⇒ detect meldet erneut: die offene Zeile von vorhin ersetzen statt verdoppeln.
-  const { error: altErr } = await supabaseAdmin
+  const jetzt = new Date();
+  const kundeAb = new Date(Math.max(Date.parse(String(m.kunde_ab)) || 0, jetzt.getTime()));
+  const mail = absageTeamMail(
+    { anrede: lead.anrede_text, vorname: lead.vorname, nachname: lead.nachname, telefon: lead.telefon, email: lead.email },
+    {
+      pflegekraft: typeof m.caregiver_name === 'string' ? m.caregiver_name : null,
+      profilNr: Number(m.caregiver_id) || null,
+      hatAbgesagt: m.pflegekraft_hat_abgesagt === true,
+      abgesagtAm: new Date(Date.parse(String(m.abgesagt_am)) || jetzt.getTime()),
+      anreise: typeof m.anreise === 'string' ? m.anreise : null,
+      storniertVon: m.storniert_von === 'agentur' || m.storniert_von === 'sa_portal' ? m.storniert_von : null,
+      grundOffen: m.grund_offen === true,
+      sucheOffen: m.suche_offen === true,
+      kundeAb: new Date(sendezeitIso(kundeAb)),
+      ohneMail,
+      adminUrl: `${process.env.NEXT_PUBLIC_SITE_URL || 'https://kostenrechner.primundus.de'}/admin/leads/${lead.id}`,
+    },
+    jetzt,
+  );
+  const r = m.test === true
+    ? await sendEmail(TESTPHASE_EMPFAENGER, { ...mail, subject: `[TEST] ${mail.subject}` }, undefined, { skipBcc: true })
+    : await sendEmail(TEAM_NOTIFY_RECIPIENT, mail);
+  return r.success ? null : (r.error ?? 'unknown').slice(0, 300);
+}
+
+/** Zeilen der Absage-Mail zu dieser Buchung, test und live getrennt. */
+async function absageMailZeilen(supabaseAdmin: any, leadId: string, m: Record<string, unknown>) {
+  const { data, error } = await supabaseAdmin
     .from('scheduled_emails')
-    .update({ status: 'cancelled', error_message: 'neu eingeplant', updated_at: new Date().toISOString() })
-    .eq('lead_id', lead.id)
+    .select('id, status, error_message, metadata')
+    .eq('lead_id', leadId)
     .eq('email_type', 'absage_nach_buchung')
-    .eq('status', 'pending')
     .filter('metadata->>confirmation_id', 'eq', String(m.confirmation_id));
-  if (altErr) return altErr.message;
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as { id: string; status: string; error_message: string | null; metadata: Record<string, unknown> | null }[])
+    .filter((z) => (z.metadata?.test === true) === (m.test === true));
+}
+
+/** Absage-Mail (Registry #225) schon bei der Absage in die Liste stellen: Das Team sieht sie und kann sie abwählen.
+ *  Raus darf sie erst nach `gibAbsageFrei`. Steht sie schon da (neuer Versuch der Team-Mail), bleibt sie, wie sie ist. */
+async function planeAbsage(
+  supabaseAdmin: any, lead: { id: string; email: string }, m: Record<string, unknown>, abMs: number, freigegeben = false,
+): Promise<void> {
+  if ((await absageMailZeilen(supabaseAdmin, lead.id, m)).length > 0) return;
   const { error } = await supabaseAdmin.from('scheduled_emails').insert({
     lead_id: lead.id,
     email_type: 'absage_nach_buchung',
     recipient_email: lead.email,
-    scheduled_for: sendezeitIso(new Date()),
+    scheduled_for: sendezeitIso(new Date(abMs)),
     status: 'pending',
-    metadata: m,
+    metadata: { ...m, freigegeben },
   });
-  return error ? error.message : null;
+  if (error) throw new Error(error.message);
 }
+
+/** Frist vorbei: Mail darf raus. Eine abgewählte bleibt aus, bis das Team sie wieder anhakt. */
+async function gibAbsageFrei(
+  supabaseAdmin: any, lead: { id: string; email: string }, m: Record<string, unknown>,
+): Promise<'abgewaehlt' | null> {
+  const zeilen = await absageMailZeilen(supabaseAdmin, lead.id, m);
+  if (zeilen.length === 0) {
+    await planeAbsage(supabaseAdmin, lead, m, Date.now(), true);
+    return null;
+  }
+  const { error } = await supabaseAdmin
+    .from('scheduled_emails')
+    .update({ metadata: { ...m, freigegeben: true }, scheduled_for: sendezeitIso(new Date()), updated_at: new Date().toISOString() })
+    .in('id', zeilen.map((z) => z.id))
+    .neq('status', 'sent');
+  if (error) throw new Error(error.message);
+  return zeilen.some((z) => z.status === 'cancelled' && z.error_message === ABSAGE_ABGEWAEHLT) ? 'abgewaehlt' : null;
+}
+
+/** Vor der Mail zu einer neuen Bewerbung oder einem Interesse: Steht noch eine Absage-Mail aus, geht sie JETZT raus, sonst
+ *  weiß der Kunde nicht, warum er neue Pflegekräfte bekommt (Martin, 29.12.2026). false = sie ist noch nicht raus.
+ *  Vom Team abgewählte Zeilen halten nichts auf. */
+async function absageZuerst(supabaseAdmin: any, leadId: string): Promise<boolean> {
+  const offene = async () => {
+    const { data, error } = await supabaseAdmin
+      .from('scheduled_emails')
+      .select('id, status, updated_at, metadata')
+      .eq('lead_id', leadId)
+      .eq('email_type', 'absage_nach_buchung')
+      .in('status', ['pending', 'processing']);
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as { id: string; status: string; updated_at: string; metadata: Record<string, unknown> | null }[])
+      .filter((z) => z.metadata?.test !== true)
+      // Beim Senden hängen geblieben: hält die Bewerbung nicht für immer auf.
+      .filter((z) => z.status === 'pending' || Date.now() - Date.parse(z.updated_at) < 10 * 60_000);
+  };
+  const zeilen = await offene();
+  for (const z of zeilen.filter((x) => x.status === 'pending')) {
+    const jetzt = new Date().toISOString();
+    const { error } = await supabaseAdmin
+      .from('scheduled_emails')
+      .update({ metadata: { ...z.metadata, freigegeben: true }, scheduled_for: jetzt, updated_at: jetzt })
+      .eq('id', z.id);
+    if (error) throw new Error(error.message);
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+    const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/send-scheduled-emails`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, Apikey: key },
+      body: JSON.stringify({ nur: z.id }),
+      signal: AbortSignal.timeout(25_000),
+    });
+    if (!res.ok) throw new Error(`send-scheduled-emails HTTP ${res.status}`);
+  }
+  return zeilen.length === 0 || (await offene()).length === 0;
+}
+
+/** Der Kunde soll sie nicht mehr bekommen (Ersatz gebucht, dieselbe Kraft kommt doch, Grund beim Kunden …). */
+async function stoppeAbsage(supabaseAdmin: any, leadId: string, m: Record<string, unknown>, grund: string): Promise<void> {
+  const ids = (await absageMailZeilen(supabaseAdmin, leadId, m)).map((z) => z.id);
+  if (ids.length === 0) return;
+  const { error } = await supabaseAdmin
+    .from('scheduled_emails')
+    .update({ status: 'cancelled', error_message: grund, updated_at: new Date().toISOString() })
+    .in('id', ids)
+    .neq('status', 'sent');
+  if (error) throw new Error(error.message);
+}
+
+const ABSAGE_OHNE_MAIL = ['kunde_hat_abgesagt', 'wieder_gebucht', 'ersatz_gebucht'];
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -1417,9 +1524,10 @@ async function handlePost(request: NextRequest) {
       return NextResponse.json({ ok: true, ...(ohneMail ? { skipped: ohneMail } : {}) }, { headers: corsHeaders });
     }
 
-    // Registry #221: Die gebuchte Pflegekraft kommt nicht (Regeln: detect-caregiver-events/absage.ts). Eine Meldung je
-    // Confirmation, test und live getrennt. Erst die Mail, DANN das Ereignis — wie bei der Anreise-Mail.
-    if (event === 'caregiver_cancelled') {
+    // Registry #221, #225: Die gebuchte Pflegekraft kommt nicht (Regeln: detect-caregiver-events/absage.ts). Je
+    // Confirmation eine Mail ans Team (sofort) und eine an den Kunden (nach der Frist), test und live getrennt.
+    // Erst die Mail, DANN das Ereignis — wie bei der Anreise-Mail.
+    if (event === 'caregiver_cancelled' || event === 'caregiver_cancelled_customer_info') {
       const m = (metadata ?? {}) as Record<string, unknown>;
       const confId = Number(m.confirmation_id);
       if (!Number.isFinite(confId) || confId <= 0 || mamamiaJobOfferId == null) {
@@ -1441,14 +1549,31 @@ async function handlePost(request: NextRequest) {
       if (((vorher ?? []) as { metadata?: Record<string, unknown> | null }[]).some((v) => (v.metadata?.test === true) === test)) {
         return NextResponse.json({ ok: true, deduped: true }, { headers: corsHeaders });
       }
-      const ohneMail = lead.vermittler ? 'vermittler'
-        : !lead.email ? 'keine_email'
-        : m.ohne_mail === 'grund_unklar' ? 'grund_unklar'
-        : null;
-      if (!ohneMail) {
-        const fehler = await planeAbsage(supabase, lead, m);
+      const keineAdresse = lead.vermittler ? 'vermittler' : !lead.email ? 'keine_email' : null;
+      if (event === 'caregiver_cancelled') {
+        // Vor der Team-Mail: Sie verweist auf das Häkchen in der Liste.
+        if (!keineAdresse) {
+          try {
+            await planeAbsage(supabase, lead, m, Math.max(Date.parse(String(m.kunde_ab)) || 0, Date.now()));
+          } catch (e) {
+            console.error(`absage schedule failed (lead=${lead.id}, job=${mamamiaJobOfferId}):`, (e as Error).message);
+            return NextResponse.json({ error: 'schedule failed' }, { status: 500, headers: corsHeaders });
+          }
+        }
+        const fehler = await meldeAbsageDemTeam(supabase, lead, m, keineAdresse);
         if (fehler) {
-          console.error(`absage schedule failed (lead=${lead.id}, job=${mamamiaJobOfferId}):`, fehler);
+          console.error(`absage team mail failed (lead=${lead.id}, job=${mamamiaJobOfferId}):`, fehler);
+          return NextResponse.json({ error: 'team mail failed' }, { status: 502, headers: corsHeaders });
+        }
+      }
+      let ohneMail: string | null = event === 'caregiver_cancelled' ? null
+        : keineAdresse ?? (ABSAGE_OHNE_MAIL.includes(String(m.ohne_mail)) ? String(m.ohne_mail) : null);
+      if (event === 'caregiver_cancelled_customer_info') {
+        try {
+          if (ohneMail) await stoppeAbsage(supabase, lead.id, m, ohneMail);
+          else ohneMail = await gibAbsageFrei(supabase, lead, m);
+        } catch (e) {
+          console.error(`absage schedule failed (lead=${lead.id}, job=${mamamiaJobOfferId}):`, (e as Error).message);
           return NextResponse.json({ error: 'schedule failed' }, { status: 500, headers: corsHeaders });
         }
       }
@@ -1507,6 +1632,20 @@ async function handlePost(request: NextRequest) {
     //   Lead (Bug #25, Michał: „8 jobów rocznie i więcej") — der ZWEITE und
     //   jeder weitere Booking desselben Kunden muss Mail C + Team-Mail
     //   bekommen; re-Klick derselben Annahme bleibt dedupliziert.
+    // Registry #225: erst die ausstehende Absage-Mail, dann die Mail zur neuen Pflegekraft. Klappt das nicht, bleibt das
+    // Ereignis ungeschrieben: detect meldet es bei der nächsten Visite erneut, die Reihenfolge stimmt trotzdem.
+    if ((event === 'application_received' || event === 'caregiver_interest_shown') && !silent && !teamOnlyResend) {
+      let raus = false;
+      try {
+        raus = await absageZuerst(supabase, lead.id);
+      } catch (e) {
+        console.error(`absage zuerst failed (lead=${lead.id}, event=${event}):`, e instanceof Error ? e.message : String(e));
+      }
+      if (!raus) {
+        return NextResponse.json({ error: 'absage mail pending' }, { status: 503, headers: corsHeaders });
+      }
+    }
+
     const isDeduped = !NON_DEDUPED_EVENTS.has(event);
     let isFirstOccurrence = true;
     // Nachholen: das Ereignis wurde oben schon geprüft bzw. geschrieben, die Mail soll raus.

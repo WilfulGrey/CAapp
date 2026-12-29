@@ -2,6 +2,8 @@
 // richtiger Knopf und Link, keine Platzhalter, Textfassung vorhanden, klein genug für Gmail.
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import {
+  absageFreigabe,
+  absageMailAbbruch,
   absageNachBuchungMail,
   anreiseDatum,
   anreiseMail,
@@ -728,4 +730,24 @@ Deno.test("Absage: ohne Namen und mit Sonderzeichen", () => {
   ohnePlatzhalter("absage-ohne-name", ohne);
   assertStringIncludes(ohne.text, "Ihre Pflegekraft hat leider abgesagt.");
   assertStringIncludes(absageNachBuchungMail(k(), { name: "A <b>", pflegekraftHatAbgesagt: true }).html, "A &lt;b&gt;");
+});
+
+Deno.test("Absage-Mail fällt nur weg, wenn der Kunde nicht mehr will oder Ersatz gebucht ist, nie wegen einer Bewerbung", () => {
+  const e = (event_type: string) => ({ event_type });
+  assertEquals(absageMailAbbruch(false, []), null);
+  assertEquals(absageMailAbbruch(true, []), "nicht_interessiert");
+  assertEquals(absageMailAbbruch(false, [e("application_received"), e("caregiver_interest_shown")]), null);
+  assertEquals(absageMailAbbruch(false, [e("application_received"), e("application_accepted_internal")]), "neue_buchung");
+});
+
+Deno.test("Absage-Mail: erst nach der Freigabe; ohne Freigabe wartet sie bis zum Anreisetag, mindestens 48 h", () => {
+  const jetzt = new Date("2026-12-29T13:32:00Z");
+  const meta = { abgesagt_am: "2026-12-29T13:02:00Z", anreise: "2027-01-08" };
+  assertEquals(absageFreigabe(meta, jetzt), "warten");
+  assertEquals(absageFreigabe({ ...meta, freigegeben: false }, new Date("2027-01-08T22:59:00Z")), "warten");
+  assertEquals(absageFreigabe(meta, new Date("2027-01-08T23:00:00Z")), "abgelaufen");
+  assertEquals(absageFreigabe({ ...meta, anreise: "2026-12-29" }, new Date("2026-12-31T13:00:00Z")), "warten");
+  assertEquals(absageFreigabe({ ...meta, anreise: "2026-12-29" }, new Date("2026-12-31T13:02:00Z")), "abgelaufen");
+  assertEquals(absageFreigabe({ ...meta, freigegeben: true }, jetzt), "senden");
+  assertEquals(absageFreigabe(null, jetzt), "abgelaufen");
 });

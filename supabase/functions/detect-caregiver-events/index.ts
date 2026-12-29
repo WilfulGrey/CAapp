@@ -55,7 +55,7 @@ import {
   GET_CUSTOMER_CANCELLATIONS,
   GET_JOB_OFFER_ARRIVAL,
 } from "./queries.ts";
-import { type AbsageDaten, absageAusJobs, type AbsageJob, absageModus, type Buchung } from "./absage.ts";
+import { type AbsageDaten, absageAusJobs, type AbsageErledigt, type AbsageJob, absageModus, type Buchung } from "./absage.ts";
 import {
   type AnreiseDaten,
   anreiseAusConfirmation,
@@ -212,7 +212,7 @@ export interface DetectSupabase {
   // Absage-Mail (Registry #221): Buchungen des Leads mit Anreise ab `abDatum` + schon gemeldete Absagen.
   // Optional — fehlen sie, macht der Schritt nichts.
   fetchAbsageBuchungen?(leadId: string, abDatum: string): Promise<Buchung[]>;
-  fetchAbsageStand?(leadId: string): Promise<Array<{ confirmation_id: number | null; test: boolean }>>;
+  fetchAbsageStand?(leadId: string): Promise<Array<{ event: string; confirmation_id: number | null; test: boolean }>>;
 }
 
 export interface AnreiseKandidat {
@@ -768,10 +768,23 @@ async function postAnreise(
 // Springt eine gebuchte Pflegekraft vor der Anreise ab, wird der Job neu
 // ausgeschrieben und der Kunde bekommt Mails mit neuen Pflegekräften — ohne zu
 // wissen, warum. Dieser Schritt (Listonosz, je Lead, VOR den Bewerbungen)
-// meldet die Absage der Bridge, die eine Info-Mail in die Warteschlange legt.
+// meldet der Bridge zweierlei (Registry #225): sofort die Absage (Mail ans Team,
+// Kundenmail steht ab da als geplant im Admin) und nach 30 Minuten, ob sie rausgehen darf.
+// Vor jeder Mail zu einer neuen Bewerbung oder einem Interesse schickt die Bridge
+// sie von selbst zuerst; deshalb läuft dieser Schritt vor den Bewerbungen.
 //
-// ABSAGE_MAILS (Supabase-Secret, wirkt ohne Redeploy): aus (Standard, nur Log)
-// / test (Mail ans Team) / live. test- und live-Meldungen zählen getrennt.
+// ABSAGE_MAILS (Supabase-Secret, wirkt ohne Redeploy) ist nur noch Notschalter:
+// ohne Wert live, test = alles ans Team, aus = nur Log. test und live zählen getrennt.
+
+/** Mail ans Team (sofort) bzw. Info-Mail an den Kunden (nach der Frist). */
+type AbsageEreignis = "caregiver_cancelled" | "caregiver_cancelled_customer_info";
+type AbsageMeldung =
+  & Pick<AbsageDaten, "confirmation_id" | "mamamia_job_offer_id" | "caregiver_id" | "caregiver_name">
+  & Partial<AbsageDaten>
+  & { ohne_mail?: AbsageErledigt };
+
+/** Einschaltzeit: Absagen von davor werden nicht nachträglich gemeldet, das Team hat diese Kunden schon gesprochen. */
+const ABSAGE_START = "2026-12-29T09:40:00.000Z";
 
 /** So lange nach der geplanten Anreise wird eine Buchung noch geprüft. */
 const ABSAGE_NACHLAUF_TAGE = 3;
@@ -814,7 +827,22 @@ export async function meldeAbsagenFuer(
       fetchFn: fetcher,
     });
     const jobs = r.Customer?.job_offers ?? [];
-    let gemeldet: Set<number> | null = null;
+    let gemeldet: Set<string> | null = null;
+    const schonGemeldet = async (event: AbsageEreignis, confirmationId: number) => {
+      gemeldet ??= new Set(
+        (await supa.fetchAbsageStand!(lead.id))
+          .filter((s) => s.test === (modus === "test") && s.confirmation_id !== null)
+          .map((s) => `${s.event}:${s.confirmation_id}`),
+      );
+      return gemeldet.has(`${event}:${confirmationId}`);
+    };
+    const melde = async (event: AbsageEreignis, d: AbsageMeldung) => {
+      if (await schonGemeldet(event, d.confirmation_id)) return true;
+      const ok = await postAbsage(deps, lead, event, d, modus === "test");
+      if (ok) out.gemeldet += 1;
+      else out.fehler += 1;
+      return ok;
+    };
     for (const b of buchungen) {
       const e = absageAusJobs(jobs, b, jetzt, parseMamamiaTimestamp);
       if ("grund" in e) {
@@ -822,28 +850,33 @@ export async function meldeAbsagenFuer(
         if (e.grund !== "keine_absage") {
           console.log(`[absage] modus=${modus} lead=${lead.id} job=${b.mamamia_job_offer_id} grund=${e.grund}`);
         }
+        // Das Team hat die Absage schon bekommen, inzwischen hat sie sich erledigt: geplante Kundenmail stoppen.
+        if ("confirmation_id" in e && modus !== "aus" && await schonGemeldet("caregiver_cancelled", e.confirmation_id)) {
+          const { mamamia_job_offer_id, caregiver_id, caregiver_name } = b;
+          await melde("caregiver_cancelled_customer_info", {
+            confirmation_id: e.confirmation_id, mamamia_job_offer_id, caregiver_id, caregiver_name, ohne_mail: e.grund,
+          });
+        }
         continue;
       }
-      if ("warten" in e) {
-        console.log(`[absage] modus=${modus} lead=${lead.id} job=${b.mamamia_job_offer_id} warten=${e.warten}`);
-        out.wiederAbMs = Math.min(out.wiederAbMs ?? e.abMs, e.abMs);
-        continue;
-      }
+      const { daten, kunde } = e;
+      if (daten.abgesagt_am < ABSAGE_START) continue;
+      const stand = "warten" in kunde ? kunde.warten : "jetzt";
       if (modus === "aus") {
         console.log(
-          `[absage][aus] lead=${lead.id} job=${b.mamamia_job_offer_id} conf=${e.daten.confirmation_id} ` +
-            `pflegekraft=${e.daten.pflegekraft_hat_abgesagt ? "ja" : "neutral"} ohne_mail=${e.daten.ohne_mail ?? "-"}`,
+          `[absage][aus] lead=${lead.id} job=${b.mamamia_job_offer_id} conf=${daten.confirmation_id} ` +
+            `pflegekraft=${daten.pflegekraft_hat_abgesagt ? "ja" : "neutral"} kunde=${stand}`,
         );
         continue;
       }
-      gemeldet ??= new Set(
-        (await supa.fetchAbsageStand(lead.id))
-          .filter((s) => s.test === (modus === "test") && s.confirmation_id !== null)
-          .map((s) => s.confirmation_id as number),
-      );
-      if (gemeldet.has(e.daten.confirmation_id)) continue;
-      if (await postAbsage(deps, lead, e.daten, modus === "test")) out.gemeldet += 1;
-      else out.fehler += 1;
+      // Erst das Team, dann der Kunde: Scheitert die Team-Mail, geht auch noch nichts an den Kunden.
+      if (!(await melde("caregiver_cancelled", daten))) continue;
+      if ("warten" in kunde) {
+        console.log(`[absage] modus=${modus} lead=${lead.id} job=${b.mamamia_job_offer_id} warten=${kunde.warten}`);
+        out.wiederAbMs = Math.min(out.wiederAbMs ?? kunde.abMs, kunde.abMs);
+        continue;
+      }
+      await melde("caregiver_cancelled_customer_info", daten);
     }
   } catch (err) {
     out.fehler += 1;
@@ -855,7 +888,8 @@ export async function meldeAbsagenFuer(
 async function postAbsage(
   deps: HandlerDeps,
   lead: { id: string; token: string },
-  d: AbsageDaten,
+  event: AbsageEreignis,
+  d: AbsageMeldung,
   test: boolean,
 ): Promise<boolean> {
   const fetcher = deps.fetchFn ?? globalThis.fetch;
@@ -864,7 +898,7 @@ async function postAbsage(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       token: lead.token,
-      event: "caregiver_cancelled",
+      event,
       notify: true,
       metadata: { ...d, ...(test ? { test: true } : {}) },
     }),
@@ -873,7 +907,7 @@ async function postAbsage(
     console.error(`[absage] bridge HTTP ${res.status} (lead=${lead.id}, job=${d.mamamia_job_offer_id})`);
     return false;
   }
-  console.log(`[absage] gemeldet lead=${lead.id} job=${d.mamamia_job_offer_id} conf=${d.confirmation_id}${test ? " (test)" : ""}`);
+  console.log(`[absage] ${event} lead=${lead.id} job=${d.mamamia_job_offer_id} conf=${d.confirmation_id}${test ? " (test)" : ""}`);
   return true;
 }
 
@@ -2315,11 +2349,12 @@ function makeRealSupabase(url: string, serviceKey: string): DetectSupabase & Lis
     async fetchAbsageStand(leadId: string) {
       const { data, error } = await client
         .from("lead_events")
-        .select("metadata")
+        .select("event_type, metadata")
         .eq("lead_id", leadId)
-        .eq("event_type", "caregiver_cancelled");
+        .in("event_type", ["caregiver_cancelled", "caregiver_cancelled_customer_info"]);
       if (error) throw new Error(`supabase fetchAbsageStand: ${error.message}`);
-      return ((data ?? []) as Array<{ metadata: unknown }>).map((row) => ({
+      return ((data ?? []) as Array<{ event_type: string; metadata: unknown }>).map((row) => ({
+        event: row.event_type,
         confirmation_id: extractMetadataInt(row.metadata, "confirmation_id"),
         test: ((row.metadata ?? {}) as Record<string, unknown>).test === true,
       }));

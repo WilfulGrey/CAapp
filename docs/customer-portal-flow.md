@@ -1536,10 +1536,11 @@ Pozostałe typy bez zmian. Obok: `GET /api/contract-pdf/<lead>?token=…&applica
 zwraca umowę dokładnie tej Bewerbung tego leada (obca ⇒ 404, zły format ⇒ 400); bez parametru
 jak dotąd najnowszy wiersz (test `src/__tests__/contractPdfBewerbung.test.ts`).
 
-### Mail po rezygnacji zarezerwowanej opiekunki (Registry #221)
+### Maile po rezygnacji zarezerwowanej opiekunki (Registry #221, #225)
 
 Opiekunka odpada po Akcepcie, job wraca do publikacji, klient dostaje maile o nowych
-Bewerbungach — i nie wie dlaczego. Ścieżka = wzorzec maila o przyjeździe:
+Bewerbungach — i nie wie dlaczego. Zespół dostaje mail od razu, klient najpóźniej 30 min po
+rezygnacji i **zawsze przed** mailem o nowej Bewerbung lub zainteresowaniu:
 
 1. **`detect-caregiver-events`, wizyta leada (`odswiez`)**, krok między przyjazdem a
    Bewerbungami. Kandydaci: `application_accepted_internal` z `caregiver_id`, job z
@@ -1550,22 +1551,37 @@ Bewerbungach — i nie wie dlaczego. Ścieżka = wzorzec maila o przyjeździe:
    | Stan w mamamii | Wynik |
    |---|---|
    | `reject_category` = `family` | nic — klient sam zrezygnował |
-   | `caregiver` | mail „hat leider abgesagt“ (po 15 min) |
-   | `vitanas` | mail neutralny „kann leider nicht kommen“ (po 15 min) |
-   | brak / `unknown` | czekamy 60 min; storno agencji opiekunki ⇒ mail neutralny, inaczej tylko wpis (`skipped: grund_unklar`) |
-   | ta sama lub inna opiekunka już zarezerwowana | nic |
-   | żaden job klienta nie jest `public` / `public_limited` | czekamy (do 48 h) |
-   | storno starsze niż 48 h albo po dniu przyjazdu | nic |
+   | `caregiver` | zespół od razu; klient po 30 min „hat leider abgesagt“ |
+   | `vitanas` | zespół od razu; klient po 30 min neutralnie „kann leider nicht kommen“ |
+   | brak / `unknown` | zespół od razu; po 30 min storno agencji opiekunki ⇒ mail neutralny, inaczej czeka na najbliższą Bewerbung |
+   | ta sama lub inna opiekunka już zarezerwowana | nic, czekający mail jest anulowany |
+   | żaden job klienta nie jest `public` / `public_limited` | zespół od razu; klient, gdy job znów jest otwarty (do 48 h), albo przed najbliższą Bewerbung |
+   | storno starsze niż 48 h albo po dniu przyjazdu | nic nowego; czekający wiersz zostaje na najbliższą Bewerbung |
 
    `status` joba nie mówi, czy trwa szukanie: bez rezerwacji zawsze `search`, także gdy zamknięty.
-2. **Bridge** `/api/lead-event` event `caregiver_cancelled` (własna gałąź, `planeAbsage`): raz na
-   `confirmation_id` (test i live osobno); Vermittler / brak e-maila / `ohne_mail` ⇒ tylko event
-   `seeded`; inaczej anuluje oczekujący mail o przyjeździe tej rezerwacji i dodaje wiersz
-   `email_type='absage_nach_buchung'` (`sendezeitIso`), potem event.
+2. **Bridge** `/api/lead-event`, dwa eventy, każdy raz na `confirmation_id` (test i live osobno), najpierw
+   mail, potem event:
+   - `caregiver_cancelled` (od razu): `planeAbsage` dodaje wiersz `email_type='absage_nach_buchung'` na
+     rezygnację + 30 min (`sendezeitIso`, `metadata.freigegeben=false`; nie przy Vermittler / braku e-maila),
+     żeby zespół widział go w Adminie i mógł odznaczyć. Potem `meldeAbsageDemTeam`: anuluje oczekujący mail
+     o przyjeździe tej rezerwacji, mail do zespołu (`lib/absage-team-mail.ts`). Błąd SMTP ⇒ 502, bez eventu,
+     następna wizyta próbuje ponownie; istniejący wiersz zostaje, jaki był.
+   - `caregiver_cancelled_customer_info` (po 30 min albo gdy sprawa sama się rozwiązała): Vermittler / brak
+     e-maila / `ohne_mail` ⇒ `stoppeAbsage` anuluje wiersz, event `seeded`;
+     inaczej `gibAbsageFrei` ustawia `freigegeben=true`. Odznaczony wiersz zostaje odznaczony (`skipped: abgewaehlt`).
+   - `application_received` / `caregiver_interest_shown`: najpierw `absageZuerst` wysyła czekający mail
+     (`send-scheduled-emails` z body `{ nur: <id> }`, tylko service role), dopiero potem event i mail o opiekunce.
+     Nie wyszedł ⇒ 503 bez eventu, następna wizyta zgłasza Bewerbung ponownie. Błąd samego kroku
+     rezygnacji w wizycie ⇒ `odswiez` kończy ją jako `fehler`, Bewerbungen też czekają.
+   - **Admin → lead → „Geplante & gesendete Mails“** (`lib/absage-mail-liste.ts`): „folgt in spätestens N Minuten“ i
+     checkbox „Senden“. Odznaczenie = `cancelled` + `error_message='im Admin abgewählt'`, do planowanego dnia
+     przyjazdu (min. 48 h) można cofnąć. Odznaczony wiersz nie wstrzymuje Bewerbungen.
 3. **`send-scheduled-emails`** `absageNachBuchungMail` (`kundenMails.ts`), typ transakcyjny. Tuż
-   przed wysyłką: nowa rezerwacja po stornie albo `nicht_interessiert` ⇒ wiersz anulowany.
+   przed wysyłką (`absageMailAbbruch`): nowa rezerwacja po stornie albo `nicht_interessiert` ⇒ wiersz
+   anulowany. Bez `freigegeben` (`absageFreigabe`) czeka do końca planowanego dnia przyjazdu (min. 48 h). Maile
+   z kolejki o opiekunkach (`ERST_NACH_DER_ABSAGE`, przypomnienia o Bewerbung) idą dopiero po nim.
 
-Przełącznik `ABSAGE_MAILS` jak `ANREISE_MAILS`. Przy `aus` krok czyta i loguje
+Wyłącznik awaryjny `ABSAGE_MAILS`: brak = włączone, `test` = adresy testowe. Przy `aus` krok czyta i loguje
 (`[absage][aus] …`), a jego błąd nie psuje wizyty.
 
 ---
