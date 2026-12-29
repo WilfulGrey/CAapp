@@ -9,6 +9,8 @@ import { Loader as Loader2, ArrowLeft, Mail, Phone, Calendar, MapPin, FileText, 
 import { PORTAL_BASIS } from '@/lib/portal-url';
 import { LABELS, FD_LABEL_KEYS } from '@/lib/angaben-labels';
 import { kontaktAnzeige } from '@/lib/portal-lead';
+import { ABSAGE_ABGEWAEHLT, absageMailZeile } from '@/lib/absage-mail-liste';
+import { sendezeitIso } from '@/lib/quiet-hours';
 
 export default function LeadDetailPage() {
   const params = useParams();
@@ -248,6 +250,25 @@ export default function LeadDetailPage() {
     } finally {
       setIsSavingStatus(false);
     }
+  };
+
+  // Absage-Mail an den Kunden ab- oder wieder anwählen (Registry #225). `metadata` bleibt unberührt, die Bridge
+  // schreibt dort gleichzeitig die Freigabe; vor dem Versand prüft send-scheduled-emails alles noch einmal.
+  const handleAbsageMail = async (email: any, an: boolean) => {
+    const { data, error } = await supabase
+      .from('scheduled_emails')
+      .update({
+        ...(an
+          ? { status: 'pending', error_message: null, scheduled_for: sendezeitIso(new Date(Math.max(Date.parse(email.scheduled_for), Date.now()))) }
+          : { status: 'cancelled', error_message: ABSAGE_ABGEWAEHLT }),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', email.id)
+      .eq('status', an ? 'cancelled' : 'pending')
+      .select('id');
+    if (error) alert(`Nicht gespeichert: ${error.message}`);
+    else if (!data?.length) alert('Nicht gespeichert: Der Stand dieser E-Mail hat sich gerade geändert. Bitte prüfen Sie die Liste.');
+    await loadLeadDetails();
   };
 
   const handleSaveNotes = async () => {
@@ -1635,6 +1656,7 @@ export default function LeadDetailPage() {
                       angebot: 'Angebot',
                       nachfass_1: 'Nachfassmail 1',
                       nachfass_2: 'Nachfassmail 2',
+                      absage_nach_buchung: 'Absage-Mail',
                     };
                     const statusConfig: Record<string, { label: string; className: string }> = {
                       pending: { label: 'Geplant', className: 'bg-amber-50 text-amber-700 border border-amber-200' },
@@ -1643,7 +1665,8 @@ export default function LeadDetailPage() {
                       failed: { label: 'Fehlgeschlagen', className: 'bg-red-50 text-red-700 border border-red-200' },
                       cancelled: { label: 'Abgebrochen', className: 'bg-gray-100 text-gray-500 border border-gray-200' },
                     };
-                    const cfg = statusConfig[email.status] ?? { label: email.status, className: 'bg-gray-100 text-gray-500 border border-gray-200' };
+                    const absage = email.email_type === 'absage_nach_buchung' ? absageMailZeile(email, new Date()) : null;
+                    const cfg = absage?.an === false ? { ...statusConfig.cancelled, label: 'Abgewählt' } : statusConfig[email.status] ?? { label: email.status, className: 'bg-gray-100 text-gray-500 border border-gray-200' };
                     const dateValue = email.status === 'sent' ? email.sent_at : email.scheduled_for;
                     const dateLabel = email.status === 'sent' ? 'Gesendet' : 'Geplant für';
                     return (
@@ -1653,9 +1676,9 @@ export default function LeadDetailPage() {
                           <span className="text-sm font-medium text-gray-800">
                             {emailTypeLabels[email.email_type] ?? email.email_type}
                           </span>
-                          {dateValue && (
-                            <span className="text-xs text-gray-400 ml-2">
-                              {dateLabel}: {new Date(dateValue).toLocaleString('de-DE')}
+                          {(absage || dateValue) && (
+                            <span className={`text-xs text-gray-400 ${absage ? 'block' : 'ml-2'}`}>
+                              {absage ? absage.text : `${dateLabel}: ${new Date(dateValue).toLocaleString('de-DE')}`}
                             </span>
                           )}
                           {/* Empfänger nur bei noch nicht versendeten Mails: dort ist
@@ -1667,6 +1690,12 @@ export default function LeadDetailPage() {
                             </span>
                           )}
                         </div>
+                        {absage && (
+                          <label className="flex items-center gap-1.5 text-xs text-gray-600 flex-shrink-0 cursor-pointer">
+                            <input type="checkbox" checked={absage.an} onChange={(e) => handleAbsageMail(email, e.target.checked)} />
+                            Senden
+                          </label>
+                        )}
                         <span className={`text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0 ${cfg.className}`}>
                           {cfg.label}
                         </span>
@@ -1724,8 +1753,9 @@ export default function LeadDetailPage() {
                     email_anreise_sent: { label: 'Anreise-Mail gesendet', color: 'bg-green-600' },
                     email_anreise_failed: { label: 'Anreise-Mail fehlgeschlagen', color: 'bg-red-500' },
                     email_anreise_cancelled: { label: 'Anreise-Mail abgebrochen', color: 'bg-gray-400' },
-                    // Registry #221 — metadata.skipped = nur Eintrag ohne Mail (Grund unklar, Vermittler, keine Adresse).
-                    caregiver_cancelled: { label: 'Gebuchte Pflegekraft kommt nicht (Mamamia)', color: 'bg-red-600' },
+                    // Registry #221, #225 — metadata.skipped = Eintrag ohne Kundenmail (vom Team abgewählt, Ersatz gebucht, Kunde wollte nicht mehr, Vermittler, keine Adresse).
+                    caregiver_cancelled: { label: 'Gebuchte Pflegekraft kommt nicht (Team-Mail)', color: 'bg-red-600' },
+                    caregiver_cancelled_customer_info: { label: 'Absage: Info an den Kunden', color: 'bg-amber-500' },
                     email_absage_nach_buchung_sent: { label: 'Absage-Mail gesendet', color: 'bg-green-600' },
                     email_absage_nach_buchung_failed: { label: 'Absage-Mail fehlgeschlagen', color: 'bg-red-500' },
                     email_absage_nach_buchung_cancelled: { label: 'Absage-Mail abgebrochen', color: 'bg-gray-400' },

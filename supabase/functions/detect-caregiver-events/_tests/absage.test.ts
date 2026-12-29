@@ -12,8 +12,8 @@ import { type DetectSecrets, type DetectSupabase, meldeAbsagenFuer, parseMamamia
 import { type ListonoszFns, odswiez } from "../listonosz.ts";
 import { _resetAgencyTokenCache } from "../../_shared/mamamiaClient.ts";
 
-// Montag, 28.12.2026, 12:00 Berlin.
-const JETZT = new Date("2026-12-28T11:00:00Z");
+// Montag, 04.01.2027, 12:00 Berlin.
+const JETZT = new Date("2027-01-04T11:00:00Z");
 const vorMin = (m: number) => new Date(JETZT.getTime() - m * 60_000).toISOString();
 const BUCHUNG: Buchung = { mamamia_job_offer_id: 33001, caregiver_id: 501, caregiver_name: "Anna K.", created_at: "2026-12-10T09:00:00Z" };
 
@@ -36,19 +36,34 @@ const job = (over: Partial<AbsageJob> = {}, a: Partial<AbsageConfirmation> = {})
 });
 const pruefe = (jobs: AbsageJob[], b = BUCHUNG): AbsageErgebnis => absageAusJobs(jobs, b, JETZT, parseMamamiaTimestamp);
 const grund = (e: AbsageErgebnis) => "grund" in e ? e.grund : JSON.stringify(e);
-const warten = (e: AbsageErgebnis) => "warten" in e ? e.warten : JSON.stringify(e);
+/** Stand der Kundenmail: "jetzt" oder worauf gewartet wird. */
+const kunde = (e: AbsageErgebnis) =>
+  !("kunde" in e) ? JSON.stringify(e) : "warten" in e.kunde ? e.kunde.warten : "jetzt";
+const DATEN = {
+  confirmation_id: 4711,
+  mamamia_job_offer_id: 33001,
+  caregiver_id: 501,
+  caregiver_name: "Anna K.",
+  pflegekraft_hat_abgesagt: true,
+  abgesagt_am: vorMin(30),
+  anreise: "2027-01-08",
+  storniert_von: "agentur",
+  grund_offen: false,
+  suche_offen: true,
+  kunde_ab: vorMin(0),
+};
 
-Deno.test("Pflegekraft sagt ab, Job ist wieder offen → Mail", () => {
-  assertEquals(pruefe([job()]), {
-    daten: {
-      confirmation_id: 4711,
-      mamamia_job_offer_id: 33001,
-      caregiver_id: 501,
-      caregiver_name: "Anna K.",
-      pflegekraft_hat_abgesagt: true,
-      abgesagt_am: vorMin(30),
-    },
-  });
+Deno.test("Pflegekraft sagt ab, Job ist wieder offen → nach 30 Minuten Mail an den Kunden", () => {
+  assertEquals(pruefe([job()]) as unknown, { daten: DATEN, kunde: { jetzt: true } });
+});
+
+Deno.test("in den ersten 30 Minuten: Team erfährt es, Kunde noch nicht", () => {
+  for (const [min, reject_category] of [[0, null], [1, "caregiver"], [29, "caregiver"], [29, "unknown"]] as const) {
+    const e = pruefe([job({}, { rejected_at: vorMin(min), reject_category })]);
+    assert("daten" in e);
+    assertEquals(e.kunde, { warten: "frist", abMs: JETZT.getTime() + (30 - min) * 60_000 });
+    assertEquals(e.daten.kunde_ab, vorMin(min - 30));
+  }
 });
 
 Deno.test("neuer Job statt des alten → Mail, solange einer der Jobs offen ist", () => {
@@ -59,40 +74,34 @@ Deno.test("neuer Job statt des alten → Mail, solange einer der Jobs offen ist"
 Deno.test("Grund bei Einsatz oder Agentur → Mail mit neutralem Wortlaut", () => {
   const e = pruefe([job({}, { reject_category: "vitanas" })]);
   assert("daten" in e);
-  assertEquals([e.daten.pflegekraft_hat_abgesagt, e.daten.ohne_mail], [false, undefined]);
+  assertEquals([e.daten.pflegekraft_hat_abgesagt, kunde(e)], [false, "jetzt"]);
 });
 
-Deno.test("Kunde hat selbst abgesagt → keine Mail", () => {
+Deno.test("Kunde hat selbst abgesagt → keine Mail, auch nicht ans Team", () => {
   assertEquals(grund(pruefe([job({}, { reject_category: "family" })])), "kunde_hat_abgesagt");
 });
 
-Deno.test("erst nach 15 Minuten, ohne Kategorie nach 60", () => {
-  assertEquals(warten(pruefe([job({}, { rejected_at: vorMin(14) })])), "frisch");
-  for (const reject_category of [null, "unknown"]) {
-    const e = pruefe([job({}, { rejected_at: vorMin(30), reject_category })]);
-    assertEquals(e, { warten: "kategorie_offen", abMs: JETZT.getTime() + 30 * 60_000 });
-  }
-});
-
-Deno.test("Kategorie bleibt unklar: Agentur der Pflegekraft → neutrale Mail, SA-Portal → nur Eintrag", () => {
-  const cga = pruefe([job({}, { rejected_at: vorMin(61), reject_category: "unknown" })]);
+Deno.test("Kategorie bleibt unklar: Agentur der Pflegekraft → neutrale Mail, SA-Portal → wartet auf die nächste Bewerbung", () => {
+  const cga = pruefe([job({}, { reject_category: "unknown" })]);
   assert("daten" in cga);
-  assertEquals([cga.daten.pflegekraft_hat_abgesagt, cga.daten.ohne_mail], [false, undefined]);
-  for (const reject_type of ["serviceAgency", null]) {
-    const sa = pruefe([job({}, { rejected_at: vorMin(61), reject_category: null, reject_type })]);
+  assertEquals([cga.daten.pflegekraft_hat_abgesagt, cga.daten.grund_offen, kunde(cga)], [false, false, "jetzt"]);
+  for (const [reject_type, von] of [["serviceAgency", "sa_portal"], [null, null]] as const) {
+    const sa = pruefe([job({}, { reject_category: null, reject_type })]);
     assert("daten" in sa);
-    assertEquals(sa.daten.ohne_mail, "grund_unklar");
+    assertEquals([sa.daten.storniert_von, sa.daten.grund_offen, kunde(sa)], [von, true, "grund_offen"]);
   }
 });
 
 Deno.test("Storno im SA-Portal mit klarem Grund → Mail", () => {
   const e = pruefe([job({}, { reject_type: "serviceAgency" })]);
   assert("daten" in e);
-  assertEquals(e.daten.ohne_mail, undefined);
+  assertEquals([e.daten.grund_offen, kunde(e)], [false, "jetzt"]);
 });
 
 Deno.test("Job noch nicht wieder offen → warten; nach 48 h Schluss", () => {
-  assertEquals(warten(pruefe([job({ visibility: "hide" })])), "keine_offene_suche");
+  const zu = pruefe([job({ visibility: "hide" })]);
+  assert("daten" in zu);
+  assertEquals([zu.daten.suche_offen, kunde(zu)], [false, "keine_offene_suche"]);
   assertEquals(grund(pruefe([job({ visibility: "hide" }, { rejected_at: vorMin(48 * 60 + 1) })])), "alt");
   assertEquals(grund(pruefe([job({}, { rejected_at: vorMin(48 * 60 + 1) })])), "alt");
 });
@@ -109,8 +118,8 @@ Deno.test("wieder gebucht oder Ersatz da → keine Mail", () => {
 });
 
 Deno.test("Pflegekraft war schon vor Ort → keine Mail; Absage am Anreisetag → Mail", () => {
-  assertEquals(grund(pruefe([job({}, { arrival_date: "2026-12-27" })])), "nach_anreise");
-  assert("daten" in pruefe([job({}, { arrival_date: "2026-12-28 00:00:00" })]));
+  assertEquals(grund(pruefe([job({}, { arrival_date: "2027-01-03" })])), "nach_anreise");
+  assert("daten" in pruefe([job({}, { arrival_date: "2027-01-04 00:00:00" })]));
 });
 
 Deno.test("nur die Buchung, die der Kunde kennt", () => {
@@ -121,8 +130,8 @@ Deno.test("nur die Buchung, die der Kunde kennt", () => {
   assertEquals(grund(pruefe([job({}, { arrival_date: null })])), "format");
 });
 
-Deno.test("absageModus: nur test/live schalten ein", () => {
-  assertEquals([undefined, "", "1", "aus", "test", " LIVE "].map(absageModus), ["aus", "aus", "aus", "aus", "test", "live"]);
+Deno.test("absageModus: ohne Wert an, unbekannter Wert aus", () => {
+  assertEquals([undefined, "", "1", "aus", "test", " LIVE "].map(absageModus), ["live", "live", "aus", "aus", "test", "live"]);
 });
 
 // ─── Meldung an die Bridge ─────────────────────────────────────────────────
@@ -141,7 +150,7 @@ const LEAD = { id: "lead-1", token: "tok-1", mamamia_customer_id: 100 };
 function aufbau(o: {
   jobs?: AbsageJob[] | "error";
   buchungen?: Buchung[];
-  stand?: Array<{ confirmation_id: number | null; test: boolean }>;
+  stand?: Array<{ event: string; confirmation_id: number | null; test: boolean }>;
   bridgeStatus?: number;
 } = {}) {
   const bridge: Array<{ event: string; token: string; metadata: Record<string, unknown> }> = [];
@@ -181,37 +190,76 @@ async function melde(modus: string | null, a: ReturnType<typeof aufbau>) {
 
 Deno.test("Schalter aus → gelesen, aber nichts gemeldet", async () => {
   const a = aufbau();
-  const r = await melde(null, a);
+  const r = await melde("aus", a);
   assertEquals([a.graphql, a.bridge.length, r.gemeldet, r.modus], [[{ id: 100 }], 0, 0, "aus"]);
 });
 
-Deno.test("live → eine Meldung mit allem, was die Mail braucht", async () => {
-  const a = aufbau();
-  const r = await melde("live", a);
-  assertEquals([r.gemeldet, r.fehler], [1, 0]);
-  assertEquals(a.bridge, [{
-    token: "tok-1",
-    event: "caregiver_cancelled",
-    notify: true,
-    metadata: {
-      confirmation_id: 4711,
-      mamamia_job_offer_id: 33001,
-      caregiver_id: 501,
-      caregiver_name: "Anna K.",
-      pflegekraft_hat_abgesagt: true,
-      abgesagt_am: vorMin(30),
-    },
-  }] as unknown as typeof a.bridge);
+const TEAM = "caregiver_cancelled";
+const KUNDE = "caregiver_cancelled_customer_info";
+const gemeldet = (event: string, test = false) => ({ event, confirmation_id: 4711, test });
+const frisch = (min = 1) => [job({}, { rejected_at: vorMin(min), reject_category: null })];
+
+Deno.test("frische Absage → sofort ans Team, Termin für den Kunden nach 30 Minuten", async () => {
+  const a = aufbau({ jobs: frisch() });
+  const r = await melde(null, a); // kein Secret gesetzt = eingeschaltet
+  assertEquals([a.bridge.map((x) => x.event), r.gemeldet, r.wiederAbMs], [[TEAM], 1, JETZT.getTime() + 29 * 60_000]);
 });
 
-Deno.test("schon gemeldet → still; eine Test-Meldung sperrt live nicht", async () => {
-  const live = aufbau({ stand: [{ confirmation_id: 4711, test: false }] });
+Deno.test("nach 30 Minuten → Meldung für den Kunden, das Team nicht noch einmal", async () => {
+  const a = aufbau({ stand: [gemeldet(TEAM)] });
+  const r = await melde("live", a);
+  assertEquals([r.gemeldet, r.fehler], [1, 0]);
+  assertEquals(a.bridge, [{ token: "tok-1", event: KUNDE, notify: true, metadata: DATEN }] as unknown as typeof a.bridge);
+});
+
+Deno.test("spät entdeckt → erst Team, dann Kunde", async () => {
+  const a = aufbau();
+  await melde("live", a);
+  assertEquals(a.bridge.map((x) => x.event), [TEAM, KUNDE]);
+});
+
+Deno.test("Team-Mail scheitert → auch der Kunde bekommt noch nichts", async () => {
+  const a = aufbau({ bridgeStatus: 502 });
+  const r = await melde("live", a);
+  assertEquals([a.bridge.map((x) => x.event), r.gemeldet, r.fehler], [[TEAM], 0, 1]);
+});
+
+Deno.test("Grund bleibt unklar → keine Freigabe nach Zeit, die Mail wartet auf die nächste Bewerbung", async () => {
+  const a = aufbau({ stand: [gemeldet(TEAM)], jobs: [job({}, { reject_type: "serviceAgency", reject_category: null })] });
+  const r = await melde("live", a);
+  assertEquals([a.bridge.length, r.fehler, r.wiederAbMs], [0, 0, JETZT.getTime() + 30 * 60_000]);
+});
+
+Deno.test("nach der Team-Mail erledigt (Kunde wollte nicht mehr, Ersatz gebucht) → geplante Kundenmail stoppen", async () => {
+  const familie = [job({}, { reject_category: "family" })];
+  const ersatz = [job({ final_confirmation: { id: 1, created_at: vorMin(5), caregiver_id: 777 } })];
+  for (const [jobs, grund] of [[familie, "kunde_hat_abgesagt"], [ersatz, "ersatz_gebucht"]] as const) {
+    const a = aufbau({ jobs, stand: [gemeldet(TEAM)] });
+    assertEquals((await melde("live", a)).gemeldet, 1);
+    assertEquals([a.bridge[0].event, a.bridge[0].metadata.ohne_mail, a.bridge[0].metadata.confirmation_id], [KUNDE, grund, 4711]);
+    for (const [modus, stand] of [["live", []], ["live", [gemeldet(TEAM), gemeldet(KUNDE)]], ["aus", [gemeldet(TEAM)]]] as const) {
+      const still = aufbau({ jobs, stand: [...stand] });
+      await melde(modus, still);
+      assertEquals(still.bridge.length, 0);
+    }
+  }
+});
+
+Deno.test("beides gemeldet → still; Test-Meldungen sperren live nicht", async () => {
+  const live = aufbau({ stand: [gemeldet(TEAM), gemeldet(KUNDE)] });
   assertEquals([(await melde("live", live)).gemeldet, live.bridge.length], [0, 0]);
-  const nachTest = aufbau({ stand: [{ confirmation_id: 4711, test: true }] });
-  assertEquals((await melde("live", nachTest)).gemeldet, 1);
+  const nachTest = aufbau({ stand: [gemeldet(TEAM, true), gemeldet(KUNDE, true)] });
+  assertEquals((await melde("live", nachTest)).gemeldet, 2);
   const test = aufbau();
   await melde("test", test);
-  assertEquals(test.bridge[0].metadata.test, true);
+  assertEquals(test.bridge.map((x) => x.metadata.test), [true, true]);
+});
+
+Deno.test("Absage von vor dem Einschalten → niemand bekommt eine Mail", async () => {
+  const a = aufbau({ jobs: [job({}, { rejected_at: "2026-12-29T08:00:00Z" })] });
+  _resetAgencyTokenCache();
+  const r = await meldeAbsagenFuer(a.deps, LEAD, new Date("2026-12-29T12:00:00Z"));
+  assertEquals([a.graphql.length, a.bridge.length, r.fehler], [1, 0, 0]);
 });
 
 Deno.test("keine Buchung → mamamia wird nicht gefragt", async () => {
@@ -227,7 +275,7 @@ Deno.test("Fehler von mamamia oder Bridge → gezählt, nichts verloren", async 
 });
 
 Deno.test("wartender Fall nennt den nächsten Zeitpunkt", async () => {
-  const r = await melde("live", aufbau({ jobs: [job({}, { rejected_at: vorMin(5) })] }));
+  const r = await melde("live", aufbau({ stand: [gemeldet(TEAM)], jobs: frisch(20) }));
   assertEquals([r.gemeldet, r.wiederAbMs], [0, JETZT.getTime() + 10 * 60_000]);
 });
 
@@ -262,9 +310,11 @@ Deno.test("Visite: Absage vor den Bewerbungen, Termin zum Wiederkommen", async (
   assertEquals([r.wynik, r.nextAt?.getTime()], ["ok", JETZT.getTime() + 660_000]);
 });
 
-Deno.test("Visite: Fehler zählt nur, wenn die Mail eingeschaltet ist", async () => {
-  assertEquals((await visite({ modus: "live", fehler: 1 })).r.wynik, "fehler");
-  assertEquals((await visite({ modus: "aus", fehler: 1 })).r.wynik, "ok");
+Deno.test("Visite: Absage-Schritt scheitert → Bewerbungen warten auf die nächste Visite; ausgeschaltet zählt der Fehler nicht", async () => {
+  const live = await visite({ modus: "live", fehler: 1 });
+  assertEquals([live.ablauf, live.r.wynik], [["absage"], "fehler"]);
+  const aus = await visite({ modus: "aus", fehler: 1 });
+  assertEquals([aus.ablauf, aus.r.wynik], [["absage", "detect"], "ok"]);
 });
 
 Deno.test("Visite: Kunde hat kein Interesse mehr → kein Absage-Schritt", async () => {

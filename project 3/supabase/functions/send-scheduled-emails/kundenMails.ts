@@ -963,6 +963,31 @@ export type AbsageEingabe = {
   pflegekraftHatAbgesagt: boolean;
 };
 
+/** Warum die Absage-Mail kurz vor dem Versand doch nicht rausgeht (Registry #225); null = senden. Eine neue Bewerbung ist
+ *  kein Grund: Die Absage-Mail geht immer davor raus (Martin, 29.12.2026). */
+export function absageMailAbbruch(
+  nichtInteressiert: boolean,
+  seitDerAbsage: { event_type: string }[],
+): "nicht_interessiert" | "neue_buchung" | null {
+  if (nichtInteressiert) return "nicht_interessiert";
+  return seitDerAbsage.some((e) => e.event_type === "application_accepted_internal") ? "neue_buchung" : null;
+}
+
+/** Freigabe der Absage-Mail (Registry #225): Sie steht ab der Absage in der Liste. Raus darf sie nach der Frist (detect hat
+ *  noch einmal nachgesehen) oder direkt vor der nächsten Mail zu einer Pflegekraft. Bis dahin wartet sie, längstens bis zum
+ *  Ende des geplanten Anreisetags: Danach weiß der Kunde, dass niemand gekommen ist. */
+export function absageFreigabe(meta: Record<string, unknown> | null | undefined, jetzt: Date): "senden" | "warten" | "abgelaufen" {
+  if (meta?.freigegeben === true) return "senden";
+  const bis = Math.max(Date.parse(String(meta?.abgesagt_am)) + 48 * 3_600_000, Date.parse(`${meta?.anreise}T23:00:00Z`));
+  return jetzt.getTime() < bis ? "warten" : "abgelaufen";
+}
+
+/** Mails der Warteschlange über Pflegekräfte (dazu alle `ERINNERUNG_TYPEN`): Steht für den Kunden noch eine Absage-Mail
+ *  aus, geht die zuerst raus. */
+export const ERST_NACH_DER_ABSAGE: ReadonlySet<string> = new Set([
+  "neue_pflegekraefte_verfuegbar", "suche_stand_2tage", "interest_reminder", "reservierung_beendet",
+]);
+
 export function absageNachBuchungMail(k: Kontext, a: AbsageEingabe): KundenMail {
   const wer = a.name ? `Ihre Pflegekraft ${a.name}` : "Ihre Pflegekraft";
   const vorschau = "Wir suchen bereits eine neue Pflegekraft für Sie.";
