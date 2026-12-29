@@ -4,20 +4,22 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { adminDb } from '@/lib/admin-db';
-import { LayoutDashboard, Users, Euro, Gift, LogOut, ChartBar as BarChart3, MessageSquare, Receipt, ExternalLink, ChevronDown, TrendingUp, Wallet, Star } from 'lucide-react';
+import { LayoutDashboard, Users, Euro, Gift, LogOut, ChartBar as BarChart3, MessageSquare, Receipt, ExternalLink, ChevronDown, TrendingUp, Wallet, Star, Briefcase } from 'lucide-react';
 
 export default function AdminLayoutClient({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
 
-  /* Drei Punkte stehen fest, der Rest klappt auf (Martin, 06.09.2026: „menü
+  /* Wenige Punkte stehen fest, der Rest klappt auf (Martin, 06.09.2026: „menü
      bricht immer noch um — vielleicht … die wichtigsten: Dashboard, Leads,
      Gespräche anzeigen und weitere zum aufklappen"). So bleibt die Leiste auch
-     beim nächsten Menüpunkt in einer Zeile. */
+     beim nächsten Menüpunkt in einer Zeile. Vierter fester Punkt seit 29.12.2026:
+     Bewerber (Martin: eigener Bereich), passt ab 640 px in eine Zeile. */
   const hauptItems = [
     { href: '/admin', label: 'Dashboard', icon: LayoutDashboard },
     { href: '/admin/leads', label: 'Leads', icon: Users },
     { href: '/admin/gespraeche', label: 'Gespräche', icon: MessageSquare },
+    { href: '/admin/bewerber', label: 'Bewerber', icon: Briefcase },
   ];
   const weitereItems = [
     { href: '/admin/wachstum', label: 'Wachstum', icon: TrendingUp },
