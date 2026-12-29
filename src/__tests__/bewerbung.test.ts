@@ -2,7 +2,7 @@
 /** Registry #220: Bewerbungen aus Meta-Sofortformularen — getrennt von Kundenanfragen, je eine Bestätigung und Team-Mail. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../project 3/lib/email', () => ({ sendEmail: vi.fn() }));
-import { bewerbungsId, stelleZuFormular, telLink, type BewerbungsSpeicher, type BewerbungsZeile } from '../../project 3/lib/bewerbung';
+import { bewerbungsId, STELLEN, stelleZuFormular, telLink, type BewerbungsSpeicher, type BewerbungsZeile } from '../../project 3/lib/bewerbung';
 import { bestaetigungDe, ort, vorname } from '../../project 3/lib/bewerbung-mails';
 import { syncMetaLeads } from '../../project 3/lib/meta-leads';
 
@@ -59,7 +59,12 @@ describe('Bewerbungen aus Facebook-Formularen', () => {
     expect(pl.subject).toBe('Mamy twoje zgłoszenie do Primundus');
     expect(pl.text).not.toMatch(/Danke|Bewerbung/);
     for (const w of ['Über 5 Jahre', 'Angestellt', '10 bis 20', 'tel:+4915100000000']) expect(teamDe.html).toContain(w);
-    for (const w of ['Dobrze, z drobnymi błędami', 'Ponad 3 lata', 'Od zaraz', 'tel:+48600000000']) expect(teamPl.html).toContain(w);
+    expect(teamDe.subject).toBe('Stellenbewerbung (intern): Vertriebspartner Deutschland, thomas Beispiel');
+    expect(teamPl.subject).toBe('Stellenbewerbung (intern): Agenturbetreuer Polen, Anna Przykład');
+    for (const w of ['Gut, mit kleinen Fehlern', 'Über 3 Jahre', 'Sofort', 'tel:+48600000000']) expect(teamPl.html).toContain(w);
+    expect(teamPl.html + teamPl.text).not.toMatch(/Dobrze|Ponad|Od zaraz/);
+    // Gespeichert bleibt der Wortlaut aus dem Formular.
+    expect(zeilen[1].antworten.map((a) => a.wert)).toEqual(['Dobrze, z drobnymi błędami', 'Ponad 3 lata', 'Od zaraz']);
     expect(senden.mock.calls[1][3]).toEqual({ skipBcc: true, replyTo: 'thomas@example.org' });
   });
   it('jeder weitere Lauf schickt nichts mehr', async () => {
@@ -88,6 +93,14 @@ describe('Bewerbungen aus Facebook-Formularen', () => {
     await lauf();
     expect(empfaenger()).toContain('sabine@example.com');
     expect(empfaenger()).toContain('anna@example.org');
+  });
+  it('polnische Antworten als Text aus dem Formular stehen in der Team-Mail auf Deutsch', async () => {
+    formulare = [{ ...formulare[1], leads: [lead('l-5', [feld('niemiecki', 'Bardzo dobrze, swobodnie rozmawiam przez telefon'), feld('doswiadczenie', 'Poniżej roku'), feld('start', 'cokolwiek'), feld('email', 'y@example.org')])] }];
+    await lauf();
+    for (const w of ['Sehr gut, telefoniert ohne Probleme', 'Unter 1 Jahr', 'cokolwiek']) expect(senden.mock.calls[1][1].text).toContain(w);
+  });
+  it('jede polnische Antwort hat eine deutsche Fassung', () => {
+    for (const f of STELLEN.find((s) => s.sprache === 'pl')!.fragen) expect(Object.keys(f.deutsch ?? {})).toEqual(Object.keys(f.optionen));
   });
   it('unbekannte Antwort kommt unverändert an, fehlende als „keine Angabe“', async () => {
     formulare = [{ ...formulare[0], leads: [lead('l-4', [feld('erfahrung', '<b>neu</b>'), feld('email', 'x@example.org')])] }];
