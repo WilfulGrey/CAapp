@@ -9,7 +9,7 @@
  * kommt beim nächsten Lauf. */
 import { createHash } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { bestaetigungDe, bestaetigungPl, teamMail, type Bewerbung, type Mail } from './bewerbung-mails';
+import { bestaetigungPl, einladungDe, teamMail, type Bewerbung, type Mail } from './bewerbung-mails';
 
 /** `frage`: Wortlaut aus dem Formular, beim polnischen übersetzt (Admin → Bewerber). `deutsch`: dieselben Schlüssel, Fassung für
  *  Team-Mail und Admin. Gespeichert wird der Wortlaut aus dem Formular. */
@@ -68,10 +68,10 @@ export interface BewerbungsZeile {
   id: string; stelle: string; name: string; telefon: string; email: string; eingang_at: string;
   antworten: { frage: string; wert: string }[]; utm: Record<string, string>;
 }
-export type Feld = 'bestaetigung_at' | 'team_at';
+export type Feld = 'bestaetigung_at' | 'team_at' | 'einladung_at' | 'fragebogen_team_at';
 export interface BewerbungsSpeicher {
   /** Fügt neue ein (vorhandene bleiben) und liefert, was noch keine Team-Mail hat. */
-  offene(zeilen: BewerbungsZeile[]): Promise<{ id: string; bestaetigung_at: string | null }[]>;
+  offene(zeilen: BewerbungsZeile[]): Promise<{ id: string; bestaetigung_at: string | null; fragebogen_token: string }[]>;
   /** Setzt den Zeitstempel, falls noch leer. true = dieser Lauf darf senden. */
   beanspruchen(id: string, feld: Feld, wann: string): Promise<boolean>;
   freigeben(id: string, feld: Feld): Promise<void>;
@@ -120,7 +120,7 @@ export async function verarbeiteBewerbungen(leads: BewerbungsLead[], s: Stelle, 
     if (!x) continue;
     let bestaetigt = !!o.bestaetigung_at;
     if (!bestaetigt && emailOk(x.b.email) && jetzt.getTime() - new Date(x.zeile.eingang_at).getTime() < MAX_ALTER_MS) {
-      bestaetigt = await schicke(o.id, 'bestaetigung_at', () => senden(x.b.email, s.sprache === 'pl' ? bestaetigungPl(x.b) : bestaetigungDe(x.b), undefined, { skipBcc: true }));
+      bestaetigt = await schicke(o.id, 'bestaetigung_at', () => senden(x.b.email, s.sprache === 'pl' ? bestaetigungPl(x.b) : einladungDe(x.b, o.fragebogen_token), undefined, { skipBcc: true }));
     }
     const replyTo = emailOk(x.b.email) ? x.b.email : undefined;
     if (await schicke(o.id, 'team_at', () => senden(an, teamMail(s.stelle, x.b, bestaetigt), undefined, { skipBcc: true, replyTo }))) gemeldet++;
@@ -134,9 +134,9 @@ export function supabaseBewerbungen(db: SupabaseClient): BewerbungsSpeicher {
     async offene(zeilen) {
       const neu = await db.from('bewerbungen').upsert(zeilen, { onConflict: 'id', ignoreDuplicates: true });
       pruefe(neu.error, 'einfügen');
-      const { data, error } = await db.from('bewerbungen').select('id, bestaetigung_at').in('id', zeilen.map((z) => z.id)).is('team_at', null);
+      const { data, error } = await db.from('bewerbungen').select('id, bestaetigung_at, fragebogen_token').in('id', zeilen.map((z) => z.id)).is('team_at', null);
       pruefe(error, 'lesen');
-      return (data ?? []) as { id: string; bestaetigung_at: string | null }[];
+      return (data ?? []) as { id: string; bestaetigung_at: string | null; fragebogen_token: string }[];
     },
     async beanspruchen(id, feld, wann) {
       const { data, error } = await db.from('bewerbungen').update({ [feld]: wann }).eq('id', id).is(feld, null).select('id');

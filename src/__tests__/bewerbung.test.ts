@@ -3,9 +3,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../project 3/lib/email', () => ({ sendEmail: vi.fn() }));
 import { bewerbungsId, STELLEN, stelleZuFormular, telLink, type BewerbungsSpeicher, type BewerbungsZeile } from '../../project 3/lib/bewerbung';
-import { bestaetigungDe, ort, vorname } from '../../project 3/lib/bewerbung-mails';
+import { einladungDe, vorname } from '../../project 3/lib/bewerbung-mails';
 import { syncMetaLeads } from '../../project 3/lib/meta-leads';
 
+const TOKEN = '11111111-2222-4333-8444-555555555555';
 const JETZT = new Date('2026-12-28T13:00:00Z');
 const feld = (name: string, w: string) => ({ name, values: [w] });
 const lead = (id: string, felder: ReturnType<typeof feld>[], created_time = '2026-12-28T12:59:00+0000') => ({ id, created_time, platform: 'fb', field_data: felder });
@@ -21,10 +22,10 @@ const senden = vi.fn();
 const speicher: BewerbungsSpeicher = {
   async offene(neu) {
     for (const z of neu) if (!zeilen.some((x) => x.id === z.id)) zeilen.push({ ...z, bestaetigung_at: null, team_at: null });
-    return zeilen.filter((z) => !z.team_at && neu.some((n) => n.id === z.id)).map(({ id, bestaetigung_at }) => ({ id, bestaetigung_at }));
+    return zeilen.filter((z) => !z.team_at && neu.some((n) => n.id === z.id)).map(({ id, bestaetigung_at }) => ({ id, bestaetigung_at, fragebogen_token: TOKEN }));
   },
-  async beanspruchen(id, f, wann) { const z = zeilen.find((x) => x.id === id)!; if (z[f]) return false; z[f] = wann; return true; },
-  async freigeben(id, f) { zeilen.find((x) => x.id === id)![f] = null; },
+  async beanspruchen(id, feld, wann) { const f = feld as 'bestaetigung_at' | 'team_at'; const z = zeilen.find((x) => x.id === id)!; if (z[f]) return false; z[f] = wann; return true; },
+  async freigeben(id, feld) { const f = feld as 'bestaetigung_at' | 'team_at'; zeilen.find((x) => x.id === id)![f] = null; },
 };
 const lauf = () => syncMetaLeads({
   env: { META_PAGE_ID: 's', META_PAGE_TOKEN: 'token-nur-test', META_GRAPH_URL: 'https://graph.test' } as unknown as NodeJS.ProcessEnv,
@@ -54,8 +55,9 @@ describe('Bewerbungen aus Facebook-Formularen', () => {
     expect(zeilen).toHaveLength(2);
     expect(empfaenger()).toEqual(['thomas@example.org', 'info@primundus.de', 'anna@example.org', 'info@primundus.de', 'sabine@example.com', 'info@primundus.de']);
     const [de, teamDe, pl, teamPl] = senden.mock.calls.map((c) => c[1]);
-    expect(de.subject).toBe('Deine Bewerbung als Vertriebspartner ist angekommen');
-    expect(de.html).toContain('Danke, Thomas!');
+    expect(de.subject).toBe('Deine Bewerbung bei Primundus: 7 Fragen und dein Telefontermin');
+    expect(de.html).toContain('Danke für deine Bewerbung, Thomas!');
+    expect(de.html + de.text).toContain(`https://kostenrechner.primundus.de/bewerbung/${TOKEN}`);
     expect(pl.subject).toBe('Mamy twoje zgłoszenie do Primundus');
     expect(pl.text).not.toMatch(/Danke|Bewerbung/);
     for (const w of ['Über 5 Jahre', 'Angestellt', '10 bis 20', 'tel:+4915100000000']) expect(teamDe.html).toContain(w);
@@ -123,8 +125,7 @@ describe('Hilfen', () => {
   it('fremder Text und HTML kommen nicht in die Bestätigung', () => {
     expect(vorname('www.werbung.de Jetzt')).toBe('');
     expect(vorname('ANNA-LENA Muster')).toBe('Anna-Lena');
-    expect(ort('Gewinn auf boese.example')).toBe('');
-    const m = bestaetigungDe({ name: 'https://boese.example', telefon: 'ruf an: 0900', telLink: '', email: '', region: '<a href=x>', antworten: [] });
-    expect(m.html + m.text).not.toMatch(/boese|0900|href=x/);
+    const m = einladungDe({ name: 'https://boese.example', telefon: 'ruf an: 0900', telLink: '', email: '', antworten: [] }, TOKEN);
+    expect(m.html + m.text).not.toMatch(/boese|0900/);
   });
 });
