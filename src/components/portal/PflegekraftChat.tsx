@@ -3,6 +3,7 @@ import type { FC } from 'react';
 import { X, Send, ShieldCheck, Clock } from 'lucide-react';
 import type { Nurse } from '../../types';
 import { displayName, initials } from './shared';
+import { sperreScrollen } from '../../lib/scrollSperre';
 
 // ─── PflegekraftChat ─────────────────────────────────────────────────────────
 //
@@ -86,11 +87,7 @@ export const PflegekraftChat: FC<{
   const awaitingReply = lastMessage?.from === 'customer';
 
   // Body-Scroll-Lock solange der Modal offen ist.
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = previous; };
-  }, []);
+  useEffect(() => sperreScrollen(), []);
 
   // Verlauf scrollt nach unten, wenn neue Messages hinzukommen.
   const endRef = useRef<HTMLDivElement | null>(null);

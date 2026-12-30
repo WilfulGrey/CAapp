@@ -86,7 +86,7 @@ export function MartaZeile({ unterzeile, className = '', eng = false, ohneAnrufe
         <p className="text-[13.5px] text-pm-muted">{unterzeile}</p>
         {mitNummer && (ohneAnrufen
           ? <span aria-disabled="true" className={`${nummer} text-pm-mute`} data-anrufen-aus>{TELEFON}</span>
-          : <a href={TELEFON_HREF} aria-label={`${BERATERIN} anrufen: ${TELEFON}`} className={`${nummer} rounded text-pm-ink hover:underline hover:underline-offset-4`}>{TELEFON}</a>)}
+          : <a href={TELEFON_HREF} aria-label={`${BERATERIN} anrufen: ${TELEFON}`} className={`${nummer} relative rounded text-pm-ink before:absolute before:inset-x-0 before:-inset-y-[10px] before:content-[''] hover:underline hover:underline-offset-4`}>{TELEFON}</a>)}
       </div>
       {eng ? <div className="flex flex-none items-center gap-3 max-[374px]:gap-2">{knoepfe}</div> : knoepfe}
     </div>

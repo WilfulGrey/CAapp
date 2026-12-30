@@ -13,7 +13,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { server } from '../../../test/mocks/server';
 import { http, HttpResponse } from 'msw';
-import { defaultHandlers, defaultLead, sampleCaregiver, sampleMatching } from '../../../test/fixtures/mamamia-mocks';
+import { defaultHandlers, defaultLead, sampleApplication, sampleCaregiver, sampleMatching } from '../../../test/fixtures/mamamia-mocks';
 import { SIEGEL_KLEIN_AB, TestsiegerKopf } from '../../components/portal/EinstiegMinimal';
 import { BREIT_AB, ZWEI_SPALTEN_AB, useAbBreite } from '../../hooks/useAbBreite';
 
@@ -203,9 +203,11 @@ describe('Kundenportal vor dem ersten Speichern in breiten Fenstern', () => {
     await portal('token-pc-ziehen', 5);
     const formular = () => document.getElementById('pflegesituation-formular')!;
     const vorher = formular();
+    const leer = within(vorher).getAllByRole('button', { name: 'Weiblich' })[0].className;
     await user.click(within(vorher).getAllByRole('button', { name: 'Weiblich' })[0]);
     const gewaehlt = () => within(formular()).getAllByRole('button', { name: 'Weiblich' })[0].className;
     const klasse = gewaehlt();
+    expect(klasse).not.toBe(leer); // der Klick hat wirklich gewählt
     for (const px of [1440, 900, 390, 1300]) {
       ziehen(px);
       expect(formular()).toBe(vorher);
@@ -213,6 +215,73 @@ describe('Kundenportal vor dem ersten Speichern in breiten Fenstern', () => {
       expect(document.querySelectorAll('[data-marta-beratung]')).toHaveLength(1);
       expect(!!document.querySelector('[data-spalte-links] [data-marta-beratung]')).toBe(px >= ZWEI_SPALTEN_AB);
     }
+  }, 20_000);
+});
+
+describe('Computer: Randfälle', () => {
+  it('abends: Martas Nummer steht grau da, ohne Anruf-Link, mit Hinweis auf WhatsApp', async () => {
+    vi.setSystemTime(new Date('2026-12-30T21:00:00Z'));
+    breite = 1440;
+    await portal('token-pc-abends', 5);
+    const marta = document.querySelector('[data-spalte-links] [data-marta-beratung]') as HTMLElement;
+    expect(marta.querySelector('[data-anrufen-aus]')!.textContent).toBe(NUMMER);
+    expect(marta.querySelector('a[href^="tel:"]')).toBeNull();
+    expect(marta.textContent).toContain('Außerhalb der Geschäftszeiten können Sie Marta per WhatsApp schreiben.');
+  }, 20_000);
+
+  it('Liste lädt: sechs Platzhalter, Marta steht schon links; keine Pflegekraft: Formular und Marta bleiben', async () => {
+    breite = 1440;
+    let fertig = () => {};
+    const warten = new Promise<void>((r) => { fertig = r; });
+    server.use(
+      http.get('https://kostenrechner.primundus.de/api/lead-event', () => HttpResponse.json({ events: [] })),
+      http.get('https://primundus.de/api/bewertungen-stand', () => HttpResponse.json({ schnitt: '4,9', wert: 4.9, anzahl: 126 })),
+      http.post('https://test.supabase.co/functions/v1/mamamia-proxy', async ({ request }) => {
+        if ((await request.clone().json() as { action?: string }).action !== 'listMatchings') return undefined;
+        await warten;
+        return HttpResponse.json({ data: { JobOfferMatchingsWithPagination: { total: 0, data: [] } } });
+      }),
+      ...defaultHandlers({ proxy: { listApplications: () => ({ JobOfferApplicationsWithPagination: { total: 0, data: [] } }) } }),
+    );
+    window.history.replaceState({}, '', '/?token=token-pc-laedt');
+    render(<CustomerPortalPage />);
+    const platzhalter = () => document.querySelector('#pflegekraefte ul[aria-busy="true"]');
+    await waitFor(() => expect(platzhalter()?.children).toHaveLength(6), { timeout: 5000 });
+    expect(document.querySelectorAll('[data-spalte-links] [data-marta-beratung]')).toHaveLength(1);
+    act(() => fertig());
+    await waitFor(() => expect(platzhalter()).toBeNull(), { timeout: 5000 });
+    expect(zeilen()).toHaveLength(0);
+    expect(document.getElementById('pflegesituation-formular')).not.toBeNull();
+    expect(document.querySelectorAll('[data-marta-beratung]')).toHaveLength(1);
+    expect(document.querySelector('[data-reiter-anker]')).toBeNull();
+  }, 20_000);
+});
+
+describe('Seite hinter „Angebot prüfen“', () => {
+  const oeffnen = async (token: string) => {
+    server.use(
+      http.get('https://kostenrechner.primundus.de/api/lead-event', () => HttpResponse.json({ events: [] })),
+      http.get('https://primundus.de/api/bewertungen-stand', () => HttpResponse.json({ schnitt: '4,9', wert: 4.9, anzahl: 126 })),
+      ...defaultHandlers({ proxy: { listApplications: () => ({ JobOfferApplicationsWithPagination: { total: 1, data: [sampleApplication] } }) } }),
+    );
+    window.history.replaceState({}, '', `/?token=${token}`);
+    const seite = render(<CustomerPortalPage />);
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(await screen.findByRole('button', { name: /^Angebot prüfen$/ }, { timeout: 5000 }));
+    await screen.findByRole('dialog');
+    return seite;
+  };
+
+  it('Computer: steht, solange das Fenster offen ist, und scrollt danach wieder', async () => {
+    breite = 1440;
+    const seite = await oeffnen('token-pc-fenster');
+    expect(document.body.style.overflow).toBe('hidden');
+    seite.unmount();
+    expect(document.body.style.overflow).toBe('');
+  }, 20_000);
+
+  it('Handy: wie bisher ohne Sperre', async () => {
+    await oeffnen('token-pc-fenster-handy');
+    expect(document.body.style.overflow).toBe('');
   }, 20_000);
 });
 

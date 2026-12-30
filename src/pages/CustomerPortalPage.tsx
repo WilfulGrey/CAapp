@@ -93,6 +93,7 @@ import { CustomerNurseModal } from '../components/portal/CustomerNurseModal';
 import { bedarfAusFormular, bedarfFuerProfil, type GespeicherteSituation, type KundenBedarf } from '../lib/passtZuIhnen';
 import { zeigtSommerzuschlag } from '../components/portal/konditionen';
 import { PflegekraftChat } from '../components/portal/PflegekraftChat';
+import { SeiteHalten } from '../components/ui/SeiteHalten';
 import { TELEFON_HREF } from '../lib/kontakt';
 import { useSterneStand } from '../lib/sterne';
 import { BestpreisSheet } from '../components/portal/PortalSheets';
@@ -5032,6 +5033,10 @@ const CustomerPortalPage: FC = () => {
       </div>
       </div>
       )}
+
+      {/* Profil und Pop-ups mit `Sheet` halten die Seite selbst fest. */}
+      {(showContactPopup || showInfoPopup || undoErrorOpen || declineConfirmApp || inviteRateModalState
+        || ((selectedApp || contractApp) && vorbelegungBereit) || (showSignedContract && signedForm && acceptedApp)) && <SeiteHalten />}
 
       {/* Unterschriebenen Vertrag ansehen (read-only) — vom gebucht-Screen */}
       {showSignedContract && signedForm && acceptedApp && (

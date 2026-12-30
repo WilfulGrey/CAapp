@@ -265,12 +265,10 @@ export function KopfBereich({ anrede, lead, heimEigenanteil, heimQuelle, sterne,
         </h1>
       </div>
 
-      {/* Linke Spalte ab 1.200 px: Preis und Marta bleiben beim Scrollen stehen. Mit offenen „Details“ ist sie höher als das
-          Fenster und scrollt dann in sich, sonst käme man erst am Seitenende an die unteren Posten. Niedrige Fenster: index.css. */}
+      {/* Linke Spalte ab 1.200 px: Preis und Marta bleiben beim Scrollen stehen. Ist sie höher als das Fenster (offene „Details“,
+          kleiner Laptop), scrollt sie in sich, sonst käme man erst am Seitenende an Martas Nummer. Niedrige Fenster: index.css. */}
       <div
-        className={`min-[1200px]:sticky min-[1200px]:top-24 min-[1200px]:col-start-1 min-[1200px]:row-[2/span_3] min-[1200px]:self-start${
-          details ? ' min-[1200px]:max-h-[calc(100vh-120px)] min-[1200px]:overflow-y-auto min-[1200px]:rounded-card min-[1200px]:[scrollbar-width:thin]' : ''
-        }`}
+        className="min-[1200px]:sticky min-[1200px]:top-24 min-[1200px]:col-start-1 min-[1200px]:row-[2/span_3] min-[1200px]:max-h-[calc(100vh-104px)] min-[1200px]:self-start min-[1200px]:overflow-y-auto min-[1200px]:rounded-card min-[1200px]:[scrollbar-width:thin]"
         data-spalte-links
       >
 
