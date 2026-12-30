@@ -59,7 +59,7 @@ export function FormNav({
 }: {
   /** Minimal-Einstieg (Registry #147): Knopf fest UNTER dem Formular, klebt nie (Martin 08.11.: „den Button dann schon immer
    *  unter dem Formular lassen und nicht mehr Flugding“), 52 px hoch mit 12 px Rundung wie der feste Knopf darüber. Ab 768 px
-   *  höchstens 320 px breit (Registry #228). */
+   *  höchstens 320 px breit (Registry #229). */
   band?: boolean;
   /** Rückbau Registry #122: vor dem ersten Speichern der Hauptknopf wie im Stand 75b8df8 (ohne die
    *  späteren Klassen `px-2 whitespace-nowrap`). Sonst unverändert. */

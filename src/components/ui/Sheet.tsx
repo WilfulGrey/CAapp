@@ -1,4 +1,4 @@
-// Pop-up im Portal (Martin 24.09.2026): auf dem Handy von unten, ab 768 px mittig (seit Registry #228 ohne Handyrahmen).
+// Pop-up im Portal (Martin 24.09.2026): auf dem Handy von unten, ab 768 px mittig (seit Registry #229 ohne Handyrahmen).
 // Oben rechts IMMER ein X zum Schließen (40 px), dazu Esc und Tippen auf den Hintergrund.
 // Fokus springt beim Öffnen ins Pop-up und bleibt dort (Tab läuft im Kreis).
 import { useEffect, useId, useRef, type ReactNode } from 'react';

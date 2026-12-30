@@ -59,7 +59,7 @@ export function kalenderNachschub({ kalenderUnten, feldOben, kopfUnten, grenzeUn
   return Math.max(0, Math.round(Math.min(noetig, spielraum)));
 }
 
-// Der Scroller: im Portal das Fenster (null), seit Registry #228 auch am Computer. Steht das Feld in einem Bereich, der selbst
+// Der Scroller: im Portal das Fenster (null), seit Registry #229 auch am Computer. Steht das Feld in einem Bereich, der selbst
 // scrollt (z. B. in einem Pop-up), dieser: der nächste selbst scrollende Vorfahre.
 function scrollerVon(el: HTMLElement): HTMLElement | null {
   for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {

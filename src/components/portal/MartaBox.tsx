@@ -49,7 +49,7 @@ export function MartaZeile({ unterzeile, className = '', eng = false, ohneAnrufe
   /** Außerhalb der Erreichbarkeit Anrufen ausgegraut und nicht antippbar (Minimal-Einstieg, Registry #147; Martin 08.11.: „nicht
    *  den Button wegnehmen … sondern einfach nur rausgrauen“). */
   ohneAnrufen?: boolean;
-  /** Breite Fenster (Registry #228): Am Computer ruft man selten per Klick an, deshalb steht die Nummer ausgeschrieben unter der
+  /** Breite Fenster (Registry #229): Am Computer ruft man selten per Klick an, deshalb steht die Nummer ausgeschrieben unter der
    *  Unterzeile (weiter anklickbar) statt des runden Anruf-Knopfs. */
   mitNummer?: boolean;
 }) {

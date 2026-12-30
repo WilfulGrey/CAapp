@@ -25,7 +25,7 @@ function Rahmen({ children }: { children: ReactNode }) {
   // „Hilfe“ öffnet dasselbe Kontaktblatt wie im Portal (Anrufen, WhatsApp, Rückruf).
   const [hilfe, setHilfe] = useState(false);
   return (
-    // Ohne Handyrahmen am Computer (Registry #228): eine schmale Spalte, Knopf und Marta so breit wie der Text.
+    // Ohne Handyrahmen am Computer (Registry #229): eine schmale Spalte, Knopf und Marta so breit wie der Text.
     <div className="min-h-screen bg-pm-paper font-pm">
       <nav className="sticky top-0 z-40 bg-white" style={{ boxShadow: '0 1px 0 #E9E9EB, 0 2px 8px rgba(0,0,0,0.06)' }}>
         <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between md:h-[72px] md:px-5 md:py-0">

@@ -148,7 +148,7 @@ function FuenfSterne({ wert, groesse = 12 }: { wert: number; groesse?: number })
 }
 
 // ── Kopf rechts: „6× Testsieger / DIE WELT“ mit Siegel (statt „Hilfe“ in der Navigationsleiste) ──────────────────────────
-// Registry #228 (Martin 30.12.2026: „siegel oben so klein?“, „das Siegel soll schon oben sein. Nur halt eben über den Rand des
+// Registry #229 (Martin 30.12.2026: „siegel oben so klein?“, „das Siegel soll schon oben sein. Nur halt eben über den Rand des
 // Menübalkens hinaus weiter runter“, „mobil kann das Siegel Tick kleiner“): Das Siegel hängt am Seitenanfang groß über die
 // Unterkante der Leiste (Handy 68 px breit, unter 360 px 52 px, ab 768 px 104 px; vorher 30 px). Gruß und Titel lassen rechts
 // Platz (KopfBereich). Sobald gescrollt wird, schrumpft es auf die Höhe der Leiste, sonst läge es über Pflegekräften und Formular.
@@ -230,7 +230,7 @@ export function KopfBereich({ anrede, lead, heimEigenanteil, heimQuelle, sterne,
   onBestpreis: () => void;
   /** Messpunkt `kosten_aufgeklappt` (Registry #123) beim Öffnen von „Details“. */
   onKostenAufgeklappt?: () => void;
-  /** Zwei Spalten (ab 1.200 px, Registry #228): Karte unter dem Preis, bleibt mit ihm beim Scrollen stehen (Marta). */
+  /** Zwei Spalten (ab 1.200 px, Registry #229): Karte unter dem Preis, bleibt mit ihm beim Scrollen stehen (Marta). */
   darunter?: ReactNode;
 }) {
   // „Details“ klappt Satz und Kostenaufstellung in der Preiskarte auf (statt der Kostenkarte unten, Martin 08.11.).
@@ -338,7 +338,7 @@ export function KopfBereich({ anrede, lead, heimEigenanteil, heimQuelle, sterne,
 export function PunkteUndKennzahlen({ sterne, onBestpreis, nebenPreis = false }: {
   sterne: SterneStand | null;
   onBestpreis: () => void;
-  /** Preiskarte (Registry #228): zwischen 768 und 1.199 px stehen die Punkte rechts neben dem Preis. */
+  /** Preiskarte (Registry #229): zwischen 768 und 1.199 px stehen die Punkte rechts neben dem Preis. */
   nebenPreis?: boolean;
 }) {
   const linie = 'border-t border-pm-line-soft';
@@ -513,7 +513,7 @@ export function PflegekraftZeile({ nurse, vorgemerkt, onNurseClick, einladen }: 
   );
 }
 
-// Registry #228: ab 768 px zwei Pflegekräfte nebeneinander, dazwischen eine feine Linie (jede Zeile ist dort so breit wie auf dem
+// Registry #229: ab 768 px zwei Pflegekräfte nebeneinander, dazwischen eine feine Linie (jede Zeile ist dort so breit wie auf dem
 // Handy). Abstände der Überschrift wie die Zeilen.
 const LISTE_BREIT = 'md:grid md:grid-cols-2 md:[&>li:nth-child(odd)]:border-r';
 const LISTE_KOPF_BREIT = 'md:px-6 md:pt-[22px] md:pb-2 md:text-[20px]';
@@ -717,7 +717,7 @@ export const SCHRITT_2_NACH_SPEICHERN = {
   text: 'Sie erhalten in Kürze Bewerbungen, hier im Portal und per E\u2011Mail. Ihre Wunschkandidaten können Sie schon jetzt einladen, sich bei Ihnen zu bewerben. Kostenfrei und unverbindlich.',
 } as const;
 
-/** Ab 768 px (Registry #228) sind die Knöpfe in „So geht es weiter“ 304 px breit und beginnen unter dem Text (27 px Zahl + 12). */
+/** Ab 768 px (Registry #229) sind die Knöpfe in „So geht es weiter“ 304 px breit und beginnen unter dem Text (27 px Zahl + 12). */
 const KNOPF_BREIT = 'md:ml-[39px] md:w-[304px]';
 
 /** „So geht es weiter“. Vor dem Speichern ab Schritt 1 (grün, Knopf ins Formular). ENTWURF 14.11.2026 (Martin: „so wie
@@ -849,7 +849,7 @@ export function EinstiegMinimal({
     const t = window.setInterval(() => setErreichbar(istErreichbar()), 60_000);
     return () => window.clearInterval(t);
   }, []);
-  // Breite Fenster (Registry #228): Preis und Marta links, alles Übrige rechts. Marta steht dort immer im Bild, deshalb entfallen
+  // Breite Fenster (Registry #229): Preis und Marta links, alles Übrige rechts. Marta steht dort immer im Bild, deshalb entfallen
   // ihr Platz in der Liste, der Reiter am Rand und der Kasten ganz unten.
   const breit = useAbBreite(BREIT_AB);
   const zweiSpalten = useAbBreite(ZWEI_SPALTEN_AB);
@@ -885,7 +885,7 @@ export function EinstiegMinimal({
     // `overflow-x-clip` (kein Scrollbereich, sticky bleibt): der halb eingeschobene Kontakt-Reiter ragt über den rechten
     // Rand und darf keinen Querscroll erzeugen.
     <div className="bg-pm-grund overflow-x-clip" data-einstieg="minimal">
-    {/* Registry #228 (Martin 30.12.2026: „eine angepasst desktop-version“): ab 1.200 px zwei Spalten, 396 px für Preis und Marta.
+    {/* Registry #229 (Martin 30.12.2026: „eine angepasst desktop-version“): ab 1.200 px zwei Spalten, 396 px für Preis und Marta.
         Immer derselbe Aufbau im Dokument, damit das Formular beim Verändern der Fensterbreite seine Eingaben behält. */}
     <div className="min-[1200px]:mx-auto min-[1200px]:grid min-[1200px]:max-w-[1200px] min-[1200px]:grid-cols-[396px_minmax(0,1fr)] min-[1200px]:gap-x-6 min-[1200px]:px-6 min-[1200px]:pb-12">
       {/* Erster Teil: Gruß, Angebotskarte, Pflegekräfte. */}
@@ -930,7 +930,7 @@ export function EinstiegMinimal({
                     Breite, Pfeil nach unten (das Formular steht direkt darunter). Registry #216 (28.12.2026, Martin: „die gucken sich
                     die Pflegekräfte manchmal an und denken: ‚Oh, die passen vielleicht alle gar nicht‘“): Überschrift wie die der
                     Liste statt orangem Warnhinweis, kleine Zeile unter dem Knopf, darunter Marta. */}
-                {/* Ab 768 px (Registry #228) stehen Text und Knopf nebeneinander. */}
+                {/* Ab 768 px (Registry #229) stehen Text und Knopf nebeneinander. */}
                 {mitKasten && (
                   <div className="border-t border-pm-line-soft px-4 pt-5 pb-5 md:grid md:grid-cols-[minmax(0,1fr)_304px] md:items-center md:gap-x-7 md:px-6 md:py-[22px]" data-liste-knopf>
                     <div>

@@ -150,7 +150,7 @@ export const JobsPreviewPage: FC = () => {
   const jobs = sortJobs(MOCK_JOBS);
 
   return (
-    // Ohne Handyrahmen am Computer (Registry #228), Kopfleiste wie im Portal.
+    // Ohne Handyrahmen am Computer (Registry #229), Kopfleiste wie im Portal.
     <div className="min-h-screen bg-white md:bg-pm-paper">
       {/* Navbar — Logo bleibt, "Hilfe" rechts. Kein Back-Pfeil — wir
           SIND auf der Übersichts-Seite. */}

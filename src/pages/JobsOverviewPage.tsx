@@ -36,7 +36,7 @@ function jobHref(token: string, job: LeadJobRow): string {
 }
 
 const Frame: FC<{ children: React.ReactNode }> = ({ children }) => (
-  // Ohne Handyrahmen am Computer (Registry #228), Kopfleiste wie im Portal.
+  // Ohne Handyrahmen am Computer (Registry #229), Kopfleiste wie im Portal.
   <div className="min-h-screen bg-white md:bg-pm-paper">
     <nav className="sticky top-0 z-40" style={{ background: 'white', boxShadow: '0 1px 0 #E5E3DF, 0 2px 8px rgba(0,0,0,0.06)' }}>
       <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between md:h-[72px] md:px-5 md:py-0">

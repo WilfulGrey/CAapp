@@ -1,4 +1,4 @@
-// Breite Fenster (Registry #228, Kundenportal am Computer ohne Handyrahmen): `true`, sobald das Fenster mindestens `px` breit ist.
+// Breite Fenster (Registry #229, Kundenportal am Computer ohne Handyrahmen): `true`, sobald das Fenster mindestens `px` breit ist.
 // Nur für Stellen, an denen ein Element den Platz wechselt oder entfällt (z. B. Marta neben dem Preis statt in der Liste); mit
 // CSS allein stünde es doppelt im Dokument. Reine Abstände und Spalten laufen über `md:` und `min-[1200px]:`.
 // Ohne `matchMedia` (Tests in jsdom) gilt die Handy-Anordnung.

@@ -4062,12 +4062,12 @@ const CustomerPortalPage: FC = () => {
 
   /** Kopfleiste und Seitengrund des Minimal-Einstiegs (Siegel statt „Hilfe“). */
   const kopfMinimal = minimalEinstieg && !acceptedApp;
-  // Breite der Kopfleiste = Breite des Inhalts darunter, damit Logo und Karten an einer Kante stehen (Registry #228).
+  // Breite der Kopfleiste = Breite des Inhalts darunter, damit Logo und Karten an einer Kante stehen (Registry #229).
   const kopfBreite = `max-w-3xl mx-auto px-4 ${kopfMinimal ? 'md:px-3 min-[1200px]:max-w-[1200px] min-[1200px]:px-6' : 'md:px-5'}`;
 
   return (
     <>
-    {/* Registry #228 (Martin 30.12.2026: „warum wird das kundenportal so angezeigt auch desktop“): kein Handyrahmen mehr am
+    {/* Registry #229 (Martin 30.12.2026: „warum wird das kundenportal so angezeigt auch desktop“): kein Handyrahmen mehr am
         Computer, das Fenster selbst scrollt. Der Grund reicht ab 768 px auch unter kurzen Seiten bis zum Fensterrand. */}
     <div className={`min-h-screen bg-white font-pm ${kopfMinimal ? 'md:bg-pm-grund' : 'md:bg-pm-paper'}`}>
       {/* Toast. Der Rahmen mit role="status" steht immer da (Registry #145, Nachbesserung 2): Bildschirmleser lesen jeden

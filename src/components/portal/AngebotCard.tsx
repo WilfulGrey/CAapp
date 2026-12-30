@@ -625,7 +625,7 @@ export const AngebotCard: FC<{
     'focus:outline-none focus:border-pm-taupe focus:ring-2 focus:ring-pm-taupe/15 transition-colors';
   const inputFehlerCls = ' !border-pm-error';
 
-  // The window is the scroller everywhere (Registry #228: no phone frame on the desktop any more).
+  // The window is the scroller everywhere (Registry #229: no phone frame on the desktop any more).
   // Used for the final save: jump to the very top of the page („Ihre Suche läuft“).
   // Erst NACH dem Umbau der Seite und ohne Animation (Registry #102, Martin 28.09.: „wenn ich das speichere, dann
   // lande ich unten und nicht oben“): Nach dem Absenden klappt das Formular zu und die Seite wird kürzer als die
@@ -993,7 +993,7 @@ export const AngebotCard: FC<{
             nicht doppeln“): ein Titel und der Satz stehen über der Karte auf dem Seitengrund, wie in der guten Phase (f062df3);
             die Karte selbst beginnt mit Rahmen und Schrittzeile. */}
         {schlicht && kopf?.aussen && (
-          <div className="px-1 pb-3" data-formular-kopf-aussen>
+          <div className="px-1 md:px-0 pb-3" data-formular-kopf-aussen>
             <h2 className="text-[20px] font-bold leading-[26px] text-pm-ink">{kopf.titel}</h2>
             {step === 0 && kopf.zeile && <p className="mt-1.5 text-[15px] leading-[1.45] text-pm-body">{kopf.zeile}</p>}
           </div>
