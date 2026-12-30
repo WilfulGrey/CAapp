@@ -10,7 +10,7 @@
 import type { EmailTemplate } from './email';
 import { getEmailLayout } from './email-template';
 import { BESTPREIS_URL, MAIL_FARBEN as F, mKnopf, mp, mSterneZeile, mTitel } from './mail-bausteine';
-import { MAIL_PUNKTE } from './hero-punkte';
+import { PORTAL_PUNKTE } from './hero-punkte';
 import { FB_TOKEN_MUSTER } from './fb-kontakt';
 import { martaKarteHtml } from './marta-karte';
 import type { BewertungsStand } from './bewertungen-stand';
@@ -44,8 +44,8 @@ export const META_LEAD_TEXTE = {
     // Fassung 11: wie die Überschrift im Facebook-Formular („Jetzt Preis & Pflegekräfte ansehen“).
     knopf: 'Jetzt Preis & Pflegekräfte ansehen',
     knopfUrl: 'https://kostenrechner.primundus.de/?utm_source=facebook&utm_medium=lead_mail&utm_campaign=meta-leads-2026-11',
-    // Bestpreisgarantie + MAIL_PUNKTE (lib/hero-punkte.ts), wie in der Angebotsmail.
-    punkte: ['Bestpreisgarantie', ...MAIL_PUNKTE],
+    // Bestpreisgarantie + PORTAL_PUNKTE (lib/hero-punkte.ts), wie Startseite, Kundenportal und Angebotsmail.
+    punkte: ['Bestpreisgarantie', ...PORTAL_PUNKTE],
     bestpreisUrl: BESTPREIS_URL,
     bestpreisMehr: 'Mehr Infos',
     // Nur Textfassung (im HTML steht Martas Karte).

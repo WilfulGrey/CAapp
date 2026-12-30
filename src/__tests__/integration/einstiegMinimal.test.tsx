@@ -193,7 +193,7 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
     // alle punkte gleich“), dieselben wie auf der Startseite des Rechners, die Garantie zuerst und antippbar.
     const garantie = karte.querySelector('[data-garantie]') as HTMLElement;
     expect(within(garantie).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Bestpreisgarantie', 'Eigenes Personal mit A1-Schein', 'Keine Vermittlungsgebühr', 'Keine Mindestlaufzeit']);
-    // „Keine Vorauszahlung“ steht nur noch in den Mails.
+    // „Keine Vorauszahlung“ ist seit Registry #228 (Seite, Portal) und #230 (Mails) kein Punkt mehr.
     expect(karte.textContent).not.toMatch(/Keine Vorauszahlung|Tägliche Kündigung|Taggenaue Abrechnung/);
     expect(within(garantie).getByRole('button', { name: /^Bestpreisgarantie/ })).toBeInTheDocument();
     const vertrauen = karte.querySelector('[data-vertrauen]') as HTMLElement;
