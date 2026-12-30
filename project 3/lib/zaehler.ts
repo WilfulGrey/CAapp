@@ -39,6 +39,9 @@ export const ZAEHLER_EREIGNISSE = [
   // Feld, getrennt nach „fehlt“ und „ungültig“ (nie der Inhalt), dazu ob nach
   // einem Hinweis doch noch abgeschickt wurde. Je Seitenaufruf einmal.
   'name_fehlt', 'email_fehlt', 'email_ungueltig', 'telefon_fehlt', 'telefon_ungueltig', 'abgeschickt_nach_hinweis',
+  // Rechner-Startseite geladen (Registry #227, 30.12.2026): der Nenner für Tests am Einstieg. Gezählt in
+  // lib/rechner-los.ts, ohne Direkteinstieg, /live, Facebook-Mail und Programme.
+  'seite_gesehen',
 ] as const;
 export type ZaehlerEreignis = (typeof ZAEHLER_EREIGNISSE)[number];
 
@@ -46,7 +49,10 @@ export type ZaehlerEreignis = (typeof ZAEHLER_EREIGNISSE)[number];
 // Kontakt in drei Schritten — die beiden Arme des Ablauf-Tests (Registry #80,
 // das Los fällt beim Laden, die Fragen 1–8 laufen also schon unter dem Los);
 // `alt` = das alte Formular (nur noch erzwungen), `vorschau` = Karten-Seite (?kraefte=1).
-export const ZAEHLER_VARIANTEN = ['vorschau', 'alt', 'stufen', 'preis'] as const;
+// Seit Registry #227 teilt das Los am Einstieg (lib/rechner-los.ts) `alt` in `t1_alt` und `t1_neu`; `alt` bleibt für alle
+// ohne Los (vor allem Direkteinstieg mit ?start=1), `test` = per ?t1= erzwungen, nie mitzählen. Wer alle Anfragen oder
+// Schritte braucht, addiert die Varianten, statt nur `alt` zu lesen.
+export const ZAEHLER_VARIANTEN = ['vorschau', 'alt', 'stufen', 'preis', 't1_alt', 't1_neu', 'test'] as const;
 export type ZaehlerVariante = (typeof ZAEHLER_VARIANTEN)[number];
 
 /**
