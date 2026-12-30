@@ -38,6 +38,7 @@ import { FaqListe } from './FaqListe';
 import { MartaBox } from './MartaBox';
 import { PunktText } from './PunktText';
 import { WhatsAppIcon } from './WhatsAppIcon';
+import { SeiteHalten } from '../ui/SeiteHalten';
 import { BREIT_AB, ZWEI_SPALTEN_AB, useAbBreite } from '../../hooks/useAbBreite';
 
 // Wortlaut (Martin 08.11.2026, diktiert; Entwurf, Freigabe des Wortlauts offen). Tests prüfen genau diese Texte.
@@ -619,6 +620,7 @@ function KontaktReiter({ eingeklappt, erreichbar, sterne, verborgen = false }: {
       {/* Portal an <body>: `fixed` in einem Element mit `transform`/`backdrop-blur` hinge sonst an diesem Element. */}
       {offen && createPortal(
         <div className="fixed inset-0 z-50 font-pm" role="dialog" aria-modal="true" aria-label={`${BERATERIN}, ${BERATERIN_ROLLE}`} data-kontakt-panel>
+          <SeiteHalten />
           <div className="absolute inset-0 bg-[rgba(15,8,22,.22)]" onClick={schliessen} />
           <div
             ref={karte}

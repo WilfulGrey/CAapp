@@ -286,11 +286,9 @@ describe('Seite hinter „Angebot prüfen“', () => {
 });
 
 describe('Handyrahmen am Computer', () => {
-  // „Link abgelaufen“ und die Übersicht mehrerer Einsätze stehen noch im Rahmen wie bisher; sie folgen nach Martins Freigabe am Bild.
-  const NOCH_MIT_RAHMEN = ['ExpiredLinkScreen.tsx', 'JobsOverviewPage.tsx', 'JobsPreviewPage.tsx'];
   it('kommt im Portal nicht zurück: kein fester 390-px-Rahmen, kein eigener Scrollbereich', () => {
     const dateien = (ordner: string): string[] => readdirSync(ordner, { withFileTypes: true }).flatMap((e) =>
-      e.name === '__tests__' || NOCH_MIT_RAHMEN.includes(e.name) ? [] : e.isDirectory() ? dateien(join(ordner, e.name)) : /\.(tsx?|css)$/.test(e.name) ? [join(ordner, e.name)] : []);
+      e.name === '__tests__' ? [] : e.isDirectory() ? dateien(join(ordner, e.name)) : /\.(tsx?|css)$/.test(e.name) ? [join(ordner, e.name)] : []);
     const treffer = dateien(join(process.cwd(), 'src')).filter((d) => /md:w-\[390px\]|portal-scroll-container/.test(readFileSync(d, 'utf8')));
     expect(treffer).toEqual([]);
   });
