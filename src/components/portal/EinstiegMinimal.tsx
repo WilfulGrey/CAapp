@@ -29,12 +29,14 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Info, Phone, User
 import type { Nurse } from '../../types';
 import { formatEuro, type Lead } from '../../lib/supabase';
 import { eigenanteilAus } from '../../lib/angebotZuschuss';
+import { PORTAL_PUNKTE } from '../../lib/heroPunkte';
 import { anzahlText, ERFAHRUNGEN_URL, sternFuellung, type SterneStand } from '../../lib/sterne';
 import { BERATERIN, ERREICHBAR, TELEFON, TELEFON_HREF, WHATSAPP_HREF, istErreichbar } from '../../lib/kontakt';
 import { initials, KRAFT_FOTO, KRAFT_FOTO_BILD, KRAFT_FOTO_INITIALEN } from './shared';
 import { AbschnittPflegesituation, KostenAufstellung, type VorgemerkteKraft } from './EinstiegPflegekraefteZuerst';
 import { FaqListe } from './FaqListe';
 import { MartaBox } from './MartaBox';
+import { PunktText } from './PunktText';
 import { WhatsAppIcon } from './WhatsAppIcon';
 
 // Wortlaut (Martin 08.11.2026, diktiert; Entwurf, Freigabe des Wortlauts offen). Tests prüfen genau diese Texte.
@@ -105,18 +107,15 @@ export const FORMULAR_TITEL = 'Pflegesituation vervollständigen';
 /** Hinweis im Marta-Fenster und im Marta-Kasten außerhalb von 8–20 Uhr. */
 export const AUSSERHALB_ZEITEN = 'Außerhalb der Geschäftszeiten können Sie Marta per WhatsApp schreiben.';
 export const BERATERIN_ROLLE = 'Ihre Beraterin';
-/** Punkte mit grünem Haken in der Preiskarte des Kopfs (bis 13.11.2026 ein grüner Kasten, Martin 13.11.: „zu bunt“; die
- *  Angebotsmail zeigt sie weiter im Kasten): vier gleichwertige, kurze Punkte, die Bestpreisgarantie zuerst (Martin: „Ist das
- *  unsere Bestpreisgarantie? Oder ist das nur ein Punkt davon?“ — die anderen drei gehören nicht zur Garantie; „Es gilt
- *  immer unsere Bestpreisgarantie“ mit „Mehr Infos“ darunter war ihm zu kompliziert: „Ich will das clean haben“).
- *  Hemmnis-Punkte nach Martin („Keine Vorauszahlung, keine Vermittlungsgebühr. Keine Mindestlaufzeit … Beides genügt.“;
- *  belegt: USP 4/5, Mustervertrag § 3 und § 4 „ab dem Tag der Ankunft“). Tipp auf „Bestpreisgarantie“ öffnet ihr Fenster. */
+/** Punkte mit grünem Haken in der Preiskarte des Kopfs (bis 13.11.2026 ein grüner Kasten, Martin 13.11.: „zu bunt“): vier
+ *  gleichwertige, kurze Punkte, die Bestpreisgarantie zuerst (Martin: „Ist das unsere Bestpreisgarantie? Oder ist das nur ein
+ *  Punkt davon?“ — die anderen drei gehören nicht zur Garantie; „Es gilt immer unsere Bestpreisgarantie“ mit „Mehr Infos“
+ *  darunter war ihm zu kompliziert: „Ich will das clean haben“). Tipp auf „Bestpreisgarantie“ öffnet ihr Fenster. */
 export const GARANTIE_TITEL = 'Bestpreisgarantie';
-export const GARANTIE_PUNKTE = ['Keine Vorauszahlung', 'Keine Vermittlungsgebühr', 'Keine Mindestlaufzeit'] as const;
-/** Punkte im Portal-Kopf unter „Bestpreisgarantie“ (Martin 13.11.2026, wörtlich: „Punkte ändern zu: Bestpreisgarantie, Keine
- *  Vermittlungsgebühren, Tägliche Kündigung, Taggenaue Abrechnung“). GARANTIE_PUNKTE bleibt für den Gleichlauf mit der
- *  Angebotsmail, die sich in diesem Schritt nicht ändert. */
-export const KOPF_PUNKTE = ['Keine Vermittlungsgebühren', 'Tägliche Kündigung', 'Taggenaue Abrechnung'] as const;
+/** Die drei Punkte darunter: seit Registry #228 dieselben wie auf der Startseite des Kostenrechners (lib/heroPunkte.ts),
+ *  vorher „Keine Vermittlungsgebühren, Tägliche Kündigung, Taggenaue Abrechnung“ (13.11.2026). Kündigung und Abrechnung
+ *  stehen weiter in den Fragen („Kann ich jederzeit kündigen?“, „Wie funktioniert die Abrechnung?“). */
+export const KOPF_PUNKTE = PORTAL_PUNKTE;
 /** Vertrauen unten in der Angebotskarte (Martin: „seit 20 Jahren und 6 Jahre in Folge … Testsieger … die Sterne“): Wert
  *  groß, Beschriftung klein darunter, wie die Kennzahlen im CGA-Panel. Wortlaut „6× in Folge“ wie die Auszeichnungsseite. */
 export const VERTRAUEN = [['20 Jahre', 'Erfahrung'], ['6× in Folge', 'Testsieger']] as const;
@@ -185,11 +184,10 @@ export function TestsiegerKopf() {
 // Prüfung Gestaltung 13.11.: mit 20 px stand der Kopf ab 390 px 4 px rechts von „Passende Pflegekräfte“). Auf allen Breiten
 // dieselbe Luft, nichts zusammengedrückt; kleiner wird unter 390 px nur, was sonst nicht nebeneinander passt (Kennzahlen,
 // unter 375 px die grüne Zeile, unter 360 px der Preis).
-// Fest: Punkte GARANTIE_TITEL + KOPF_PUNKTE (Martin 13.11.; GARANTIE_PUNKTE gilt nur noch für die Angebotsmail), Kostensatz und Aufstellung nur hinter
-// „Details“ („Ich will das clean haben. So clean wie möglich“), keine zusätzliche Zeile im Kopf; Kennzahlen wie live (ohne
-// Sterne-Stand keine Spalte, nie ein Ersatzwert; Sterne nie im selben Block wie das Testsieger-Siegel). Beträge wie bisher:
-// Preis `bruttopreis` (derselbe Ersatzwert wie die Kostenkarte), grüne Zeile über `eigenanteilAus` (wie die kurze
-// Angebotsmail #148), Heim-Vergleich = Heim-Eigenanteil im 1. Jahr minus Eigenanteil, nur wenn wir günstiger sind; ohne
+// Fest: Punkte GARANTIE_TITEL + KOPF_PUNKTE, Kostensatz und Aufstellung nur hinter „Details“ („Ich will das clean haben.
+// So clean wie möglich“), keine zusätzliche Zeile im Kopf; Kennzahlen wie live (ohne Sterne-Stand keine Spalte, nie ein
+// Ersatzwert; Sterne nie im selben Block wie das Testsieger-Siegel). Beträge wie bisher: Preis `bruttopreis` (derselbe
+// Ersatzwert wie die Kostenkarte), grüne Zeile über `eigenanteilAus` (wie die kurze Angebotsmail #148), Heim-Vergleich = Heim-Eigenanteil im 1. Jahr minus Eigenanteil, nur wenn wir günstiger sind; ohne
 // belegten Eigenanteil fehlen beide Zeilen. Kennungen für Tests und Messung wie live: data-angebot-minimal (Preiskarte),
 // data-garantie (Punkte), id angebot-details / data-angebot-details (aufgeklappt).
 export function KopfBereich({ anrede, lead, heimEigenanteil, heimQuelle, sterne, onBestpreis, onKostenAufgeklappt }: {
@@ -311,7 +309,7 @@ export function PunkteUndKennzahlen({ sterne, onBestpreis }: { sterne: SterneSta
             </li>
             {KOPF_PUNKTE.map((punkt) => (
               <li key={punkt} className="flex items-center gap-2.5 text-[16px] leading-[22px] text-pm-ink">
-                <Check className="h-[18px] w-[18px] flex-none text-pm-green" strokeWidth={2.75} aria-hidden="true" />{punkt}
+                <Check className="h-[18px] w-[18px] flex-none text-pm-green" strokeWidth={2.75} aria-hidden="true" /><PunktText text={punkt} />
               </li>
             ))}
           </ul>

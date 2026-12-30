@@ -66,7 +66,8 @@ import { BeratungCTA } from '../components/portal/BeratungCTA';
 // Einstieg wie am 25.09. mittags (Registry #102): Kasten „Noch 2 Minuten“ + schwebende Rückmeldung statt `AngebotFrage`.
 import { AngebotsFeedback } from '../components/portal/AngebotsFeedback';
 import { SucheStand } from '../components/portal/SucheStand';
-import { HERO_PUNKTE } from '../lib/heroPunkte';
+import { PunktText } from '../components/portal/PunktText';
+import { PORTAL_PUNKTE } from '../lib/heroPunkte';
 import { kalenderTag } from '../components/portal/DateField';
 import { reserviertBis as berechneReservierung, SCHNELL_ZUSAGEN } from '../lib/reservierung';
 import type { FetchedLeadEvent } from '../lib/leadEvents';
@@ -3016,17 +3017,11 @@ const CustomerPortalPage: FC = () => {
   // an zwei möglichen Stellen — deshalb einmal gebaut und unten je nach
   // Zustand eingehängt, statt 300 Zeilen zu duplizieren.
   // Die vier Punkte der Startseite (Martin 26.09.: „die müssen doch überall gleich sein"):
-  // dieselbe Liste wie unter „Angebot prüfen" (AppCard) und in den Mails. Bestpreisgarantie ist
-  // der vierte Punkt und öffnet das Pop-up.
+  // dieselbe Liste wie in der Preiskarte und unter „Angebot prüfen" (AppCard), seit Registry #228 mit
+  // der Bestpreisgarantie zuerst; sie öffnet das Pop-up.
   const punktKlasse = 'flex items-center gap-1.5 text-[14px] min-[375px]:text-[14.5px] min-[390px]:gap-2 min-[390px]:text-[15px] leading-snug text-pm-ink';
   const vierPunkte = (listenKlasse: string) => (
     <ul className={listenKlasse}>
-      {HERO_PUNKTE.map((punkt) => (
-        <li key={punkt} className={punktKlasse}>
-          <Check className="h-[17px] w-[17px] flex-shrink-0 text-pm-coral" strokeWidth={2.5} aria-hidden="true" />
-          {punkt}
-        </li>
-      ))}
       <li className={punktKlasse}>
         <Check className="h-[17px] w-[17px] flex-shrink-0 text-pm-coral" strokeWidth={2.5} aria-hidden="true" />
         <span>
@@ -3036,6 +3031,12 @@ const CustomerPortalPage: FC = () => {
           </button>
         </span>
       </li>
+      {PORTAL_PUNKTE.map((punkt) => (
+        <li key={punkt} className={punktKlasse}>
+          <Check className="h-[17px] w-[17px] flex-shrink-0 text-pm-coral" strokeWidth={2.5} aria-hidden="true" />
+          <PunktText text={punkt} />
+        </li>
+      ))}
     </ul>
   );
 
@@ -3048,12 +3049,6 @@ const CustomerPortalPage: FC = () => {
   const hakenRuhig = <Check className="mt-[3px] h-[18px] w-[18px] flex-none text-pm-green" strokeWidth={2} aria-hidden="true" />;
   const vierPunkteRuhig = (
     <ul className="mt-5 flex flex-col gap-3 border-t border-pm-line pt-5">
-      {HERO_PUNKTE.map((punkt) => (
-        <li key={punkt} className={punktKlasseRuhig}>
-          {hakenRuhig}
-          {punkt}
-        </li>
-      ))}
       <li className={punktKlasseRuhig}>
         {hakenRuhig}
         <span>
@@ -3063,6 +3058,12 @@ const CustomerPortalPage: FC = () => {
           </button>
         </span>
       </li>
+      {PORTAL_PUNKTE.map((punkt) => (
+        <li key={punkt} className={punktKlasseRuhig}>
+          {hakenRuhig}
+          <PunktText text={punkt} />
+        </li>
+      ))}
     </ul>
   );
 
