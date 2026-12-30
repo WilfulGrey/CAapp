@@ -311,8 +311,8 @@ describe('DateField – Kalender holt sich beim Öffnen ins Bild', () => {
     await waitFor(() => expect(scrollBy).toHaveBeenCalledWith({ top: 100 - 56 - 8, behavior: 'smooth' }));
   });
 
-  it('Desktop: scrollt den Telefon-Rahmen, nicht das Fenster', async () => {
-    render(<div id="portal-scroll-container" data-testid="rahmen" style={{ overflowY: 'auto' }}><Formular /></div>);
+  it('in einem eigenen Scrollbereich: scrollt diesen, nicht das Fenster', async () => {
+    render(<div data-testid="rahmen" style={{ overflowY: 'auto' }}><Formular /></div>);
     const rahmen = screen.getByTestId('rahmen');
     Object.defineProperty(rahmen, 'scrollHeight', { configurable: true, value: 2000 });
     Object.defineProperty(rahmen, 'clientHeight', { configurable: true, value: 700 });
