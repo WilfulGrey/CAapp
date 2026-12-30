@@ -469,8 +469,8 @@ describe('Mails', () => {
     expect(a2).toBeGreaterThan(m.html.indexOf('Keine Mindestlaufzeit'));
     expect(m.html).toContain(`href="${B.knopfUrl.replace(/&/g, '&amp;')}"`);
     expect(m.html).toContain('>Jetzt Preis &amp; Pflegekräfte ansehen<');
-    // Punkte wie in der Angebotsmail (lib/hero-punkte.ts MAIL_PUNKTE).
-    for (const p of ['Bestpreisgarantie', 'Keine Vorauszahlung', 'Keine Vermittlungsgebühr', 'Keine Mindestlaufzeit']) expect(m.html).toContain(p);
+    // Punkte wie Startseite, Kundenportal und Angebotsmail (lib/hero-punkte.ts PORTAL_PUNKTE, Registry #230).
+    for (const p of ['Bestpreisgarantie', 'Eigenes Personal mit A1-Schein', 'Keine Vermittlungsgebühr', 'Keine Mindestlaufzeit']) expect(m.html).toContain(p);
     expect(m.html).toContain('href="https://kostenrechner.primundus.de/bestpreisgarantie"');
     // Sterne einmal unter dem Knopf, nicht noch einmal in Martas Karte.
     expect(m.html.match(/von 5 aus/g)).toHaveLength(1);
@@ -485,7 +485,7 @@ describe('Mails', () => {
     expect(m.html).not.toContain('{{EMAIL}}');
     expect(m.html).not.toMatch(/Rückruf/);
     expect(m.text).toContain(`Jetzt Preis & Pflegekräfte ansehen: ${B.knopfUrl}`);
-    expect(m.text).toContain('Bestpreisgarantie · Keine Vorauszahlung · Keine Vermittlungsgebühr · Keine Mindestlaufzeit');
+    expect(m.text).toContain('Bestpreisgarantie · Eigenes Personal mit A1-Schein · Keine Vermittlungsgebühr · Keine Mindestlaufzeit');
     expect(m.text).toContain('4,9 von 5 aus 126 Bewertungen');
     expect(m.text).toContain('Marta Kapcio, Pflegeberaterin, Primundus');
     // Sichtbarer Text nennt nie Martin (HTML-/CSS-Kommentare des geteilten Layouts ausgenommen).

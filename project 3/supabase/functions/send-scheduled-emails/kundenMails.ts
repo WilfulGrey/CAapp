@@ -168,7 +168,7 @@ export type AngebotEingabe = {
 
 /** Wortlaute wie im Portal (src/components/portal/EinstiegMinimal.tsx: ANGEBOT_TITEL, GARANTIE_*, VERTRAUEN, FEST_*). */
 export const ANGEBOT_TITEL = "Ihr persönliches Angebot";
-export const GARANTIE_PUNKTE = ["Bestpreisgarantie", "Keine Vorauszahlung", "Keine Vermittlungsgebühr", "Keine Mindestlaufzeit"] as const;
+export const GARANTIE_PUNKTE = ["Bestpreisgarantie", "Eigenes Personal mit A1-Schein", "Keine Vermittlungsgebühr", "Keine Mindestlaufzeit"] as const;
 /** Hauptknopf (Registry #163, 14.11.2026, Martin: „in der Mail würde ich den Buttontext machen: Angebot & Pflegekräfte anzeigen“);
  *  führt seitdem oben ins Portal (Angebot und Liste), bis dahin „Bewerbungen erhalten“ ins Formular. */
 export const KNOPF_TITEL = "Angebot & Pflegekräfte anzeigen";
