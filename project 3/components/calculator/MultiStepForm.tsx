@@ -19,6 +19,7 @@ import { KontaktSeite, KONTAKT_FELD_ID, type KontaktFeld } from "@/components/ca
 import { ablaufVariante, KONTAKT_NACH_PREIS, KONTAKT_SEITE, WARTE_KURZ_ENDE_MS, WARTE_KURZ_MS, type Ablauf } from "@/lib/preis-zuerst";
 import { GARANTIE_OEFFNEN_EVENT } from "@/components/calculator/BestpreisSiegelLink";
 import { zaehle } from "@/lib/zaehler";
+import { losDiesesAufrufs, type Los } from "@/lib/rechner-los";
 import { meldeAnfrage } from "@/lib/oaiq";
 import { meldeMetaAnfrage } from "@/lib/meta-pixel";
 import { telefonBereinigen, telefonFehler, telefonGueltig } from "@/lib/telefon";
@@ -255,8 +256,10 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
     setBestaetigung((b) => (b ? { ...b, status: 'fehler' } : b));
     return true;
   };
+  // Los am Einstieg (Registry #227): beide Hälften sehen dieselbe Seite, nur die Zählung ist getrennt. null = kein Los.
+  const losRef = useRef<Los | null>(null);
   // Ablauf-Test (Registry #80): `preis` = Preisseite vor dem Kontakt, `stufen` = kein Preis, drei Kontaktschritte.
-  const zaehlVariante = () => (vorschauAktivRef.current ? 'vorschau' : ablaufRef.current === 'preis' ? 'preis' : kontaktVarRef.current);
+  const zaehlVariante = () => losRef.current?.variante ?? (vorschauAktivRef.current ? 'vorschau' : ablaufRef.current === 'preis' ? 'preis' : kontaktVarRef.current);
   const [kraefteVorschau, setKraefteVorschau] = useState<VorschauKraft[] | null>(null);
   // Schritt 9 im Vorschau-Modus: die Kontaktfelder öffnen sich erst nach dem
   // Knopf „Preis & Profile freischalten" (Martin, 10.09.). Ref für Payload/Redirect.
@@ -345,6 +348,8 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
       const kv = kontaktVariante(window.location.search, window.sessionStorage, an ? 'alt' : kontaktStandard(ab), Math.random, window.localStorage);
       kontaktVarRef.current = kv;
       setKontaktVar(kv);
+      // Los am Einstieg und „Seite gesehen“ (Registry #227), nur auf der heutigen Seite — keine Kreuzung der Tests.
+      if (!an && ab === 'alt' && kv === 'alt') losRef.current = losDiesesAufrufs();
     } catch { /* sessionStorage gesperrt — Vorschau bleibt aus */ }
   }, []);
   const setzeVorschau = (liste: VorschauKraft[]) => { kraefteVorschauRef.current = liste; setKraefteVorschau(liste); };
@@ -826,6 +831,8 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
         telefonSpaeter: opts.telefonSpaeter,
         kontaktVariante: kontaktVarRef.current,
         ablauf: ablaufRef.current,
+        // Registry #227: die Hälfte des Loses, die Route legt sie als `test_arm` an die Anfrage.
+        testArm: losRef.current?.variante,
         // Registry #207: Code aus der Bestätigungsmail bzw. „Ja, E-Mails wieder erlauben“.
         ...(bestaetigungRef.current.code ? { bestaetigungscode: bestaetigungRef.current.code } : {}),
         ...(bestaetigungRef.current.mailsErlauben ? { mailsErlauben: true } : {}),
