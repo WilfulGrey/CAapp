@@ -332,14 +332,14 @@ Telefon-Schritt NICHT (kein Resync-Feld); das Panel liest ohnehin `customer_cont
 
 ### Los am Einstieg (Registry #227, 2026-12-30)
 
-`project 3/lib/rechner-los.ts`: Wer die Rechner-Startseite öffnet, bekommt nach dem Laden „alt“ oder „neu“ (50/50, 30 Tage
-in localStorage `prim_t1_los`, dort stehen nur Hälfte und Tag). Beide Hälften sehen dieselbe Seite. `MultiStepForm` zählt je
+`project 3/lib/rechner-los.ts`: Jeder Aufruf der Rechner-Startseite bekommt nach dem Laden „alt“ oder „neu“ (50/50). Das
+Los gilt bis zum Neuladen und wird nicht gespeichert (§ 25 TDDDG). Beide Hälften sehen dieselbe Seite. `MultiStepForm` zählt je
 Seitenaufruf einmal `seite_gesehen` und meldet jedes Zählereignis mit `t1_alt` bzw. `t1_neu` statt `alt`. Beim Absenden geht
 die Hälfte als `testArm` an `POST /api/angebot-anfordern`; die Route schreibt sie als `test_arm` in `kontakt_variante`
 (erlaubt sind `t1_alt`, `t1_neu`, `test`, sonst fehlt das Feld). Eine Anfrage, die auf die Bestätigung wartet (Registry #207),
 trägt sie ebenfalls. Kein Los und kein `seite_gesehen` haben Aufrufe mit `start=1`, Besucher von `/live`, der Knopf der
 Facebook-Mail (`#fb=`), das Programm, das den Links von primundus.de folgt, und bekannte Bots; ihre Schritte zählen weiter
-als `alt`. `?t1=alt|neu` erzwingt eine Hälfte je Sitzung und zählt als `test`. `LOS_TEST.aktiv = false` beendet das Los.
+als `alt`. `?t1=alt|neu` erzwingt eine Hälfte und zählt als `test`. `LOS_TEST.aktiv = false` beendet das Los.
 
 ### Response
 

@@ -1,35 +1,29 @@
 /**
  * Los am Einstieg des Kostenrechners (Registry #227, 30.12.2026): der Unterbau für Test 1.
  *
- * Jeder Besucher der Rechner-Startseite bekommt „alt“ oder „neu“, halbe-halbe, 30 Tage gemerkt. HEUTE SEHEN BEIDE
- * DIESELBE SEITE (Leerlauf): `haelfte` liest noch niemand. Gezählt wird je Hälfte: `variante` ersetzt im anonymen
- * Zähler (lib/zaehler.ts) die Variante `alt` und steht als `test_arm` an der Anfrage (Ereignis `kontakt_variante`).
+ * Jeder Aufruf der Rechner-Startseite bekommt „alt“ oder „neu“, halbe-halbe. HEUTE SEHEN BEIDE DIESELBE SEITE
+ * (Leerlauf): `haelfte` liest noch niemand. Gezählt wird je Hälfte: `variante` ersetzt im anonymen Zähler
+ * (lib/zaehler.ts) die Variante `alt` und steht als `test_arm` an der Anfrage (Ereignis `kontakt_variante`).
  *
- * Gemerkt werden nur die Hälfte und der Tag (localStorage), keine Kennung. `?t1=alt|neu` zeigt eine Hälfte gezielt,
- * klebt je Sitzung und zählt als `test`. `LOS_TEST.aktiv = false` beendet das Los: alles zählt wieder als `alt`.
- * Vorbild: lib/kontakt-stufen.ts. Kein React/Next, Root-Vitest importiert die Datei direkt.
+ * Das Los gilt bis zum Neuladen und wird NICHT GESPEICHERT, weder in localStorage noch in sessionStorage: Merken ohne
+ * Zustimmung wäre nach § 25 TDDDG riskant. Wer wiederkommt, lost neu; im Dezember 2026 öffneten ca. 8 von 100
+ * Google-Besuchen dieselbe Anzeige ein zweites Mal. Gezählt werden deshalb Aufrufe, nicht Menschen.
+ * `?t1=alt|neu` zeigt eine Hälfte gezielt und zählt als `test`. `LOS_TEST.aktiv = false` beendet das Los: alles zählt
+ * wieder als `alt`. Kein React/Next, Root-Vitest importiert die Datei direkt.
  */
 
 import { FB_SPEICHER_KEY, FB_TOKEN_MUSTER, tokenAusHash } from './fb-kontakt';
 import { zaehle } from './zaehler';
 
 export const LOS_TEST = { aktiv: true, anteilNeu: 0.5 } as const;
-/** localStorage: `{ v: 'alt'|'neu', t: <Tag seit 1970> }`. Nur der Tag, damit der Wert niemanden wiedererkennbar macht. */
-export const LOS_KEY = 'prim_t1_los';
-export const LOS_TAGE = 30;
-/** sessionStorage: die per `?t1=` erzwungene Hälfte. */
-export const ZWANG_KEY = 'prim_t1_variante';
 
 /** Was als `test_arm` an die Anfrage darf; der Server verwirft alles andere. */
 export const TEST_ARME = ['t1_alt', 't1_neu', 'test'] as const;
 type Haelfte = 'alt' | 'neu';
 export type Los = { haelfte: Haelfte; variante: (typeof TEST_ARME)[number] | 'alt' };
 
-type Speicher = Pick<Storage, 'getItem' | 'setItem'>;
-export type Aufruf = {
-  search: string; hash: string; referrer: string; ua: string;
-  sitzung: Speicher; dauerhaft: Speicher; zufall: () => number; jetzt: number;
-};
+type Speicher = Pick<Storage, 'getItem'>;
+export type Aufruf = { search: string; hash: string; referrer: string; ua: string; sitzung: Speicher; zufall: () => number };
 
 const haelfteAus = (wert: string | null): Haelfte | null => (wert === 'alt' || wert === 'neu' ? wert : null);
 
@@ -62,31 +56,13 @@ export function ausgenommen({ search, hash, referrer, ua, sitzung }: Pick<Aufruf
   );
 }
 
-function gemerktesLos(dauerhaft: Speicher, heute: number): Haelfte | null {
-  try {
-    const { v, t } = JSON.parse(dauerhaft.getItem(LOS_KEY) ?? '{}');
-    return Math.abs(heute - t) <= LOS_TAGE ? haelfteAus(v) : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Reihenfolge: erzwungen → ausgenommen (null) → Test aus → gemerktes Los → neues Los. */
+/** Reihenfolge: erzwungen → ausgenommen (null) → Test aus → Los. */
 export function ziehe(a: Aufruf, test: { readonly aktiv: boolean; readonly anteilNeu: number } = LOS_TEST): Los | null {
   const zwang = haelfteAus(new URLSearchParams(a.search).get('t1'));
-  if (zwang) a.sitzung.setItem(ZWANG_KEY, zwang);
-  const fest = zwang ?? haelfteAus(a.sitzung.getItem(ZWANG_KEY));
-  if (fest) return { haelfte: fest, variante: 'test' };
+  if (zwang) return { haelfte: zwang, variante: 'test' };
   if (ausgenommen(a)) return null;
   if (!test.aktiv) return { haelfte: 'alt', variante: 'alt' };
-
-  const heute = Math.floor(a.jetzt / 86_400_000);
-  let haelfte = gemerktesLos(a.dauerhaft, heute);
-  if (!haelfte) {
-    haelfte = a.zufall() < test.anteilNeu ? 'neu' : 'alt';
-    // Ohne Speicher kein Los: Es fiele sonst bei jedem Aufruf neu.
-    try { a.dauerhaft.setItem(LOS_KEY, JSON.stringify({ v: haelfte, t: heute })); } catch { return { haelfte: 'alt', variante: 'alt' }; }
-  }
+  const haelfte = a.zufall() < test.anteilNeu ? 'neu' : 'alt';
   return { haelfte, variante: `t1_${haelfte}` };
 }
 
@@ -101,7 +77,7 @@ export function losDiesesAufrufs(): Los | null {
   if (diesesAufrufs === undefined) {
     diesesAufrufs = ziehe({
       search: window.location.search, hash: window.location.hash, referrer: document.referrer, ua: navigator.userAgent,
-      sitzung: window.sessionStorage, dauerhaft: window.localStorage, zufall: Math.random, jetzt: Date.now(),
+      sitzung: window.sessionStorage, zufall: Math.random,
     });
     if (diesesAufrufs) zaehle('seite_gesehen', diesesAufrufs.variante);
   }

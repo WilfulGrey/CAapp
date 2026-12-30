@@ -1,28 +1,20 @@
 /*
- * Los am Einstieg des Kostenrechners (Registry #227): halbe-halbe, 30 Tage gemerkt, jede Ausnahme, erzwungene Hälfte
- * zählt als `test`, `seite_gesehen` genau einmal je Seitenaufruf. `test_arm` an der Anfrage prüft
+ * Los am Einstieg des Kostenrechners (Registry #227): halbe-halbe je Seitenaufruf, nichts wird gespeichert, jede Ausnahme,
+ * erzwungene Hälfte zählt als `test`, `seite_gesehen` genau einmal je Seitenaufruf. `test_arm` an der Anfrage prüft
  * angebotAnfordernBestaetigung.test.ts am echten Handler.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { LOS_KEY, LOS_TAGE, LOS_TEST, TEST_ARME, ziehe, ZWANG_KEY, type Aufruf } from '../../project 3/lib/rechner-los';
+import { LOS_TEST, TEST_ARME, ziehe, type Aufruf } from '../../project 3/lib/rechner-los';
 import { pruefeZaehler } from '../../project 3/lib/zaehler';
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
 const COMPUTER = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
 const FB = 'A'.repeat(32);
-const TAG = 86_400_000;
-const HEUTE = 20_800 * TAG + 5 * 3_600_000;
 
-function speicher(vorbelegt: Record<string, string> = {}) {
-  const m = new Map(Object.entries(vorbelegt));
-  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); }, m };
-}
-const kaputt = { getItem: () => { throw new Error('gesperrt'); }, setItem: () => { throw new Error('gesperrt'); } };
-const aufruf = (a: Partial<Aufruf> = {}): Aufruf => ({
-  search: '', hash: '', referrer: '', ua: COMPUTER, sitzung: speicher(), dauerhaft: speicher(), zufall: () => 0.1, jetzt: HEUTE, ...a,
-});
+const speicher = (vorbelegt: Record<string, string> = {}) => ({ getItem: (k: string) => vorbelegt[k] ?? null });
+const aufruf = (a: Partial<Aufruf> = {}): Aufruf => ({ search: '', hash: '', referrer: '', ua: COMPUTER, sitzung: speicher(), zufall: () => 0.1, ...a });
 
 describe('Los', () => {
   it('fällt halbe-halbe: von 1.000 gleichmäßig verteilten Zufallszahlen bekommen genau 500 „neu“', () => {
@@ -31,34 +23,14 @@ describe('Los', () => {
     expect(LOS_TEST).toEqual({ aktiv: true, anteilNeu: 0.5 });
   });
 
-  it('bleibt 30 Tage, auch in einer neuen Sitzung, und fällt danach neu', () => {
-    const dauerhaft = speicher();
-    expect(ziehe(aufruf({ dauerhaft }))).toEqual({ haelfte: 'neu', variante: 't1_neu' });
-    for (const tage of [0, 1, 29, 30]) {
-      expect(ziehe(aufruf({ dauerhaft, zufall: () => 0.9, jetzt: HEUTE + tage * TAG })), `Tag ${tage}`).toEqual({ haelfte: 'neu', variante: 't1_neu' });
-    }
-    expect(ziehe(aufruf({ dauerhaft, zufall: () => 0.9, jetzt: HEUTE + 31 * TAG }))).toEqual({ haelfte: 'alt', variante: 't1_alt' });
-    expect(LOS_TAGE).toBe(30);
+  it('jeder Aufruf lost für sich', () => {
+    expect(ziehe(aufruf())).toEqual({ haelfte: 'neu', variante: 't1_neu' });
+    expect(ziehe(aufruf({ zufall: () => 0.5 }))).toEqual({ haelfte: 'alt', variante: 't1_alt' });
   });
 
-  it('merkt nur Hälfte und Tag, sonst nichts', () => {
-    const a = aufruf({ dauerhaft: speicher(), sitzung: speicher() });
-    ziehe(a);
-    expect([...(a.dauerhaft as ReturnType<typeof speicher>).m]).toEqual([[LOS_KEY, '{"v":"neu","t":20800}']]);
-    expect((a.sitzung as ReturnType<typeof speicher>).m.size).toBe(0);
-  });
-
-  it('ein kaputter oder unmöglicher Eintrag fällt neu; ohne Speicher gibt es kein Los', () => {
-    for (const roh of ['kaputt', 'null', '{"v":"neu"}', '{"v":"quatsch","t":20800}', '{"v":"neu","t":29000}']) {
-      expect(ziehe(aufruf({ dauerhaft: speicher({ [LOS_KEY]: roh }), zufall: () => 0.9 }))?.variante, roh).toBe('t1_alt');
-    }
-    expect(ziehe(aufruf({ dauerhaft: kaputt }))).toEqual({ haelfte: 'alt', variante: 'alt' });
-  });
-
-  it('Test aus: das alte Los wird nicht gelesen, alles zählt als alt, die Ausnahmen bleiben', () => {
+  it('Test aus: alles zählt als alt, die Ausnahmen bleiben', () => {
     const aus = { aktiv: false, anteilNeu: 0.5 };
-    const dauerhaft = speicher({ [LOS_KEY]: '{"v":"neu","t":20800}' });
-    expect(ziehe(aufruf({ dauerhaft }), aus)).toEqual({ haelfte: 'alt', variante: 'alt' });
+    expect(ziehe(aufruf(), aus)).toEqual({ haelfte: 'alt', variante: 'alt' });
     expect(ziehe(aufruf({ search: '?start=1' }), aus)).toBeNull();
   });
 });
@@ -95,11 +67,7 @@ const IM_TEST: [string, Partial<Aufruf>][] = [
 
 describe('Wer kein Los bekommt', () => {
   it.each(AUSNAHMEN)('%s', (_name, a) => {
-    const dauerhaft = speicher();
-    expect(ziehe(aufruf({ ...a, dauerhaft }))).toBeNull();
-    expect(dauerhaft.m.size).toBe(0);
-    // Auch mit einem Los von früher zählt dieser Aufruf nicht im Test.
-    expect(ziehe(aufruf({ ...a, dauerhaft: speicher({ [LOS_KEY]: '{"v":"neu","t":20800}' }) }))).toBeNull();
+    expect(ziehe(aufruf(a))).toBeNull();
   });
   it.each(IM_TEST)('Gegenprobe, ist im Test: %s', (_name, a) => {
     expect(ziehe(aufruf(a))?.variante).toBe('t1_neu');
@@ -107,15 +75,9 @@ describe('Wer kein Los bekommt', () => {
 });
 
 describe('Erzwungene Hälfte (?t1=)', () => {
-  it('zeigt die Hälfte, meldet `test`, klebt je Sitzung und lässt das Los in Ruhe', () => {
-    const sitzung = speicher(); const dauerhaft = speicher({ [LOS_KEY]: '{"v":"neu","t":20800}' });
-    expect(ziehe(aufruf({ search: '?t1=alt', sitzung, dauerhaft }))).toEqual({ haelfte: 'alt', variante: 'test' });
-    expect(sitzung.m.get(ZWANG_KEY)).toBe('alt');
-    expect(ziehe(aufruf({ sitzung, dauerhaft }))).toEqual({ haelfte: 'alt', variante: 'test' });
-    expect(ziehe(aufruf({ search: '?t1=neu', sitzung, dauerhaft }))).toEqual({ haelfte: 'neu', variante: 'test' });
-    expect(dauerhaft.m.get(LOS_KEY)).toBe('{"v":"neu","t":20800}');
-    // neue Sitzung: wieder das eigene Los
-    expect(ziehe(aufruf({ dauerhaft }))).toEqual({ haelfte: 'neu', variante: 't1_neu' });
+  it('zeigt die Hälfte und meldet `test`, gegen das Los', () => {
+    expect(ziehe(aufruf({ search: '?t1=alt' }))).toEqual({ haelfte: 'alt', variante: 'test' });
+    expect(ziehe(aufruf({ search: '?t1=neu', zufall: () => 0.9 }))).toEqual({ haelfte: 'neu', variante: 'test' });
   });
   it('geht vor jeder Ausnahme und gilt auch bei ausgeschaltetem Test', () => {
     for (const [name, a] of AUSNAHMEN) {
@@ -140,7 +102,7 @@ describe('Zählung', () => {
   describe('im Browser', () => {
     const gesendet: unknown[] = [];
     const herkunft = vi.fn(() => '');
-    /** Ein Seitenaufruf: neues Modul wie nach dem Laden der Seite, Speicher des Browsers bleibt. */
+    /** Ein Seitenaufruf: neues Modul wie nach dem Laden der Seite. */
     const seiteLaden = async (adresse: string) => {
       window.history.replaceState(null, '', adresse);
       vi.resetModules();
@@ -157,14 +119,23 @@ describe('Zählung', () => {
     });
     afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/'); });
 
-    it('„Seite gesehen“ genau einmal je Aufruf, in derselben Hälfte wie beim letzten Mal', async () => {
+    it('„Seite gesehen“ genau einmal je Aufruf, der nächste Aufruf lost neu', async () => {
       const eins = await seiteLaden('/?gclid=abc');
       expect(eins.losDiesesAufrufs()).toEqual({ haelfte: 'neu', variante: 't1_neu' });
-      eins.losDiesesAufrufs();
-      expect(gesendet).toEqual([{ ereignis: 'seite_gesehen', variante: 't1_neu', quelle: 'google' }]);
       vi.mocked(Math.random).mockReturnValue(0.9);
+      expect(eins.losDiesesAufrufs()?.variante).toBe('t1_neu');
+      expect(gesendet).toEqual([{ ereignis: 'seite_gesehen', variante: 't1_neu', quelle: 'google' }]);
       (await seiteLaden('/')).losDiesesAufrufs();
-      expect(gesendet).toEqual([{ ereignis: 'seite_gesehen', variante: 't1_neu', quelle: 'google' }, { ereignis: 'seite_gesehen', variante: 't1_neu', quelle: 'sonst' }]);
+      expect(gesendet).toEqual([{ ereignis: 'seite_gesehen', variante: 't1_neu', quelle: 'google' }, { ereignis: 'seite_gesehen', variante: 't1_alt', quelle: 'sonst' }]);
+    });
+
+    it('speichert nichts im Browser, weder beim Los noch bei einer erzwungenen Hälfte (§ 25 TDDDG)', async () => {
+      const schreiben = vi.spyOn(Storage.prototype, 'setItem');
+      for (const adresse of ['/', '/?t1=neu', '/?t1=alt', '/?start=1']) (await seiteLaden(adresse)).losDiesesAufrufs();
+      expect(gesendet).toHaveLength(3);
+      expect(schreiben).not.toHaveBeenCalled();
+      expect(localStorage.length + sessionStorage.length).toBe(0);
+      expect(document.cookie).toBe('');
     });
 
     it('ohne Neuladen (Logo, Datenschutz, Impressum) bleibt es bei der ersten Entscheidung, drin wie draußen', async () => {
@@ -180,16 +151,14 @@ describe('Zählung', () => {
       expect(gesendet).toHaveLength(1);
     });
 
-    it('ausgenommen: nichts gezählt, nichts gemerkt; erzwungen: gezählt als `test`', async () => {
+    it('ausgenommen: nichts gezählt; erzwungen: gezählt als `test`', async () => {
       expect((await seiteLaden('/?start=1')).losDiesesAufrufs()).toBeNull();
       herkunft.mockReturnValue('https://kostenrechner.primundus.de/live');
       expect((await seiteLaden('/')).losDiesesAufrufs()).toBeNull();
       expect((await seiteLaden(`/?utm_source=facebook#fb=${FB}`)).losDiesesAufrufs()).toBeNull();
       expect(gesendet).toEqual([]);
-      expect(localStorage.length).toBe(0);
       expect((await seiteLaden('/?t1=neu')).losDiesesAufrufs()).toEqual({ haelfte: 'neu', variante: 'test' });
       expect(gesendet).toEqual([{ ereignis: 'seite_gesehen', variante: 'test', quelle: 'sonst' }]);
-      expect(localStorage.length).toBe(0);
     });
   });
 });
