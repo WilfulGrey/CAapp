@@ -5,6 +5,7 @@ import type { Nurse } from '../../types';
 import type { Application } from './shared';
 import { displayName, initials } from './shared';
 import { MOBILITAETS_GRUENDE, passtGruende, weitereQualifikationen, type KundenBedarf } from '../../lib/passtZuIhnen';
+import { sperreScrollen } from '../../lib/scrollSperre';
 
 // Profil der Pflegekraft als Blatt von unten. Neu gebaut nach dem freigegebenen Bild vom 14.11.2026 (Runde 5, Richtung A
 // „Eine Symbolsprache“, seo-reports/analysen/pk-karten-einheitlich-2026-11-14/runde5/a_icons_v3): EIN weißes Blatt, Kopf
@@ -185,13 +186,7 @@ export const CustomerNurseModal: FC<{
   // <body> und scrollt die Portal-Seite statt das Profil. Stellt den
   // ursprünglichen overflow-Wert beim Unmount wieder her, damit andere
   // Seiten / Routen nicht in einem gelockten State landen.
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, []);
+  useEffect(() => sperreScrollen(), []);
 
   // Referenz-PDF herunterladen statt im Tab öffnen. Der aws_url ist ein
   // langer, vorsignierter S3-Link (mamamia-aws-bucket…?X-Amz-Signature=…) —

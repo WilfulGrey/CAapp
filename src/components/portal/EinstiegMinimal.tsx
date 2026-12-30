@@ -38,6 +38,7 @@ import { FaqListe } from './FaqListe';
 import { MartaBox } from './MartaBox';
 import { PunktText } from './PunktText';
 import { WhatsAppIcon } from './WhatsAppIcon';
+import { BREIT_AB, ZWEI_SPALTEN_AB, useAbBreite } from '../../hooks/useAbBreite';
 
 // Wortlaut (Martin 08.11.2026, diktiert; Entwurf, Freigabe des Wortlauts offen). Tests prüfen genau diese Texte.
 /** NUR NOCH MAIL. Titel der Angebotskarte bis 13.11.2026; das Portal zeigt ihn seit dem neuen Kopf (KopfBereich) nicht mehr,
@@ -147,15 +148,43 @@ function FuenfSterne({ wert, groesse = 12 }: { wert: number; groesse?: number })
 }
 
 // ── Kopf rechts: „6× Testsieger / DIE WELT“ mit Siegel (statt „Hilfe“ in der Navigationsleiste) ──────────────────────────
-export function TestsiegerKopf() {
+// Registry #229 (Martin 30.12.2026: „siegel oben so klein?“, „das Siegel soll schon oben sein. Nur halt eben über den Rand des
+// Menübalkens hinaus weiter runter“, „mobil kann das Siegel Tick kleiner“): Das Siegel hängt am Seitenanfang groß über die
+// Unterkante der Leiste (Handy 68 px breit, unter 360 px 52 px, ab 768 px 104 px; vorher 30 px). Gruß und Titel lassen rechts
+// Platz (KopfBereich). Sobald gescrollt wird, schrumpft es auf die Höhe der Leiste, sonst läge es über Pflegekräften und Formular.
+// Eigene Datei `siegel-testsieger.webp`: dasselbe Original ohne den schwarzen Rand von `badge-testsieger.webp`, der in dieser
+// Größe auffällt.
+/** Ab so vielen gescrollten Pixeln ist das Siegel klein. */
+export const SIEGEL_KLEIN_AB = 12;
+export function TestsiegerKopf({ immerKlein = false }: { /** Leiste mit zweiter Zeile (Vorschau `?back=jobs`): kein Platz zum Hängen. */ immerKlein?: boolean }) {
+  const [gescrollt, setGescrollt] = useState(() => window.scrollY > SIEGEL_KLEIN_AB);
+  useEffect(() => {
+    const pruefen = () => setGescrollt(window.scrollY > SIEGEL_KLEIN_AB);
+    pruefen();
+    window.addEventListener('scroll', pruefen, { passive: true });
+    return () => window.removeEventListener('scroll', pruefen);
+  }, []);
+  const klein = immerKlein || gescrollt;
+  const weich = 'transition-transform duration-200 ease-out motion-reduce:transition-none';
   return (
-    <div className="flex items-center gap-2" data-testsieger-kopf>
-      <p className="text-right text-[11.5px] leading-[1.3] text-pm-muted">
-        <b className="block text-[12.5px] text-pm-ink">6× Testsieger</b>
+    <div className="flex items-center gap-2.5 max-[359px]:gap-1.5 md:gap-3.5" data-testsieger-kopf data-siegel-klein={klein || undefined}>
+      {/* Rückt mit dem kleinen Siegel nach rechts, damit keine Lücke bleibt. */}
+      <p className={`${weich} whitespace-nowrap text-right text-[11.5px] leading-[1.3] text-pm-muted md:text-[14px] ${klein ? 'translate-x-10 max-[359px]:translate-x-[22px] md:translate-x-[72px]' : ''}`}>
+        <b className="block text-[12.5px] text-pm-ink md:text-[16px]">6× Testsieger</b>
         DIE&nbsp;WELT
       </p>
-      {/* 44 px statt 48 (Mockup): 4 px für den Hauptknopf auf dem iPhone SE. */}
-      <img src="/badge-testsieger.webp" alt="Testsieger Die Welt" className="h-11 w-auto flex-none object-contain" />
+      {/* Platzhalter so hoch wie das kleine Siegel (44 px, ab 768 px 52 px): die Leiste bleibt gleich hoch. */}
+      <span className="pointer-events-none relative block h-11 w-[68px] flex-none max-[359px]:w-[52px] md:h-[52px] md:w-[104px]">
+        <img
+          src="/siegel-testsieger.webp"
+          alt="Testsieger Die Welt"
+          width={330}
+          height={479}
+          className={`${weich} absolute right-0 top-[3px] h-auto w-full max-w-none origin-top-right drop-shadow-[0_3px_8px_rgba(28,28,28,.14)] md:top-0 ${
+            klein ? '-translate-y-[3px] scale-[.446] max-[359px]:scale-[.583] md:translate-y-0 md:scale-[.344]' : ''
+          }`}
+        />
+      </span>
     </div>
   );
 }
@@ -190,7 +219,7 @@ export function TestsiegerKopf() {
 // Ersatzwert wie die Kostenkarte), grüne Zeile über `eigenanteilAus` (wie die kurze Angebotsmail #148), Heim-Vergleich = Heim-Eigenanteil im 1. Jahr minus Eigenanteil, nur wenn wir günstiger sind; ohne
 // belegten Eigenanteil fehlen beide Zeilen. Kennungen für Tests und Messung wie live: data-angebot-minimal (Preiskarte),
 // data-garantie (Punkte), id angebot-details / data-angebot-details (aufgeklappt).
-export function KopfBereich({ anrede, lead, heimEigenanteil, heimQuelle, sterne, onBestpreis, onKostenAufgeklappt }: {
+export function KopfBereich({ anrede, lead, heimEigenanteil, heimQuelle, sterne, onBestpreis, onKostenAufgeklappt, darunter }: {
   /** Anrede für „Guten Tag, …“ (customerSalutation), ohne Anrede nur „Guten Tag“. */
   anrede: string | null;
   lead: Lead | null;
@@ -201,6 +230,8 @@ export function KopfBereich({ anrede, lead, heimEigenanteil, heimQuelle, sterne,
   onBestpreis: () => void;
   /** Messpunkt `kosten_aufgeklappt` (Registry #123) beim Öffnen von „Details“. */
   onKostenAufgeklappt?: () => void;
+  /** Zwei Spalten (ab 1.200 px, Registry #229): Karte unter dem Preis, bleibt mit ihm beim Scrollen stehen (Marta). */
+  darunter?: ReactNode;
 }) {
   // „Details“ klappt Satz und Kostenaufstellung in der Preiskarte auf (statt der Kostenkarte unten, Martin 08.11.).
   const [details, setDetails] = useState(false);
@@ -217,27 +248,40 @@ export function KopfBereich({ anrede, lead, heimEigenanteil, heimQuelle, sterne,
   // Preisgarantie … dann haben wir nur dieses Grün und dann … wie die Punkte“); „Details“ in Taupe; klein 15 px grau
   // (Gruß, „Warum Primundus?“, „/ Monat“, Beschriftung der Kennzahlen).
   return (
-    <div data-kopf>
-      {/* Gruß und Titel frei auf dem Seitengrund wie die Kopfzone Vorher; linke Kante = Inhalt der Karte. */}
-      <div className="px-4 pt-6 pb-4">
-        {/* Klein und grau (Martin 13.11.: „Guten Tag, Frau Müller muss kleiner“), kein Heading mehr. */}
-        <p className="text-[15px] leading-5 text-pm-muted" data-kopf-gruss>
+    // Ab 1.200 px verteilt das Raster von EinstiegMinimal die beiden Teile (`contents`): Gruß und Titel über die ganze Breite,
+    // darunter links die Preiskarte.
+    <div className="min-[1200px]:contents" data-kopf>
+      {/* Gruß und Titel frei auf dem Seitengrund wie die Kopfzone Vorher; linke Kante = Inhalt der Karte, ab 768 px = Kartenrand
+          und Logo. */}
+      <div className="px-4 pt-6 pb-4 md:px-0 md:pt-[30px] md:pb-[22px] min-[1200px]:col-span-2">
+        {/* Klein und grau (Martin 13.11.: „Guten Tag, Frau Müller muss kleiner“), kein Heading mehr. Rechts Platz fürs hängende
+            Siegel (TestsiegerKopf): Ein langer Name bricht vorher um. */}
+        <p className="pr-[70px] text-[15px] leading-5 text-pm-muted md:pr-[118px] md:text-[17px] md:leading-6" data-kopf-gruss>
           Guten Tag{anrede ? `, ${anrede}` : ''}
         </p>
-        {/* 28 px wie Vorher, das größte Wort der Seite nach dem Preis; zwei feste Zeilen (KOPF_TITEL_ZEILEN). */}
-        <h1 className="mt-2 text-[28px] font-bold leading-[1.15] tracking-[-0.02em] text-pm-ink" data-kopf-titel>
-          {KOPF_TITEL_ZEILEN[0]}{' '}<br />{KOPF_TITEL_ZEILEN[1]}
+        {/* 28 px wie Vorher, das größte Wort der Seite nach dem Preis; zwei feste Zeilen (KOPF_TITEL_ZEILEN), ab 768 px eine. */}
+        <h1 className="mt-2 text-[28px] font-bold leading-[1.15] tracking-[-0.02em] text-pm-ink md:mt-1.5 md:text-[34px] min-[1200px]:text-[38px]" data-kopf-titel>
+          {KOPF_TITEL_ZEILEN[0]}{' '}<br className="md:hidden" />{KOPF_TITEL_ZEILEN[1]}
         </h1>
       </div>
 
+      {/* Linke Spalte ab 1.200 px: Preis und Marta bleiben beim Scrollen stehen. Ist sie höher als das Fenster (offene „Details“,
+          kleiner Laptop), scrollt sie in sich, sonst käme man erst am Seitenende an Martas Nummer. Niedrige Fenster: index.css. */}
+      <div
+        className="min-[1200px]:sticky min-[1200px]:top-24 min-[1200px]:col-start-1 min-[1200px]:row-[2/span_3] min-[1200px]:max-h-[calc(100vh-104px)] min-[1200px]:self-start min-[1200px]:overflow-y-auto min-[1200px]:rounded-card min-[1200px]:[scrollbar-width:thin]"
+        data-spalte-links
+      >
+
       {/* Ohne eigenen Namen: Die Karte hieß über aria-labelledby wie der Titel, Vorleseprogramme sagten ihn dann zweimal
           (Prüfung Wortlaut 13.11.). */}
-      <section className={`${KARTE} px-4 py-6`} data-angebot-minimal>
+      {/* 768 bis 1.199 px (Tablet, schmales Fenster): Preis links, „Warum Primundus?“ rechts daneben, darunter die Kennzahlen. */}
+      <section className={`${KARTE} px-4 py-6 md:px-6 md:py-7 md:max-[1199px]:grid md:max-[1199px]:grid-cols-2 md:max-[1199px]:gap-x-8`} data-angebot-minimal>
+        <div>
         {/* Preis groß, „Details“ klein rechts auf derselben Grundlinie: keine eigene Zeile dafür („so clean wie möglich“).
             Unter 360 px 34 statt 38 px, sonst ragte „Details“ bei 320 px über den Rand (Prüfung Code 13.11.). „/ Monat“
             sichtbar wie bisher; vorgelesen „pro Monat“ statt „Schrägstrich Monat“. */}
         <div className="flex items-baseline justify-between gap-3">
-          <p className="whitespace-nowrap text-[38px] font-bold leading-none tracking-[-0.025em] tabular-nums text-pm-ink max-[359px]:text-[34px]" data-kopf-preis>
+          <p className="whitespace-nowrap text-[38px] font-bold leading-none tracking-[-0.025em] tabular-nums text-pm-ink max-[359px]:text-[34px] md:text-[42px]" data-kopf-preis>
             {formatEuro(brutto)} <span className="text-[15px] font-normal tracking-normal text-pm-muted" aria-hidden="true">/ Monat</span>
             <span className="sr-only">pro Monat</span>
           </p>
@@ -268,17 +312,20 @@ export function KopfBereich({ anrede, lead, heimEigenanteil, heimQuelle, sterne,
             )}
           </>
         )}
+        </div>
         {details && (
           // Wortlaut wie bisher: Satz unter dem Preis, dann die Aufstellung (ohne Siegel, das steht schon oben).
-          <div id="angebot-details" className={`mt-6 ${linie} pt-5`} data-angebot-details>
+          <div id="angebot-details" className={`mt-6 ${linie} pt-5 md:max-[1199px]:col-span-2 md:max-[1199px]:row-start-2`} data-angebot-details>
             <p className="text-[14px] leading-[1.5] text-pm-muted">
               Monatlich inkl. Steuern, Gebühren und Sozialabgaben. Zzgl. Kost und Logis sowie Reisekosten (125 € pro Fahrt).
             </p>
             <KostenAufstellung lead={lead} heimEigenanteil={heimEigenanteil} heimQuelle={heimQuelle} siegel={false} />
           </div>
         )}
-        <PunkteUndKennzahlen sterne={sterne} onBestpreis={onBestpreis} />
+        <PunkteUndKennzahlen sterne={sterne} onBestpreis={onBestpreis} nebenPreis />
       </section>
+      {darunter && <div className="mt-3">{darunter}</div>}
+      </div>
     </div>
   );
 }
@@ -286,10 +333,16 @@ export function KopfBereich({ anrede, lead, heimEigenanteil, heimQuelle, sterne,
 /** „Warum Primundus?“, die vier Punkte und die Kennzahlen der Preiskarte. ENTWURF 14.11.2026 (Martin: „unter dem Button die
  *  Punkte, dann sieht das genauso aus wie im Angebot … darunter 4,9er Bewertung und Testsieger und 20 Jahre“): auch unter
  *  „Angebot prüfen“ in der Bewerbung. */
-export function PunkteUndKennzahlen({ sterne, onBestpreis }: { sterne: SterneStand | null; onBestpreis: () => void }) {
+export function PunkteUndKennzahlen({ sterne, onBestpreis, nebenPreis = false }: {
+  sterne: SterneStand | null;
+  onBestpreis: () => void;
+  /** Preiskarte (Registry #229): zwischen 768 und 1.199 px stehen die Punkte rechts neben dem Preis. */
+  nebenPreis?: boolean;
+}) {
   const linie = 'border-t border-pm-line-soft';
   return (
     <>
+          <div className={nebenPreis ? 'md:max-[1199px]:col-start-2 md:max-[1199px]:row-start-1 md:max-[1199px]:[&>h2]:mt-1' : undefined}>
           {/* Vier gleichwertige Punkte wie Vorher: grüner Haken (18 px, gut lesbar), dunkle Schrift, kein Kasten (Martin 13.11.:
               „das jetzige ist mir zu bunt“). „Bestpreisgarantie“ zuerst und antippbar; das Info-Symbol in der Farbe von
               „Details“ zeigt, dass man tippen kann. */}
@@ -313,6 +366,7 @@ export function PunkteUndKennzahlen({ sterne, onBestpreis }: { sterne: SterneSta
               </li>
             ))}
           </ul>
+          </div>
           {/* Kennzahlen wie live: Sterne (ohne Stand fehlt die Spalte, kein Ersatzwert), 20 Jahre, 6× in Folge Testsieger; gleiche
               Abstände zwischen den Spalten, Text linksbündig (Martin 08.11.: „der erste und zweite Punkt zu nah beieinander …
               linksbündig, aber der Abstand muss besser passen“). Ab 360 px brechen Werte und Beschriftungen nicht um. Rechts 24 px
@@ -324,7 +378,7 @@ export function PunkteUndKennzahlen({ sterne, onBestpreis }: { sterne: SterneSta
               umbrechen, die Werte bleiben einzeilig (bei 320 px bricht so nur „126 Bewertungen“, statt dass alle drei Spalten brechen).
               Vorgelesen: „Bewertung: 4,9 von 5 Sternen, 126 Bewertungen“, „Erfahrung: 20 Jahre“, „Testsieger: 6× in Folge“ (die
               sichtbare Beschriftung ist für Vorleseprogramme ausgeblendet, sie steht schon im dt). */}
-          <dl className={`mt-6 ${linie} pt-6 flex justify-between gap-3 whitespace-nowrap min-[360px]:pr-6`} data-vertrauen>
+          <dl className={`mt-6 ${linie} pt-6 flex justify-between gap-3 whitespace-nowrap min-[360px]:pr-6 ${nebenPreis ? 'md:max-[1199px]:col-span-2 min-[1200px]:pr-0' : 'md:pr-0'}`} data-vertrauen>
             {sterne && (
               <div>
                 <dt className="sr-only">Bewertung</dt>
@@ -399,7 +453,7 @@ export function PflegekraftZeile({ nurse, vorgemerkt, onNurseClick, einladen }: 
     // `scroll-mt`: Der Sprung aus dem Profil („Weitere Pflegekräfte ansehen“, Registry #216) endet unter der Navigationsleiste
     // (52 px), nicht dahinter.
     <li className={`${mitEinladen ? 'relative ' : ''}scroll-mt-[52px] border-t border-pm-line-soft`} data-pflegekraft-zeile={nurse.caregiverId} data-vorgemerkt={vorgemerkt || undefined}>
-      <button type="button" onClick={onNurseClick} className={`${FOKUS} focus-visible:outline-offset-[-3px] group flex w-full ${mitEinladen ? 'items-start' : 'items-center'} gap-4 px-4 py-4 text-left hover:bg-pm-paper`}>
+      <button type="button" onClick={onNurseClick} className={`${FOKUS} focus-visible:outline-offset-[-3px] group flex w-full ${mitEinladen ? 'items-start' : 'items-center'} gap-4 px-4 py-4 text-left hover:bg-pm-paper md:py-3.5 md:pl-6 md:pr-5`}>
         {nurse.image ? (
           <img src={nurse.image} alt="" className={`${KRAFT_FOTO} ${KRAFT_FOTO_BILD}`} />
         ) : (
@@ -432,7 +486,7 @@ export function PflegekraftZeile({ nurse, vorgemerkt, onNurseClick, einladen }: 
           dem runden Foto). */}
       {/* Vorgemerkt bzw. in der Warteschlange des automatischen Einladens: oben steht schon „Eingeladen“, kein Knopf. */}
       {einladen && !vorgemerkt && (
-        <div className="absolute bottom-4 left-[128px] max-[389px]:left-[116px] max-[359px]:left-[104px]" data-zeile-einladen>
+        <div className="absolute bottom-4 left-[128px] max-[389px]:left-[116px] max-[359px]:left-[104px] md:bottom-3.5 md:left-[136px]" data-zeile-einladen>
           {phase === 'fertig' ? (
             <span className="flex items-center gap-1 text-[15.5px] font-bold leading-[22px] text-pm-green-deep">
               <Check aria-hidden="true" className="h-[18px] w-[18px] flex-none" strokeWidth={3} />{EINGELADEN}
@@ -457,17 +511,26 @@ export function PflegekraftZeile({ nurse, vorgemerkt, onNurseClick, einladen }: 
   );
 }
 
+// Registry #229: ab 768 px zwei Pflegekräfte nebeneinander, dazwischen eine feine Linie (jede Zeile ist dort so breit wie auf dem
+// Handy). Abstände der Überschrift wie die Zeilen.
+const LISTE_BREIT = 'md:grid md:grid-cols-2 md:[&>li:nth-child(odd)]:border-r';
+const LISTE_KOPF_BREIT = 'md:px-6 md:pt-[22px] md:pb-2 md:text-[20px]';
+const LISTE_SATZ_BREIT = 'md:mt-0 md:px-6 md:pb-[18px] md:text-[16px]';
+/** Freies Feld neben der letzten Pflegekraft bei ungerader Zahl, damit die Linie darüber durchgeht. */
+const FreiesFeld = () => <li aria-hidden="true" className="border-t border-pm-line-soft" />;
+
 /** ENTWURF 14.11.2026: dieselbe Liste wie vor dem Speichern (weiße Karte, Überschrift mit Zahl, Satz, Zeilen) für die Seite
  *  nach dem Speichern. */
 export function ZeilenListe({ id, titel, zeile, anzahl, children }: { id?: string; titel: string; zeile: string; anzahl: number; children: ReactNode }) {
+  const breit = useAbBreite(BREIT_AB);
   return (
     <section id={id} style={{ scrollMarginTop: 96 }} aria-labelledby={`${id ?? 'liste'}-titel`} className={`${KARTE} overflow-hidden`}>
-      <h2 id={`${id ?? 'liste'}-titel`} className="flex items-center gap-2 px-4 pt-3.5 pb-2.5 text-[18px] font-semibold leading-6 text-pm-ink">
+      <h2 id={`${id ?? 'liste'}-titel`} className={`flex items-center gap-2 px-4 pt-3.5 pb-2.5 text-[18px] font-semibold leading-6 text-pm-ink ${LISTE_KOPF_BREIT}`}>
         {titel}
         <span className="rounded-full bg-pm-grund px-2 py-px text-[13px] font-semibold leading-5 tabular-nums text-pm-muted">{anzahl}</span>
       </h2>
-      <p className="-mt-1 px-4 pb-3.5 text-[15px] leading-5 text-pm-muted">{zeile}</p>
-      <ul>{children}</ul>
+      <p className={`-mt-1 px-4 pb-3.5 text-[15px] leading-5 text-pm-muted ${LISTE_SATZ_BREIT}`}>{zeile}</p>
+      <ul className={LISTE_BREIT}>{children}{breit && anzahl % 2 === 1 && <FreiesFeld />}</ul>
     </section>
   );
 }
@@ -476,7 +539,7 @@ export function ZeilenListe({ id, titel, zeile, anzahl, children }: { id?: strin
 // Text, damit der erste Bildschirm nie leer ist.
 function Platzhalterzeile() {
   return (
-    <li className="flex items-center gap-4 border-t border-pm-line-soft px-4 py-4" data-platzhalter>
+    <li className="flex items-center gap-4 border-t border-pm-line-soft px-4 py-4 md:py-3.5 md:pl-6 md:pr-5" data-platzhalter>
       {/* Registry #193: gleiche Form und Größe wie das Foto, damit die Liste beim Laden nicht springt. */}
       <span className="h-[124px] w-[96px] flex-none animate-pulse rounded-[12px] bg-pm-shell max-[389px]:h-[108px] max-[389px]:w-[84px] max-[359px]:h-[93px] max-[359px]:w-[72px]" />
       <span className="min-w-0 flex-1">
@@ -506,7 +569,7 @@ function KontaktReiter({ eingeklappt, erreichbar, sterne, verborgen = false }: {
   const [lage, setLage] = useState<{ top: number } | null>(null);
   useEffect(() => {
     let t = 0;
-    // `capture`: auch das Scrollen im Handyrahmen am Computer (#portal-scroll-container) kommt hier an.
+    // `capture`: auch das Scrollen in einem Bereich der Seite kommt hier an (Scroll-Ereignisse steigen nicht auf).
     const beimScrollen = () => {
       setScrollt(true);
       window.clearTimeout(t);
@@ -652,6 +715,9 @@ export const SCHRITT_2_NACH_SPEICHERN = {
   text: 'Sie erhalten in Kürze Bewerbungen, hier im Portal und per E\u2011Mail. Ihre Wunschkandidaten können Sie schon jetzt einladen, sich bei Ihnen zu bewerben. Kostenfrei und unverbindlich.',
 } as const;
 
+/** Ab 768 px (Registry #229) sind die Knöpfe in „So geht es weiter“ 304 px breit und beginnen unter dem Text (27 px Zahl + 12). */
+const KNOPF_BREIT = 'md:ml-[39px] md:w-[304px]';
+
 /** „So geht es weiter“. Vor dem Speichern ab Schritt 1 (grün, Knopf ins Formular). ENTWURF 14.11.2026 (Martin: „so wie
  *  vorher … nur dass du jetzt einen Schritt weiter bist“, „der erledigte Schritt weg“, „Grün ist nur zu Patientendaten
  *  vervollständigen“): nach dem Speichern derselbe Kasten ab Schritt 2, der aktuelle Schritt ruhig beige hinterlegt (kein
@@ -660,7 +726,7 @@ export function AblaufGutePhase({ onZumFormular, ab = 0, onEinladen }: { onZumFo
   const koralle = ab === 1;
   return (
     <section aria-labelledby="ablauf-titel" data-ablauf-gute-phase data-ab-schritt={ab + 1}>
-      <h2 id="ablauf-titel" className="px-1 pb-3 text-[20px] font-bold leading-[26px] text-pm-ink">So geht es weiter</h2>
+      <h2 id="ablauf-titel" className="px-1 md:px-0 pb-3 text-[20px] font-bold leading-[26px] text-pm-ink">So geht es weiter</h2>
       <ol className="overflow-hidden rounded-card border border-pm-line bg-white">
         {ABLAUF_GUTE_PHASE.map((s, i) => {
           let schritt = s;
@@ -685,7 +751,7 @@ export function AblaufGutePhase({ onZumFormular, ab = 0, onEinladen }: { onZumFo
                 <button
                   type="button"
                   onClick={onEinladen}
-                  className={`${FOKUS} mt-3.5 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[12px] bg-pm-coral px-3 text-[16px] font-bold text-white hover:bg-pm-coral-deep`}
+                  className={`${FOKUS} ${KNOPF_BREIT} mt-3.5 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[12px] bg-pm-coral px-3 text-[16px] font-bold text-white hover:bg-pm-coral-deep`}
                   data-ablauf-einladen
                 >
                   <span className="whitespace-nowrap">Pflegekräfte einladen</span>
@@ -698,7 +764,7 @@ export function AblaufGutePhase({ onZumFormular, ab = 0, onEinladen }: { onZumFo
                 <button
                   type="button"
                   onClick={onZumFormular}
-                  className={`${FOKUS} mt-3.5 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[12px] bg-pm-green px-3 text-[16px] font-bold text-white hover:bg-pm-green-deep max-[339px]:text-[15px]`}
+                  className={`${FOKUS} ${KNOPF_BREIT} mt-3.5 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[12px] bg-pm-green px-3 text-[16px] font-bold text-white hover:bg-pm-green-deep max-[339px]:text-[15px]`}
                   data-ablauf-link
                 >
                   <span className="whitespace-nowrap">Pflegesituation vervollständigen</span>
@@ -781,6 +847,10 @@ export function EinstiegMinimal({
     const t = window.setInterval(() => setErreichbar(istErreichbar()), 60_000);
     return () => window.clearInterval(t);
   }, []);
+  // Breite Fenster (Registry #229): Preis und Marta links, alles Übrige rechts. Marta steht dort immer im Bild, deshalb entfallen
+  // ihr Platz in der Liste, der Reiter am Rand und der Kasten ganz unten.
+  const breit = useAbBreite(BREIT_AB);
+  const zweiSpalten = useAbBreite(ZWEI_SPALTEN_AB);
   const anzahl = zeilen.length;
   const leer = !laedt && anzahl === 0;
   // Kasten unter der Liste nur, wenn Zeilen da sind; Marta steht dann darin, sonst (Liste lädt oder ist leer) unter dem Formular.
@@ -791,76 +861,96 @@ export function EinstiegMinimal({
       <p className="text-[14px] leading-relaxed text-pm-muted">{text}</p>
     </div>
   );
+  // ENTWURF 14.11.2026: Textlink unter der letzten Zeile, höchstens zweimal (danach null). Farbe wie die übrigen Links (Taupe,
+  // unterstrichen); Grün nur für Knöpfe (Martin 14.11.: „niemals einen grünen Link verwenden“).
+  const weitereKnopf = weitereAnzeigen && (
+    <button
+      type="button"
+      onClick={weitereAnzeigen.onClick}
+      className={`${FOKUS} focus-visible:outline-offset-[-3px] flex min-h-[52px] w-full items-center justify-center gap-1.5 ${breit ? '' : 'border-t border-pm-line-soft '}px-4 text-[16px] font-semibold text-pm-taupe-ink underline decoration-pm-taupe/40 underline-offset-4 hover:bg-pm-paper hover:decoration-pm-taupe-ink`}
+      data-weitere-anzeigen
+    >
+      {weitereText(weitereAnzeigen.anzahl)}
+      <ChevronDown className="h-[18px] w-[18px] flex-none" strokeWidth={2.5} aria-hidden="true" />
+    </button>
+  );
+  const marta = (
+    <MartaBox sterne={sterne} erreichbar={erreichbar} hinweisAusserhalb={AUSSERHALB_ZEITEN} ohneVertrauen ohneRahmen mitNummer={breit} titel={MARTA_BERATUNG_TITEL} />
+  );
+  // Rechte Spalte ab 1.200 px, darunter die eine Spalte wie bisher.
+  const rechts = 'min-[1200px]:col-start-2 min-[1200px]:mx-0 min-[1200px]:max-w-none min-[1200px]:px-0';
   return (
     // `overflow-x-clip` (kein Scrollbereich, sticky bleibt): der halb eingeschobene Kontakt-Reiter ragt über den rechten
     // Rand und darf keinen Querscroll erzeugen.
     <div className="bg-pm-grund overflow-x-clip" data-einstieg="minimal">
+    {/* Registry #229 (Martin 30.12.2026: „eine angepasst desktop-version“): ab 1.200 px zwei Spalten, 396 px für Preis und Marta.
+        Immer derselbe Aufbau im Dokument, damit das Formular beim Verändern der Fensterbreite seine Eingaben behält. */}
+    <div className="min-[1200px]:mx-auto min-[1200px]:grid min-[1200px]:max-w-[1200px] min-[1200px]:grid-cols-[396px_minmax(0,1fr)] min-[1200px]:gap-x-6 min-[1200px]:px-6 min-[1200px]:pb-12">
       {/* Erster Teil: Gruß, Angebotskarte, Pflegekräfte. */}
       {/* Seitenrand 12 px, unter 375 px 8 px (Android 360: mehr Platz für die Zeilen). */}
-      <div className="max-w-3xl mx-auto px-3 max-[374px]:px-2">
+      <div className="max-w-3xl mx-auto px-3 max-[374px]:px-2 min-[1200px]:contents">
         {/* Kopf: Gruß klein, Titel groß, Preiskarte (Martin 13.11.2026; Begründung an KopfBereich). */}
         <KopfBereich
           anrede={anrede} lead={lead} heimEigenanteil={heimEigenanteil} heimQuelle={heimQuelle} sterne={sterne}
           onBestpreis={onBestpreis} onKostenAufgeklappt={onKostenAufgeklappt}
+          darunter={zweiSpalten ? <div className={`${KARTE} px-6 py-5`} data-marta-beratung>{marta}</div> : undefined}
         />
 
         {/* id = Sprungziel des Mail-Deeplinks `goto=matches`. Ohne Vorschläge (und ohne Hinweis) entfällt der Abschnitt. */}
         {!(leer && gehalteneEinladungen === 0 && !vorschlaegeVorhanden) && (
-          <section id="pflegekraefte" style={{ scrollMarginTop: 96 }} aria-labelledby="pflegekraefte-titel" className={`${KARTE} mt-3 overflow-hidden`}>
+          <section id="pflegekraefte" style={{ scrollMarginTop: 96 }} aria-labelledby="pflegekraefte-titel" className={`${KARTE} mt-3 overflow-hidden min-[1200px]:col-start-2 min-[1200px]:mt-0`}>
             {/* Auch „15 von 267“ passt ab 360 px neben die Überschrift (unter 390 px dafür etwas enger), sonst spränge die Liste
-                beim Tipp auf „weitere“. Nur am kleinsten Handy (320 px) steht die Zahl von Anfang an darunter. `md:` = Tablet und
-                Rechner: Dort steht das Portal in einem Handyrahmen, innen 374 px breit, mit Scrollleiste noch 15 px weniger. */}
-            <h2 id="pflegekraefte-titel" className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-3.5 pb-2.5 text-[18px] font-semibold leading-6 text-pm-ink max-[389px]:gap-x-1.5 max-[374px]:gap-x-1 md:gap-x-1.5 md:text-[17px]">
+                beim Tipp auf „weitere“. Nur am kleinsten Handy (320 px) steht die Zahl von Anfang an darunter. */}
+            <h2 id="pflegekraefte-titel" className={`flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-3.5 pb-2.5 text-[18px] font-semibold leading-6 text-pm-ink max-[389px]:gap-x-1.5 max-[374px]:gap-x-1 ${LISTE_KOPF_BREIT}`}>
               {LISTE_TITEL}
               {!laedt && anzahl > 0 && (
-                <span className="whitespace-nowrap rounded-full bg-pm-grund px-2 py-px text-[13px] font-semibold leading-5 tabular-nums text-pm-muted max-[389px]:px-1.5 max-[389px]:text-[12px] md:px-1.5 md:text-[12px]" data-liste-zahl>{listeZahl(anzahl, gesamt)}</span>
+                <span className="whitespace-nowrap rounded-full bg-pm-grund px-2 py-px text-[13px] font-semibold leading-5 tabular-nums text-pm-muted max-[389px]:px-1.5 max-[389px]:text-[12px]" data-liste-zahl>{listeZahl(anzahl, gesamt)}</span>
               )}
             </h2>
-            {(laedt || anzahl > 0) && <p className="-mt-1 px-4 pb-3.5 text-[15px] leading-5 text-pm-muted" data-liste-zeile>{LISTE_ZEILE}</p>}
+            {(laedt || anzahl > 0) && <p className={`-mt-1 px-4 pb-3.5 text-[15px] leading-5 text-pm-muted ${LISTE_SATZ_BREIT}`} data-liste-zeile>{LISTE_ZEILE}</p>}
             {laedt ? (
-              <ul aria-busy="true" aria-label="Wir laden Ihre Pflegekräfte …">
-                {Array.from({ length: PLATZHALTER }, (_, i) => <Platzhalterzeile key={i} />)}
+              <ul className={LISTE_BREIT} aria-busy="true" aria-label="Wir laden Ihre Pflegekräfte …">
+                {/* Zweispaltig sechs statt fünf: das sechste Feld trägt danach „5 weitere Pflegekräfte anzeigen“. */}
+                {Array.from({ length: breit ? PLATZHALTER + 1 : PLATZHALTER }, (_, i) => <Platzhalterzeile key={i} />)}
               </ul>
             ) : anzahl > 0 ? (
               <>
-                <ul>{zeilen}</ul>
-                {/* ENTWURF 14.11.2026: Textlink unter der letzten Zeile, höchstens zweimal (danach null). Farbe wie die übrigen
-                    Links (Taupe, unterstrichen); Grün nur für Knöpfe (Martin 14.11.: „niemals einen grünen Link verwenden“). */}
-                {weitereAnzeigen && (
-                  <button
-                    type="button"
-                    onClick={weitereAnzeigen.onClick}
-                    className={`${FOKUS} focus-visible:outline-offset-[-3px] flex min-h-[52px] w-full items-center justify-center gap-1.5 border-t border-pm-line-soft px-4 text-[16px] font-semibold text-pm-taupe-ink underline decoration-pm-taupe/40 underline-offset-4 hover:bg-pm-paper hover:decoration-pm-taupe-ink`}
-                    data-weitere-anzeigen
-                  >
-                    {weitereText(weitereAnzeigen.anzahl)}
-                    <ChevronDown className="h-[18px] w-[18px] flex-none" strokeWidth={2.5} aria-hidden="true" />
-                  </button>
-                )}
+                <ul className={LISTE_BREIT}>
+                  {zeilen}
+                  {/* Zweispaltig: im freien Feld neben der letzten Pflegekraft, bei gerader Zahl über beide Spalten. */}
+                  {breit && weitereKnopf && (
+                    <li className={`flex border-t border-pm-line-soft${anzahl % 2 === 0 ? ' col-span-2 !border-r-0' : ''}`} data-weitere-feld>{weitereKnopf}</li>
+                  )}
+                  {breit && !weitereKnopf && anzahl % 2 === 1 && <FreiesFeld />}
+                </ul>
+                {!breit && weitereKnopf}
                 {/* Registry #163, 14.11.2026 (Martin: „Im Portal fehlt der Text und Button unter den PKs“): Knopf grün über die ganze
                     Breite, Pfeil nach unten (das Formular steht direkt darunter). Registry #216 (28.12.2026, Martin: „die gucken sich
                     die Pflegekräfte manchmal an und denken: ‚Oh, die passen vielleicht alle gar nicht‘“): Überschrift wie die der
                     Liste statt orangem Warnhinweis, kleine Zeile unter dem Knopf, darunter Marta. */}
+                {/* Ab 768 px (Registry #229) stehen Text und Knopf nebeneinander. */}
                 {mitKasten && (
-                  <div className="border-t border-pm-line-soft px-4 pt-5 pb-5" data-liste-knopf>
-                    <h3 className="text-[18px] font-semibold leading-6 text-pm-ink max-[374px]:text-[17px] md:text-[17px]" data-liste-hinweis-titel>{LISTE_HINWEIS_TITEL}</h3>
-                    <p className="mt-2 text-[16px] leading-[22px] text-pm-ink" data-liste-hinweis>{LISTE_HINWEIS}</p>
-                    <button
-                      type="button"
-                      onClick={onListeZumFormular}
-                      className={`${FOKUS} mt-4 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[12px] bg-pm-green px-3 text-[16px] font-bold text-white hover:bg-pm-green-deep active:scale-[0.99] max-[339px]:text-[15px]`}
-                    >
-                      <span className="whitespace-nowrap">{LISTE_KNOPF}</span>
-                      <ArrowDown className="h-[18px] w-[18px] flex-none max-[339px]:hidden" strokeWidth={2.5} aria-hidden="true" />
-                    </button>
-                    <p className="mt-2.5 text-center text-[14px] leading-5 text-pm-muted" data-liste-knopf-zeile>{LISTE_KNOPF_ZEILE}</p>
+                  <div className="border-t border-pm-line-soft px-4 pt-5 pb-5 md:grid md:grid-cols-[minmax(0,1fr)_304px] md:items-center md:gap-x-7 md:px-6 md:py-[22px]" data-liste-knopf>
+                    <div>
+                      <h3 className="text-[18px] font-semibold leading-6 text-pm-ink max-[374px]:text-[17px]" data-liste-hinweis-titel>{LISTE_HINWEIS_TITEL}</h3>
+                      <p className="mt-2 text-[16px] leading-[22px] text-pm-ink" data-liste-hinweis>{LISTE_HINWEIS}</p>
+                    </div>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={onListeZumFormular}
+                        className={`${FOKUS} mt-4 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[12px] bg-pm-green px-3 text-[16px] font-bold text-white hover:bg-pm-green-deep active:scale-[0.99] max-[339px]:text-[15px] md:mt-0`}
+                      >
+                        <span className="whitespace-nowrap">{LISTE_KNOPF}</span>
+                        <ArrowDown className="h-[18px] w-[18px] flex-none max-[339px]:hidden" strokeWidth={2.5} aria-hidden="true" />
+                      </button>
+                      <p className="mt-2.5 text-center text-[14px] leading-5 text-pm-muted" data-liste-knopf-zeile>{LISTE_KNOPF_ZEILE}</p>
+                    </div>
                   </div>
                 )}
                 {/* Registry #216 (Martin: „oder kontaktieren uns“): der Standard-Baustein von unter dem Formular, hier Teil der Karte. */}
-                {mitKasten && (
-                  <div ref={martaBeratung} className="border-t border-pm-line-soft px-4 pt-4 pb-5" data-marta-beratung>
-                    <MartaBox sterne={sterne} erreichbar={erreichbar} hinweisAusserhalb={AUSSERHALB_ZEITEN} ohneVertrauen ohneRahmen titel={MARTA_BERATUNG_TITEL} />
-                  </div>
+                {mitKasten && !zweiSpalten && (
+                  <div ref={martaBeratung} className="border-t border-pm-line-soft px-4 pt-4 pb-5 md:px-6" data-marta-beratung>{marta}</div>
                 )}
               </>
             ) : gehalteneEinladungen > 0 ? (
@@ -874,33 +964,39 @@ export function EinstiegMinimal({
       </div>
 
       {/* Pflegesituation mit offenem Formular direkt unter der Liste (13.11.2026). */}
-      <div className="max-w-3xl mx-auto px-3 max-[374px]:px-2 pb-4 space-y-4">
+      <div className={`max-w-3xl mx-auto px-3 max-[374px]:px-2 pb-4 space-y-4 ${rechts}`}>
         {bereitsBearbeitet && <div className="pt-6">{bereitsBearbeitet}</div>}
         <AbschnittPflegesituation vorgemerkte={vorgemerkte} formular={formular} schlicht />
         {/* Martin 13.11.2026: „einen Marta-Kasten … mit Anbieten von Beratung und dann Schreiben, Anrufen“ (Standard-Baustein
             MartaBox, ohne Siegel und Sterne, die stehen schon im Kopf), darunter „So geht es weiter“ wie in der guten Phase.
             Seit Registry #216 steht er oben in der Karte der Liste; hier nur noch, solange es dort keinen Kasten gibt. */}
-        {!mitKasten && (
+        {!mitKasten && !zweiSpalten && (
           <div ref={martaBeratung} className="pt-2" data-marta-beratung>
-            <MartaBox sterne={sterne} erreichbar={erreichbar} hinweisAusserhalb={AUSSERHALB_ZEITEN} ohneVertrauen titel={MARTA_BERATUNG_TITEL} />
+            <MartaBox sterne={sterne} erreichbar={erreichbar} hinweisAusserhalb={AUSSERHALB_ZEITEN} ohneVertrauen mitNummer={breit} titel={MARTA_BERATUNG_TITEL} />
           </div>
         )}
         <div className="pt-2"><AblaufGutePhase onZumFormular={onAblaufZumFormular} /></div>
       </div>
 
       {/* Die Kostenkarte entfällt hier: ihre Aufstellung steht unter „Details“ in der Angebotskarte (Martin 08.11.). */}
-      <div className="max-w-3xl mx-auto px-3 max-[374px]:px-2 pt-2 pb-6 space-y-4">
+      <div className={`max-w-3xl mx-auto px-3 max-[374px]:px-2 pt-2 pb-6 space-y-4 ${rechts}`}>
         <div className="pt-6">
           <FaqListe ruhig karte minimal onFrageGeoeffnet={onFaqGeoeffnet} />
         </div>
-        <div className="pt-4" ref={martaUnten}>
-          <MartaBox sterne={sterne} erreichbar={erreichbar} hinweisAusserhalb={AUSSERHALB_ZEITEN} />
+        {!zweiSpalten && (
+          <div className="pt-4" ref={martaUnten}>
+            <MartaBox sterne={sterne} erreichbar={erreichbar} hinweisAusserhalb={AUSSERHALB_ZEITEN} mitNummer={breit} />
+          </div>
+        )}
+      </div>
+    </div>
+      {/* Martas Reiter: eigener Sticky-Anker über die ganze Seite (rechter Rand), im Formular eingeklappt, weg beim Marta-Kasten.
+          Zweispaltig steht Marta immer links im Bild, dort gibt es ihn nicht. */}
+      {!zweiSpalten && (
+        <div className="sticky bottom-0 z-20 h-0" data-reiter-anker>
+          <KontaktReiter eingeklappt={formularImBild} erreichbar={erreichbar} sterne={sterne} verborgen={martaUntenImBild || martaBeratungImBild} />
         </div>
-      </div>
-      {/* Martas Reiter: eigener Sticky-Anker über die ganze Seite (rechter Rand), im Formular eingeklappt, weg beim Marta-Kasten. */}
-      <div className="sticky bottom-0 z-20 h-0" data-reiter-anker>
-        <KontaktReiter eingeklappt={formularImBild} erreichbar={erreichbar} sterne={sterne} verborgen={martaUntenImBild || martaBeratungImBild} />
-      </div>
+      )}
     </div>
   );
 }

@@ -625,9 +625,7 @@ export const AngebotCard: FC<{
     'focus:outline-none focus:border-pm-taupe focus:ring-2 focus:ring-pm-taupe/15 transition-colors';
   const inputFehlerCls = ' !border-pm-error';
 
-  // Desktop: the phone-frame div (#portal-scroll-container) is the scroller.
-  // Mobile: that div has no overflow, so `window` is the actual scroller.
-  // Scroll both — each is a harmless no-op where it doesn't apply.
+  // The window is the scroller everywhere (Registry #229: no phone frame on the desktop any more).
   // Used for the final save: jump to the very top of the page („Ihre Suche läuft“).
   // Erst NACH dem Umbau der Seite und ohne Animation (Registry #102, Martin 28.09.: „wenn ich das speichere, dann
   // lande ich unten und nicht oben“): Nach dem Absenden klappt das Formular zu und die Seite wird kürzer als die
@@ -636,15 +634,13 @@ export const AngebotCard: FC<{
   // await sind wir in keinem diskreten Event, rAF kann dem Commit zuvorkommen.
   const scrollPortalToTop = () => {
     setTimeout(() => {
-      document.getElementById('portal-scroll-container')?.scrollTo({ top: 0 });
       window.scrollTo({ top: 0 });
     }, 60);
   };
 
   // Step changes (open form / Weiter / Zurück) scroll to the top of the
-  // patient form, not the page top. scrollIntoView picks the right scroller
-  // (phone-frame on desktop, window on mobile); `scroll-mt-16` on the form
-  // wrapper keeps it clear of the sticky portal nav.
+  // patient form, not the page top. `scroll-mt-16` on the form wrapper keeps it
+  // clear of the sticky portal nav (plus scroll-padding from 768 px, index.css).
   const patientFormRef = useRef<HTMLDivElement>(null);
   const scrollToFormTop = () => {
     setTimeout(() => {
@@ -997,7 +993,7 @@ export const AngebotCard: FC<{
             nicht doppeln“): ein Titel und der Satz stehen über der Karte auf dem Seitengrund, wie in der guten Phase (f062df3);
             die Karte selbst beginnt mit Rahmen und Schrittzeile. */}
         {schlicht && kopf?.aussen && (
-          <div className="px-1 pb-3" data-formular-kopf-aussen>
+          <div className="px-1 md:px-0 pb-3" data-formular-kopf-aussen>
             <h2 className="text-[20px] font-bold leading-[26px] text-pm-ink">{kopf.titel}</h2>
             {step === 0 && kopf.zeile && <p className="mt-1.5 text-[15px] leading-[1.45] text-pm-body">{kopf.zeile}</p>}
           </div>

@@ -59,9 +59,8 @@ export function kalenderNachschub({ kalenderUnten, feldOben, kopfUnten, grenzeUn
   return Math.max(0, Math.round(Math.min(noetig, spielraum)));
 }
 
-// Der Scroller: Desktop der Telefon-Rahmen (#portal-scroll-container, overflow-y auto), am Handy
-// hat der kein overflow und das Fenster scrollt — dieselbe Unterscheidung wie
-// AngebotCard.scrollPortalToTop, hier über den nächsten selbst scrollenden Vorfahren. null = Fenster.
+// Der Scroller: im Portal das Fenster (null), seit Registry #229 auch am Computer. Steht das Feld in einem Bereich, der selbst
+// scrollt (z. B. in einem Pop-up), dieser: der nächste selbst scrollende Vorfahre.
 function scrollerVon(el: HTMLElement): HTMLElement | null {
   for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
     const oy = getComputedStyle(p).overflowY;
@@ -91,7 +90,7 @@ function platzFuerSechsZeilen(tage: HTMLElement): number {
 function kalenderEinblenden(feld: HTMLElement, kalender: HTMLElement, platzUnten = 0): number {
   const scroller = scrollerVon(feld);
   // Sichtbarer Bereich: visualViewport (iOS mit Tastatur oder Zoom), sonst das Fenster;
-  // am Desktop zusätzlich auf den Rahmen beschnitten.
+  // in einem eigenen Scroll-Bereich zusätzlich auf diesen beschnitten.
   const vv = window.visualViewport;
   let oben = vv ? vv.offsetTop : 0;
   let unten = vv ? vv.offsetTop + vv.height : window.innerHeight;

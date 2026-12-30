@@ -44,14 +44,18 @@ function Sterne({ wert }: { wert: number }) {
  * 10 statt 12 px neben dem Text.
  * Gemessen bei 360 px: sonst bleiben dem Namen 94 px, „Marta Kapcio" braucht 108 px und bricht um. Knöpfe bleiben 48 px.
  */
-export function MartaZeile({ unterzeile, className = '', eng = false, ohneAnrufen = false }: {
+export function MartaZeile({ unterzeile, className = '', eng = false, ohneAnrufen = false, mitNummer = false }: {
   unterzeile: ReactNode; className?: string; eng?: boolean;
   /** Außerhalb der Erreichbarkeit Anrufen ausgegraut und nicht antippbar (Minimal-Einstieg, Registry #147; Martin 08.11.: „nicht
    *  den Button wegnehmen … sondern einfach nur rausgrauen“). */
   ohneAnrufen?: boolean;
+  /** Breite Fenster (Registry #229): Am Computer ruft man selten per Klick an, deshalb steht die Nummer ausgeschrieben unter der
+   *  Unterzeile (weiter anklickbar) statt des runden Anruf-Knopfs. */
+  mitNummer?: boolean;
 }) {
+  const nummer = 'mt-[3px] block w-fit whitespace-nowrap text-[17px] font-bold leading-6 tabular-nums';
   const knoepfe = (<>
-      {ohneAnrufen ? (
+      {mitNummer ? null : ohneAnrufen ? (
       <span aria-disabled="true" aria-label={`${BERATERIN} anrufen: außerhalb der Geschäftszeiten`} className={`${KNOPF_ANRUFEN} cursor-not-allowed text-pm-line hover:border-pm-line`} data-anrufen-aus>
         <Phone className="w-5 h-5" aria-hidden="true" />
       </span>
@@ -80,6 +84,9 @@ export function MartaZeile({ unterzeile, className = '', eng = false, ohneAnrufe
       <div className="flex-1 min-w-0 leading-[1.35]">
         <p className="text-[16.5px] font-bold text-pm-ink">{BERATERIN}</p>
         <p className="text-[13.5px] text-pm-muted">{unterzeile}</p>
+        {mitNummer && (ohneAnrufen
+          ? <span aria-disabled="true" className={`${nummer} text-pm-mute`} data-anrufen-aus>{TELEFON}</span>
+          : <a href={TELEFON_HREF} aria-label={`${BERATERIN} anrufen: ${TELEFON}`} className={`${nummer} relative rounded text-pm-ink before:absolute before:inset-x-0 before:-inset-y-[10px] before:content-[''] hover:underline hover:underline-offset-4`}>{TELEFON}</a>)}
       </div>
       {eng ? <div className="flex flex-none items-center gap-3 max-[374px]:gap-2">{knoepfe}</div> : knoepfe}
     </div>
@@ -94,12 +101,12 @@ export function MartaZeile({ unterzeile, className = '', eng = false, ohneAnrufe
  *  `hinweisAusserhalb`. Ohne Angabe wie bisher.
  *  `ohneRahmen` (Registry #216): ohne eigene Karte und ohne Innenabstand, für Marta als Teil einer anderen Karte (Kasten unter
  *  der Pflegekräfte-Liste); Abstand und Trennlinie gibt der Aufrufer. */
-export function MartaBox({ sterne, ohneVertrauen = false, nurVertrauen = false, ohneRahmen = false, erreichbar, hinweisAusserhalb, titel = 'Noch Fragen?' }: { sterne: SterneStand | null; ohneVertrauen?: boolean; nurVertrauen?: boolean; ohneRahmen?: boolean; erreichbar?: boolean; hinweisAusserhalb?: string; /** Überschrift (Standard „Noch Fragen?“). */ titel?: string }) {
+export function MartaBox({ sterne, ohneVertrauen = false, nurVertrauen = false, ohneRahmen = false, erreichbar, hinweisAusserhalb, mitNummer = false, titel = 'Noch Fragen?' }: { sterne: SterneStand | null; ohneVertrauen?: boolean; nurVertrauen?: boolean; ohneRahmen?: boolean; erreichbar?: boolean; hinweisAusserhalb?: string; /** Nummer ausgeschrieben statt Anruf-Knopf (MartaZeile). */ mitNummer?: boolean; /** Überschrift (Standard „Noch Fragen?“). */ titel?: string }) {
   return (
     <div className={ohneRahmen ? undefined : 'rounded-card bg-white border border-[#EFEBE4] p-[18px]'}>
       {!nurVertrauen && (<>
       <p className="text-[15px] font-bold text-pm-ink">{titel}</p>
-      <MartaZeile className="mt-3" unterzeile={<>Ihre Beraterin · {ERREICHBAR}</>} ohneAnrufen={erreichbar === false} />
+      <MartaZeile className="mt-3" unterzeile={<>Ihre Beraterin · {ERREICHBAR}</>} ohneAnrufen={erreichbar === false} mitNummer={mitNummer} />
       {erreichbar === false && hinweisAusserhalb && <p className="mt-2.5 text-[13.5px] leading-snug text-pm-muted">{hinweisAusserhalb}</p>}
       </>)}
       {!ohneVertrauen && (<>

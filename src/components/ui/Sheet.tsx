@@ -1,8 +1,9 @@
-// Pop-up im Portal (Martin 24.09.2026): auf dem Handy von unten, am Desktop mittig im Handyrahmen.
+// Pop-up im Portal (Martin 24.09.2026): auf dem Handy von unten, ab 768 px mittig (seit Registry #229 ohne Handyrahmen).
 // Oben rechts IMMER ein X zum Schließen (40 px), dazu Esc und Tippen auf den Hintergrund.
 // Fokus springt beim Öffnen ins Pop-up und bleibt dort (Tab läuft im Kreis).
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { sperreScrollen } from '../../lib/scrollSperre';
 
 export function Sheet({
   offen, titel, icon, onClose, children, fuss,
@@ -30,14 +31,13 @@ export function Sheet({
       else if (!e.shiftKey && document.activeElement === letztes) { e.preventDefault(); erstes.focus(); }
     };
     document.addEventListener('keydown', taste);
-    const ueberlauf = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const freigeben = sperreScrollen();
     return () => {
       document.removeEventListener('keydown', taste);
-      document.body.style.overflow = ueberlauf;
+      freigeben();
       // Fokus zurück, aber OHNE Scrollen (Registry #145): Führt ein Knopf im Pop-up woandershin (weich zur Pflegesituation),
-      // holte focus() den alten Knopf zurück ins Bild — Chrome/Edge brechen damit am Computer (Handyrahmen mit eigenem
-      // Scroll-Behälter) das weiche Scrollen ab, die Seite blieb an der Karte stehen (gemessen 1.413 statt 96 px).
+      // holte focus() den alten Knopf zurück ins Bild — Chrome/Edge brachen damit am Computer das weiche Scrollen ab, die
+      // Seite blieb an der Karte stehen (gemessen 1.413 statt 96 px).
       zuvor.current?.focus?.({ preventScroll: true });
     };
   }, [offen]);
@@ -51,7 +51,7 @@ export function Sheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titelId}
-        className="relative w-full md:max-w-[390px] max-h-[88vh] overflow-y-auto bg-white rounded-t-[24px] md:rounded-[24px] px-5 pt-4 pb-[calc(22px+env(safe-area-inset-bottom))]"
+        className="relative w-full md:max-w-[480px] max-h-[88vh] overflow-y-auto bg-white rounded-t-[24px] md:rounded-[24px] px-5 pt-4 pb-[calc(22px+env(safe-area-inset-bottom))]"
       >
         <div className="flex items-center gap-3">
           {icon}
