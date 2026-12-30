@@ -150,60 +150,63 @@ export const JobsPreviewPage: FC = () => {
   const jobs = sortJobs(MOCK_JOBS);
 
   return (
-    // Ohne Handyrahmen am Computer (Registry #229), Kopfleiste wie im Portal.
-    <div className="min-h-screen bg-white md:bg-pm-paper">
-      {/* Navbar — Logo bleibt, "Hilfe" rechts. Kein Back-Pfeil — wir
-          SIND auf der Übersichts-Seite. */}
-      <nav className="sticky top-0 z-40" style={{ background: 'white', boxShadow: '0 1px 0 #E5E3DF, 0 2px 8px rgba(0,0,0,0.06)' }}>
-        <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between md:h-[72px] md:px-5 md:py-0">
-          <div className="flex items-center gap-3">
-            <img src="/LOGO-PRIMUNDUS.webp" alt="Primundus" className="h-6 md:h-8" />
-          </div>
-          <div className="flex items-center gap-2">
-            <button className="flex items-center gap-1.5 bg-white hover:bg-[#F8F7F5] text-[#8B7355] border border-[#E5E3DF] rounded-full px-3 py-1.5 text-xs font-semibold transition-colors">
-              <Phone className="w-3.5 h-3.5" />
-              Hilfe
-            </button>
-          </div>
-        </div>
-      </nav>
+    <div className="min-h-screen bg-gray-100 md:flex md:items-start md:justify-center md:py-10">
+      <div className="min-h-screen md:min-h-0 bg-white w-full md:w-[390px] md:min-h-[844px] md:rounded-[48px] md:shadow-2xl md:overflow-hidden md:border-[8px] md:border-gray-800 md:ring-4 md:ring-gray-900/10 relative" style={{ fontFamily: 'inherit' }}>
+        <div id="portal-scroll-container" className="md:h-[844px] md:overflow-y-auto md:overflow-x-hidden">
+          {/* Navbar — Logo bleibt, "Hilfe" rechts. Kein Back-Pfeil — wir
+              SIND auf der Übersichts-Seite. */}
+          <nav className="sticky top-0 z-40" style={{ background: 'white', boxShadow: '0 1px 0 #E5E3DF, 0 2px 8px rgba(0,0,0,0.06)' }}>
+            <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <img src="/LOGO-PRIMUNDUS.webp" alt="Primundus" className="h-6" />
+              </div>
+              <div className="flex items-center gap-2">
+                <button className="flex items-center gap-1.5 bg-white hover:bg-[#F8F7F5] text-[#8B7355] border border-[#E5E3DF] rounded-full px-3 py-1.5 text-xs font-semibold transition-colors">
+                  <Phone className="w-3.5 h-3.5" />
+                  Hilfe
+                </button>
+              </div>
+            </div>
+          </nav>
 
-      {/* Vorschau-Banner */}
-      <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-[12px] text-amber-800 text-center">
-        <strong>Live-Vorschau</strong> · Mock-Daten · keine echte Buchung
-      </div>
-
-      {/* Brauner Hero (Portal-Standard) */}
-      <div className="relative overflow-hidden" style={{ background: 'linear-gradient(135deg, #6B5444 0%, #8B7355 55%, #A18973 100%)' }}>
-        <div className="absolute -top-12 -right-12 w-52 h-52 rounded-full" style={{ background: 'rgba(255,255,255,0.06)' }} />
-        <div className="absolute -bottom-10 -left-10 w-40 h-40 rounded-full" style={{ background: 'rgba(255,255,255,0.06)' }} />
-        <div className="relative max-w-3xl mx-auto px-5 pt-8 pb-3">
-          <p className="text-[15px] font-medium mb-3" style={{ color: 'rgba(255,255,255,0.8)' }}>Guten Tag, Frau Dachs.</p>
-          <h1 className="text-[1.65rem] font-bold text-white leading-tight mb-2">Ihre Einsätze auf einen Blick</h1>
-          <p className="text-[14px] leading-relaxed mb-5" style={{ color: 'rgba(255,255,255,0.8)' }}>
-            Ihr laufender Einsatz, geplante Folge-Einsätze und Ihre Historie — alles an einem Ort.
-          </p>
-          <div className="inline-flex items-center gap-2 rounded-full px-4 py-2" style={{ background: 'rgba(255,255,255,0.15)', border: '1px solid rgba(255,255,255,0.3)' }}>
-            <Check className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={3} style={{ color: 'rgba(255,255,255,0.9)' }} />
-            <span className="text-[14px] font-medium" style={{ color: 'rgba(255,255,255,0.95)' }}>
-              {/* Pill summarized: gebucht zählt zu "geplant" (= in der
-                  Zukunft). Im Detail/Karten-Badge bleiben die zwei
-                  Status optisch getrennt (Amber vs Blau). */}
-              {jobs.filter(j => j.status === 'laufend').length} laufend · {jobs.filter(j => j.status === 'gebucht' || j.status === 'geplant').length} geplant
-            </span>
+          {/* Vorschau-Banner */}
+          <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-[12px] text-amber-800 text-center">
+            <strong>Live-Vorschau</strong> · Mock-Daten · keine echte Buchung
           </div>
-        </div>
-        <svg viewBox="0 0 390 28" className="w-full block md:h-10" style={{ marginBottom: '-1px' }} preserveAspectRatio="none">
-          <path d="M0,14 C100,28 290,0 390,14 L390,28 L0,28 Z" fill="#F8F7F5" />
-        </svg>
-      </div>
 
-      {/* Content */}
-      <div style={{ background: '#F8F7F5' }}>
-        <div className="max-w-3xl mx-auto px-4 py-6">
-          <p className="text-xs font-bold text-gray-600 uppercase tracking-wider px-1 mb-2">Ihre Einsätze</p>
-          <div className="space-y-2">
-            {jobs.map(j => <JobCard key={j.id} job={j} totalCount={jobs.length} />)}
+          {/* Brauner Hero (Portal-Standard) */}
+          <div className="relative overflow-hidden" style={{ background: 'linear-gradient(135deg, #6B5444 0%, #8B7355 55%, #A18973 100%)' }}>
+            <div className="absolute -top-12 -right-12 w-52 h-52 rounded-full" style={{ background: 'rgba(255,255,255,0.06)' }} />
+            <div className="absolute -bottom-10 -left-10 w-40 h-40 rounded-full" style={{ background: 'rgba(255,255,255,0.06)' }} />
+            <div className="relative max-w-3xl mx-auto px-5 pt-8 pb-3">
+              <p className="text-[15px] font-medium mb-3" style={{ color: 'rgba(255,255,255,0.8)' }}>Guten Tag, Frau Dachs.</p>
+              <h1 className="text-[1.65rem] font-bold text-white leading-tight mb-2">Ihre Einsätze auf einen Blick</h1>
+              <p className="text-[14px] leading-relaxed mb-5" style={{ color: 'rgba(255,255,255,0.8)' }}>
+                Ihr laufender Einsatz, geplante Folge-Einsätze und Ihre Historie — alles an einem Ort.
+              </p>
+              <div className="inline-flex items-center gap-2 rounded-full px-4 py-2" style={{ background: 'rgba(255,255,255,0.15)', border: '1px solid rgba(255,255,255,0.3)' }}>
+                <Check className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={3} style={{ color: 'rgba(255,255,255,0.9)' }} />
+                <span className="text-[14px] font-medium" style={{ color: 'rgba(255,255,255,0.95)' }}>
+                  {/* Pill summarized: gebucht zählt zu "geplant" (= in der
+                      Zukunft). Im Detail/Karten-Badge bleiben die zwei
+                      Status optisch getrennt (Amber vs Blau). */}
+                  {jobs.filter(j => j.status === 'laufend').length} laufend · {jobs.filter(j => j.status === 'gebucht' || j.status === 'geplant').length} geplant
+                </span>
+              </div>
+            </div>
+            <svg viewBox="0 0 390 28" className="w-full block" style={{ marginBottom: '-1px' }} preserveAspectRatio="none">
+              <path d="M0,14 C100,28 290,0 390,14 L390,28 L0,28 Z" fill="#F8F7F5" />
+            </svg>
+          </div>
+
+          {/* Content */}
+          <div style={{ background: '#F8F7F5' }}>
+            <div className="max-w-3xl mx-auto px-4 py-6">
+              <p className="text-xs font-bold text-gray-600 uppercase tracking-wider px-1 mb-2">Ihre Einsätze</p>
+              <div className="space-y-2">
+                {jobs.map(j => <JobCard key={j.id} job={j} totalCount={jobs.length} />)}
+              </div>
+            </div>
           </div>
         </div>
       </div>

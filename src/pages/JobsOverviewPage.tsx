@@ -36,18 +36,24 @@ function jobHref(token: string, job: LeadJobRow): string {
 }
 
 const Frame: FC<{ children: React.ReactNode }> = ({ children }) => (
-  // Ohne Handyrahmen am Computer (Registry #229), Kopfleiste wie im Portal.
-  <div className="min-h-screen bg-white md:bg-pm-paper">
-    <nav className="sticky top-0 z-40" style={{ background: 'white', boxShadow: '0 1px 0 #E5E3DF, 0 2px 8px rgba(0,0,0,0.06)' }}>
-      <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between md:h-[72px] md:px-5 md:py-0">
-        <img src="/LOGO-PRIMUNDUS.webp" alt="Primundus" className="h-6 md:h-8" />
-        <button className="flex items-center gap-1.5 bg-white hover:bg-[#F8F7F5] text-[#8B7355] border border-[#E5E3DF] rounded-full px-3 py-1.5 text-xs font-semibold transition-colors">
-          <Phone className="w-3.5 h-3.5" />
-          Hilfe
-        </button>
+  <div className="min-h-screen bg-gray-100 md:flex md:items-start md:justify-center md:py-10">
+    <div
+      className="min-h-screen md:min-h-0 bg-white w-full md:w-[390px] md:min-h-[844px] md:rounded-[48px] md:shadow-2xl md:overflow-hidden md:border-[8px] md:border-gray-800 md:ring-4 md:ring-gray-900/10 relative"
+      style={{ fontFamily: 'inherit' }}
+    >
+      <div id="portal-scroll-container" className="md:h-[844px] md:overflow-y-auto md:overflow-x-hidden">
+        <nav className="sticky top-0 z-40" style={{ background: 'white', boxShadow: '0 1px 0 #E5E3DF, 0 2px 8px rgba(0,0,0,0.06)' }}>
+          <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
+            <img src="/LOGO-PRIMUNDUS.webp" alt="Primundus" className="h-6" />
+            <button className="flex items-center gap-1.5 bg-white hover:bg-[#F8F7F5] text-[#8B7355] border border-[#E5E3DF] rounded-full px-3 py-1.5 text-xs font-semibold transition-colors">
+              <Phone className="w-3.5 h-3.5" />
+              Hilfe
+            </button>
+          </div>
+        </nav>
+        {children}
       </div>
-    </nav>
-    {children}
+    </div>
   </div>
 );
 
@@ -68,7 +74,7 @@ const Hero: FC<{ greeting: string; laufend: number; geplant: number }> = ({ gree
         </span>
       </div>
     </div>
-    <svg viewBox="0 0 390 28" className="w-full block md:h-10" style={{ marginBottom: '-1px' }} preserveAspectRatio="none">
+    <svg viewBox="0 0 390 28" className="w-full block" style={{ marginBottom: '-1px' }} preserveAspectRatio="none">
       <path d="M0,14 C100,28 290,0 390,14 L390,28 L0,28 Z" fill="#F8F7F5" />
     </svg>
   </div>
@@ -101,7 +107,7 @@ const JobCard: FC<{ token: string; job: LeadJobRow }> = ({ token, job }) => {
 };
 
 const Centered: FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div style={{ background: '#F8F7F5' }} className="min-h-[60vh]">
+  <div style={{ background: '#F8F7F5' }} className="min-h-[60vh] md:min-h-[600px]">
     <div className="max-w-3xl mx-auto px-6 py-16 text-center text-gray-600 text-[15px]">{children}</div>
   </div>
 );
