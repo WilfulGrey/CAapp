@@ -51,7 +51,7 @@ describe('Bewerbungskarte gegliedert (Registry #164)', () => {
     expect(onReview).toHaveBeenCalledTimes(1);
     // Unter dem Knopf dieselben Punkte und Kennzahlen wie die Preiskarte vor dem Speichern.
     const punkte = container.querySelector('[data-garantie]') as HTMLElement;
-    expect(within(punkte).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Bestpreisgarantie', 'Keine Vermittlungsgebühren', 'Tägliche Kündigung', 'Taggenaue Abrechnung']);
+    expect(within(punkte).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Bestpreisgarantie', 'Eigenes Personal mit A1-Schein', 'Keine Vermittlungsgebühr', 'Keine Mindestlaufzeit']);
     expect(container.querySelector('[data-kopf-warum]')!.textContent).toBe('Warum Primundus?');
     expect(container.querySelector('[data-vertrauen]')!.textContent).toMatch(/4,9.*126 Bewertungen.*20 Jahre.*6× in Folge/);
     await userEvent.setup().click(within(punkte).getByRole('button', { name: /^Bestpreisgarantie/ }));

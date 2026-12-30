@@ -19,11 +19,12 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { AlertTriangle, Check, ChevronRight, FileText, Sparkles, UserRound } from 'lucide-react';
 import { GARANTIE_PORTAL } from '../../lib/garantie';
-import { HERO_PUNKTE } from '../../lib/heroPunkte';
+import { PORTAL_PUNKTE } from '../../lib/heroPunkte';
 import type { Nurse } from '../../types';
 import type { SterneStand } from '../../lib/sterne';
 import { BewertungsZeile } from './BewertungsZeile';
 import { DeutschPunkte } from './PflegekraftProfil';
+import { PunktText } from './PunktText';
 import { useEinsatzStand } from '../../lib/mamamia/hooks';
 import { kurzDatum } from './SucheStand';
 import { displayName, initials } from './shared';
@@ -259,17 +260,15 @@ function KleinerHaken() {
 }
 
 /**
- * Abschluss der Angebotskarte (Runde 30): die vier festen Punkte (HERO_PUNKTE + Bestpreisgarantie, Martin 26.09.: „die
- * müssen doch überall gleich sein"). Seit Runde 32 ohne Siegel: Martin will den Testsieger bei der Einleitung.
+ * Abschluss der Angebotskarte (Runde 30): die vier festen Punkte (Bestpreisgarantie + PORTAL_PUNKTE, Martin 26.09.: „die
+ * müssen doch überall gleich sein"; seit Registry #228 im selben Wortlaut und in derselben Reihenfolge wie die Preiskarte).
+ * Seit Runde 32 ohne Siegel: Martin will den Testsieger bei der Einleitung.
  */
 export function AngebotSicherheit({ onBestpreis }: { onBestpreis: () => void }) {
   const zeile = 'flex items-start gap-2 text-[14.5px] font-medium leading-[1.4] text-pm-ink';
   return (
     <div className="mt-5 border-t border-pm-line pt-5">
       <ul className="grid gap-3">
-        {HERO_PUNKTE.map((t) => (
-          <li key={t} className={zeile}><KleinerHaken /><span>{t}</span></li>
-        ))}
         <li className={zeile}>
           <KleinerHaken />
           <span className="flex-1">{GARANTIE_PORTAL.titel}</span>
@@ -281,6 +280,9 @@ export function AngebotSicherheit({ onBestpreis }: { onBestpreis: () => void }) 
             Mehr Infos&nbsp;›
           </button>
         </li>
+        {PORTAL_PUNKTE.map((t) => (
+          <li key={t} className={zeile}><KleinerHaken /><PunktText text={t} /></li>
+        ))}
       </ul>
     </div>
   );

@@ -1,19 +1,38 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HERO_PUNKTE } from '../lib/heroPunkte';
-import { HERO_PUNKTE as ORIGINAL, PORTAL_PUNKTE } from '../../project 3/lib/hero-punkte';
-import { GARANTIE_PUNKTE } from '../components/portal/EinstiegMinimal';
+import { PORTAL_PUNKTE } from '../lib/heroPunkte';
+import { HERO_PUNKTE as KALKULATION, PORTAL_PUNKTE as STARTSEITE } from '../../project 3/lib/hero-punkte';
+import { KOPF_PUNKTE } from '../components/portal/EinstiegMinimal';
 
-describe('Hero-Punkte: Spiegel und Startseite (Registry #158)', () => {
-  it('gleicher Wortlaut, gleiche Reihenfolge (ältere Portal-Ansichten und /kalkulation)', () => {
-    expect([...HERO_PUNKTE]).toEqual([...ORIGINAL]);
+const quelle = (...teile: string[]) => readFileSync(join(__dirname, '..', '..', ...teile), 'utf8');
+
+describe('Vier Punkte: Startseite des Rechners und Kundenportal gleich (Registry #158, #228)', () => {
+  it('Wortlaut Martins vom 30.12.2026, im Portal nur eine Quelle', () => {
+    // „HIER würde ich den punkt ersetzen durch: Eigenes Personal mit A1-Schein - auch im kundenportal alle punkte gleich“
+    expect([...STARTSEITE]).toEqual(['Eigenes Personal mit A1-Schein', 'Keine Vermittlungsgebühr', 'Keine Mindestlaufzeit']);
+    expect([...PORTAL_PUNKTE]).toEqual([...STARTSEITE]);
+    expect(KOPF_PUNKTE).toBe(PORTAL_PUNKTE);
+    // /kalkulation behält seine drei Punkte mit eigener Unterzeile.
+    expect([...KALKULATION]).toEqual(['Keine Vermittlungsgebühr', 'Kein Vertrag vor Ihrer Auswahl', 'Täglich kündbar, taggenau abgerechnet']);
   });
 
-  it('unter dem Hero-Knopf dieselben Punkte wie im Portal unter dem Preis, Bestpreisgarantie zuerst (Registry #158)', () => {
+  it('jede Liste im Portal: Bestpreisgarantie zuerst, dann PORTAL_PUNKTE', () => {
+    const kompakt = quelle('src/components/portal/KompaktEinstieg.tsx');
+    const angebot = kompakt.slice(kompakt.indexOf('export function AngebotSicherheit'));
+    expect(angebot.indexOf('{GARANTIE_PORTAL.titel}')).toBeGreaterThan(-1);
+    expect(angebot.indexOf('PORTAL_PUNKTE.map(')).toBeGreaterThan(angebot.indexOf('{GARANTIE_PORTAL.titel}'));
+    const seite = quelle('src/pages/CustomerPortalPage.tsx');
+    for (const [von, bis] of [['const vierPunkte = ', 'const LINK_RUHIG'], ['const vierPunkteRuhig = ', 'const patientFormular']]) {
+      const liste = seite.slice(seite.indexOf(von), seite.indexOf(bis));
+      expect(liste.indexOf('Bestpreisgarantie{')).toBeGreaterThan(-1);
+      expect(liste.indexOf('PORTAL_PUNKTE.map(')).toBeGreaterThan(liste.indexOf('Bestpreisgarantie{'));
+    }
+  });
+
+  it('unter dem Hero-Knopf: Bestpreisgarantie zuerst, grüne Haken (Registry #158)', () => {
     // Martin 09.11.2026: „Punkte unter dem Text sind gut. Mache live“.
-    expect([...PORTAL_PUNKTE]).toEqual([...GARANTIE_PUNKTE]);
-    const formular = readFileSync(join(__dirname, '..', '..', 'project 3', 'components/calculator/MultiStepForm.tsx'), 'utf8');
+    const formular = quelle('project 3', 'components/calculator/MultiStepForm.tsx');
     const hero = formular.slice(formular.indexOf('<ul className="mt-5 flex flex-col gap-3 lg:pl-1.5">'), formular.indexOf('<BestpreisDialog open={garantieOffen}'));
     expect(hero.indexOf('{GARANTIE.wort}')).toBeGreaterThan(-1);
     expect(hero.indexOf('PORTAL_PUNKTE.map(')).toBeGreaterThan(hero.indexOf('{GARANTIE.wort}'));

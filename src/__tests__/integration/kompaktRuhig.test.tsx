@@ -169,10 +169,10 @@ describe('Kompakt-Einstieg, älterer Entwurf „ruhig“ (`?look=ruhig`)', () =>
     expect(link.className).toContain('underline');
     expect(link.className).not.toMatch(/\bbg-|\bborder\b|rounded/);
     // Dann die vier Punkte der Startseite.
-    const punkt = inKarte.getByText('Kein Vertrag vor Ihrer Auswahl');
+    const punkt = inKarte.getAllByRole('listitem').find((li) => li.textContent === 'Eigenes Personal mit A1-Schein')!;
     expect(link.compareDocumentPosition(punkt) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(inKarte.getByText('Keine Vermittlungsgebühr')).toBeInTheDocument();
-    expect(inKarte.getByText('Täglich kündbar, taggenau abgerechnet')).toBeInTheDocument();
+    expect(inKarte.getByText('Keine Mindestlaufzeit')).toBeInTheDocument();
     expect(karte.querySelector('.bg-pm-mint')).toBeNull();
     // Unten in der Karte: Siegel, daneben Testsieger/Erfahrung, darunter die Sterne (Runde 15), nach den vier Punkten.
     const siegel = karte.querySelector('img[src="/badge-testsieger.webp"]')!;
@@ -233,7 +233,7 @@ describe('Kompakt-Einstieg, älterer Entwurf „ruhig“ (`?look=ruhig`)', () =>
     render(<CustomerPortalPage />);
     await screen.findByRole('region', { name: 'Ihre passenden Pflegekräfte' }, { timeout: 5000 });
     const karte = screen.getByText('Ihre Betreuungskosten').closest('.shadow-lift') as HTMLElement;
-    expect(within(karte).getByText('Kein Vertrag vor Ihrer Auswahl')).toBeInTheDocument();
+    expect(within(karte).getAllByRole('listitem').map((li) => li.textContent)).toContain('Eigenes Personal mit A1-Schein');
     expect(within(karte).getByRole('button', { name: 'Mehr Infos' })).toBeInTheDocument();
     await userEvent.click(within(karte).getByRole('button', { name: 'Alle Kosten im Überblick ›' }));
     expect(document.getElementById('kosten-ueberblick')).not.toBeNull();

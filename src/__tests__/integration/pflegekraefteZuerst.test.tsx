@@ -151,8 +151,8 @@ describe('Pflegekräfte zuerst vor dem ersten Speichern (Registry #145, ?einstie
     const punkte = within(karte).getByText('Täglich kündbar').closest('ul')!;
     expect(punkte.className).toContain('grid-cols-2');
     // Nicht die Startseiten-Punkte.
-    expect(screen.queryByText('Kein Vertrag vor Ihrer Auswahl')).toBeNull();
-    expect(screen.queryByText('Täglich kündbar, taggenau abgerechnet')).toBeNull();
+    expect(document.body.textContent).not.toContain('Eigenes Personal mit A1-Schein');
+    expect(screen.queryByText('Keine Mindestlaufzeit')).toBeNull();
     // Weiche Trennzeichen (U+00AD), nur beim Umbruch sichtbar, zählen nicht zum Wortlaut. Martin 03.11.: Hemmungen nehmen,
     // zum Profil animieren; „Erst auswählen, dann buchen“ und „Tagesgenaue Abrechnung“ sind raus.
     expect([...punkte.querySelectorAll('li')].map((li) => li.textContent?.replace(/\u00AD/g, '').replace(/\u00A0/g, ' '))).toEqual([

@@ -189,13 +189,12 @@ describe('Minimal-Einstieg vor dem ersten Speichern (Registry #147)', () => {
     expect(karte.querySelector('[data-nach-zuschuessen]')).toBeNull();
     expect(karte.textContent).not.toMatch(/Eine Person|Pflegegrad 3/);
     expect(within(karte).getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
-    // Vier gleichwertige kurze Punkte im Wortlaut Martins (13.11.: „Punkte ändern zu: Bestpreisgarantie, Keine
-    // Vermittlungsgebühren, Tägliche Kündigung, Taggenaue Abrechnung“), die Garantie zuerst und antippbar.
+    // Vier gleichwertige kurze Punkte im Wortlaut Martins (30.12.2026: „Eigenes Personal mit A1-Schein - auch im kundenportal
+    // alle punkte gleich“), dieselben wie auf der Startseite des Rechners, die Garantie zuerst und antippbar.
     const garantie = karte.querySelector('[data-garantie]') as HTMLElement;
-    expect(within(garantie).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Bestpreisgarantie', 'Keine Vermittlungsgebühren', 'Tägliche Kündigung', 'Taggenaue Abrechnung']);
-    expect(KOPF_PUNKTE).toEqual(['Keine Vermittlungsgebühren', 'Tägliche Kündigung', 'Taggenaue Abrechnung']);
-    // Die bisherigen Punkte stehen nur noch in der Angebotsmail.
-    expect(karte.textContent).not.toMatch(/Keine Vorauszahlung|Keine Mindestlaufzeit/);
+    expect(within(garantie).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Bestpreisgarantie', 'Eigenes Personal mit A1-Schein', 'Keine Vermittlungsgebühr', 'Keine Mindestlaufzeit']);
+    // „Keine Vorauszahlung“ steht nur noch in den Mails.
+    expect(karte.textContent).not.toMatch(/Keine Vorauszahlung|Tägliche Kündigung|Taggenaue Abrechnung/);
     expect(within(garantie).getByRole('button', { name: /^Bestpreisgarantie/ })).toBeInTheDocument();
     const vertrauen = karte.querySelector('[data-vertrauen]') as HTMLElement;
     expect(vertrauen.tagName).toBe('DL');
@@ -1223,12 +1222,12 @@ describe('Kopfbereich: Gruß klein, Titel groß, ruhige Preiskarte (Martin 13.11
     expect(warum.textContent).toBe(WARUM_TITEL);
     expect(warum).toHaveAttribute('data-kopf-warum');
     for (const k of ['text-[15px]', 'font-normal', 'text-pm-muted']) expect(warum.className).toContain(k);
-    // „zu bunt“: kein Mintkasten, dunkle Schrift, grüne Haken; die vier Punkte im Wortlaut Martins vom 13.11.
+    // „zu bunt“: kein Mintkasten, dunkle Schrift, grüne Haken; die vier Punkte im Wortlaut Martins vom 30.12.
     const garantie = karte.querySelector('[data-garantie]') as HTMLElement;
     expect(garantie.className).not.toMatch(/bg-pm-mint|rounded-\[14px\]/);
     const punkte = within(garantie).getAllByRole('listitem');
     expect(punkte.map((li) => li.textContent)).toEqual(['Bestpreisgarantie', ...KOPF_PUNKTE]);
-    expect(punkte.map((li) => li.textContent)).toEqual(['Bestpreisgarantie', 'Keine Vermittlungsgebühren', 'Tägliche Kündigung', 'Taggenaue Abrechnung']);
+    expect(punkte.map((li) => li.textContent)).toEqual(['Bestpreisgarantie', 'Eigenes Personal mit A1-Schein', 'Keine Vermittlungsgebühr', 'Keine Mindestlaufzeit']);
     for (const li of punkte) {
       expect(li.className).toContain('text-pm-ink');
       expect(li.querySelector('svg')!.getAttribute('class')).toContain('text-pm-green');
