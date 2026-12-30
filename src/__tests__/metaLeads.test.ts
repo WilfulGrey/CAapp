@@ -14,6 +14,10 @@ const sendEmail = vi.fn(async (an: string, t: { subject: string; html: string; t
   gesendet.push({ an, betreff: t.subject, html: t.html, text: t.text, optionen: o });
   return { success: sendenErfolg(an) };
 });
+// Bewerber-Fragebögen laufen im selben Takt mit (Registry #226), geprüft in fragebogen.test.ts.
+vi.mock('@/lib/bewertungen-server', () => ({ supabaseDienst: () => ({}) }));
+vi.mock('@/lib/email', () => ({ sendEmail: vi.fn() }));
+vi.mock('@/lib/fragebogen', () => ({ verarbeiteFrageboegen: vi.fn(async () => ({ einladungen: 0, antworten: 0 })) }));
 vi.mock('../../project 3/lib/email', () => ({ sendEmail: (...a: unknown[]) => (sendEmail as unknown as (...x: unknown[]) => unknown)(...a) }));
 
 const { nextServer } = vi.hoisted(() => ({

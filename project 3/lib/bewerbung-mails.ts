@@ -1,6 +1,6 @@
 /* Bewerbungsmails (Bestätigung DE, Bestätigung PL, Meldung ans Team). Wortlaut und Look freigegeben von Martin 28.12.2026. */
 export interface Mail { subject: string; html: string; text: string }
-export interface Bewerbung { name: string; telefon: string; telLink: string; email: string; antworten: [string, string][]; region?: string }
+export interface Bewerbung { name: string; telefon: string; telLink: string; email: string; antworten: [string, string][] }
 
 const BILDER = "https://kostenrechner.primundus.de/images";
 const DATENSCHUTZ = "https://www.primundus.de/datenschutz";
@@ -11,17 +11,13 @@ export const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /* Freitext aus dem Formular landet in Mails an eine frei eingetippte Adresse. Deshalb hier nur, was wie ein
-   Vorname, ein Ort oder eine Nummer aussieht — sonst ließe sich das Formular für fremde Werbung missbrauchen. */
+   Vorname oder eine Nummer aussieht — sonst ließe sich das Formular für fremde Werbung missbrauchen. */
 export function vorname(name: string): string {
   const w = name.trim().split(/\s+/)[0] ?? "";
   if (!/^\p{L}[\p{L}'’-]{1,24}$/u.test(w)) return "";
   return w === w.toLowerCase() || w === w.toUpperCase()
     ? w.toLowerCase().replace(/(^|-)\p{L}/gu, (b) => b.toUpperCase())
     : w;
-}
-export function ort(region: string): string {
-  const r = region.trim();
-  return /^[\p{L}\d ,/()'’.-]{2,60}$/u.test(r) && !/\.\p{L}{2,}/u.test(r) && !r.includes("//") ? r : "";
 }
 export const nummer = (tel: string) => (/^\+?[\d ()/-]{6,24}$/.test(tel.trim()) ? tel.trim() : "");
 
@@ -58,23 +54,6 @@ function bestaetigung(t: Texte): Mail {
   };
 }
 
-export function bestaetigungDe(b: Bewerbung): Mail {
-  const v = vorname(b.name), tel = nummer(b.telefon), r = ort(b.region ?? "");
-  return bestaetigung({
-    subject: "Deine Bewerbung als Vertriebspartner ist angekommen",
-    titel: [v ? `Danke, ${v}!` : "Danke!", "Deine Bewerbung ist da."],
-    einleitung: "Du möchtest als Vertriebspartner von Primundus durchstarten und Familien für die 24-Stunden-Pflege zu Hause gewinnen. Darüber freuen wir uns.",
-    weiter: "So geht es weiter",
-    schritte: [
-      ["Bewerbung angekommen", "Du musst jetzt nichts weiter tun."],
-      ["Wir rufen dich an", `${tel ? `Unter ${tel}. ` : ""}Falls die Nummer nicht stimmt, antworte kurz auf diese E-Mail.`],
-      ["Wir besprechen die Zusammenarbeit", `Deine Region${r ? ` (${r})` : ""}, den Ablauf und alles, was du wissen möchtest.`],
-    ],
-    frage: "Du hast schon jetzt eine Frage? Antworte einfach auf diese E-Mail.",
-    gruss: "Bis bald!", team: "Dein Team von Primundus", datenschutz: "Datenschutz",
-  });
-}
-
 export function bestaetigungPl(b: Bewerbung): Mail {
   const tel = nummer(b.telefon);
   return bestaetigung({
@@ -108,5 +87,45 @@ export function teamMail(stelle: string, b: Bewerbung, bestaetigt: boolean): Mai
       p(`E-Mail: <a href="mailto:${esc(b.email)}" style="color:#8B7355;font-weight:600;">${esc(b.email)}</a>`) +
       kasten("Antworten", `${TABELLE}>${zeilen}</table>`), hinweis, false),
     text: [`${stelle}: ${name}`, `Telefon: ${b.telefon}\nE-Mail: ${b.email}`, b.antworten.map(([a, w]) => `${a}: ${w}`).join("\n"), hinweis].join("\n\n"),
+  };
+}
+
+const FRAGEBOGEN = "https://kostenrechner.primundus.de/bewerbung/";
+const knopf = (href: string, t: string) =>
+  `${TABELLE} style="margin:0 0 20px;"><tr><td align="center" style="background:#E76F63;border-radius:28px;"><a href="${esc(href)}" style="display:block;padding:16px 20px;color:#ffffff;text-decoration:none;font-weight:700;font-size:17px;">${t}</a></td></tr></table>`;
+
+/** Eingangsbestätigung und Einladung zum Fragebogen in einem (Registry #226). */
+export function einladungDe(b: Bewerbung, token: string): Mail {
+  const v = vorname(b.name), link = FRAGEBOGEN + token;
+  const titel = v ? `Danke für deine Bewerbung, ${v}!` : "Danke für deine Bewerbung!";
+  const absatz = [
+    "Du hast dich über Facebook als Vertriebspartner von Primundus beworben. Du möchtest ein eigenes Gebiet aufbauen und dort Familien für die 24-Stunden-Pflege zu Hause gewinnen. Darüber freuen wir uns.",
+    "Damit wir uns auf unser Gespräch vorbereiten können, haben wir 7 Fragen an dich. Du kannst sie direkt am Handy beantworten, das dauert 10 bis 15 Minuten. Zum Schluss suchst du dir einen Termin für unser Telefonat aus.",
+  ];
+  const frage = "Du hast schon jetzt eine Frage? Antworte einfach auf diese E-Mail.";
+  const subject = "Deine Bewerbung bei Primundus: 7 Fragen und dein Telefontermin";
+  return {
+    subject,
+    html: rahmen(subject, h1(esc(titel)) + absatz.map((t) => p(t)).join("") + knopf(link, "7 Fragen beantworten") + p(frage) +
+      p('Bis bald!<br><b style="color:#2D1F0F;">Dein Team von Primundus</b>', 0), fuss("Datenschutz"), true),
+    text: [titel, ...absatz, `7 Fragen beantworten: ${link}`, frage, "Bis bald!\nDein Team von Primundus",
+      `PRIMUNDUS Sp. z o.o., ul. Poznańska 21/48, 00-685 Warszawa\ninfo@primundus.de\nDatenschutz: ${DATENSCHUTZ}`].join("\n\n"),
+  };
+}
+
+/** Ausgefüllter Fragebogen ans Team. `termin` null = kein Vorschlag passte. */
+export function antwortenMail(stelle: string, b: Bewerbung, termin: string | null, erreichbar = ""): Mail {
+  const name = b.name.replace(/\s+/g, " ").trim().slice(0, 80) || "ohne Namen";
+  const wann = termin ?? `Kein Termin passte. ${erreichbar ? `Am besten erreichbar: ${erreichbar}` : "Bitte anrufen und einen Termin finden."}`;
+  const zeilen = b.antworten.map(([a, w]) =>
+    `<tr><td style="padding:10px 0;border-top:1px solid #f0ebe4;font-size:15px;line-height:1.5;"><span style="color:#777;font-size:13px;">${esc(a)}</span><br><span style="color:#2D1F0F;">${esc(w).replace(/\n/g, "<br>")}</span></td></tr>`).join("");
+  return {
+    subject: `Fragebogen ausgefüllt (intern): ${name}${termin ? `, ${termin}` : ", ohne Termin"}`,
+    html: rahmen("Fragebogen ausgefüllt (intern)",
+      `<div style="display:inline-block;background:#E7F4EC;color:#1E5C3A;font-size:13px;font-weight:700;border-radius:12px;padding:3px 12px;margin-bottom:10px;">${esc(stelle)}</div>` + h1(esc(name)) +
+      kasten("Termin für den Anruf", esc(wann)) + knopf(`tel:${b.telLink}`, `Anrufen: ${esc(b.telefon)}`) +
+      p(`E-Mail: <a href="mailto:${esc(b.email)}" style="color:#8B7355;font-weight:600;">${esc(b.email)}</a>`) +
+      kasten("Antworten", `${TABELLE}>${zeilen}</table>`), "Interne Mail von Primundus.", false),
+    text: [`${stelle}: ${name}`, `Termin für den Anruf: ${wann}`, `Telefon: ${b.telefon}\nE-Mail: ${b.email}`, ...b.antworten.map(([a, w]) => `${a}\n${w}`)].join("\n\n"),
   };
 }

@@ -15,6 +15,9 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { timingSafeEqual } from 'crypto';
+import { supabaseDienst } from '@/lib/bewertungen-server';
+import { sendEmail } from '@/lib/email';
+import { verarbeiteFrageboegen } from '@/lib/fragebogen';
 import { MetaFehler, syncMetaLeads } from '@/lib/meta-leads';
 
 export const runtime = 'nodejs';
@@ -41,6 +44,13 @@ export async function POST(request: NextRequest) {
   if (laeuft) return NextResponse.json({ uebersprungen: 'voriger Lauf arbeitet noch' });
   laeuft = true;
   try {
+    // Bewerber-Fragebögen (Registry #226) zuerst und für sich: ein Meta-Ausfall hält sie nicht auf, sie halten die Leads nicht auf.
+    try {
+      const f = await verarbeiteFrageboegen(supabaseDienst(), sendEmail);
+      if (f.einladungen || f.antworten) console.log('[fragebogen]', JSON.stringify(f));
+    } catch (e) {
+      console.error('[fragebogen]', e instanceof Error ? e.message : String(e));
+    }
     const ergebnis = await syncMetaLeads();
     if (ergebnis.configured && ergebnis.inserted) console.log('[meta-leads]', JSON.stringify(ergebnis));
     return NextResponse.json(ergebnis);

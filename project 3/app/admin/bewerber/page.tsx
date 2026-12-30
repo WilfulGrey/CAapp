@@ -7,9 +7,26 @@
  * Gelesen wird über /api/admin/bewerber (Service-Key): die Tabelle hat RLS ohne Policy.
  * Fragen, Übersetzung und Reihenfolge: lib/bewerber-admin.ts.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Loader2, Phone } from 'lucide-react';
-import type { BewerberGruppe } from '@/lib/bewerber-admin';
+import type { BewerberFragebogen, BewerberGruppe } from '@/lib/bewerber-admin';
+
+function Fragebogen({ f }: { f: BewerberFragebogen }) {
+  const stand = !f.fertig ? 'angefangen, noch nicht abgeschickt' : f.termin ? `Anruf am ${f.termin}` : 'fertig, kein Termin passte';
+  return (
+    <details className="rounded-lg bg-[#FAF8F5] px-3.5 py-2.5 text-[15px]">
+      <summary className="cursor-pointer font-semibold text-[#5C4A32]">Fragebogen: {stand}</summary>
+      <dl className="mt-3 grid gap-3 leading-snug">
+        {f.antworten.map((a) => (
+          <div key={a.frage}>
+            <dt className="text-[13px] text-gray-500">{a.frage}</dt>
+            <dd className="whitespace-pre-line text-gray-900 [overflow-wrap:anywhere]">{a.wert}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
 
 export default function BewerberPage() {
   const [gruppen, setGruppen] = useState<BewerberGruppe[]>([]);
@@ -91,7 +108,8 @@ export default function BewerberPage() {
                   </thead>
                   <tbody>
                     {gruppe.bewerber.map((b) => (
-                      <tr key={b.id} className="border-t border-gray-100 align-top text-gray-900">
+                      <Fragment key={b.id}>
+                      <tr className="border-t border-gray-100 align-top text-gray-900">
                         <td className="px-3.5 py-2.5">
                           <div className="font-semibold">{b.name}</div>
                           <div className="whitespace-nowrap text-[13px] tabular-nums text-gray-500">{b.eingang}</div>
@@ -104,6 +122,8 @@ export default function BewerberPage() {
                         </td>
                         {b.antworten.map((a, i) => <td key={i} className="px-3.5 py-2.5">{a}</td>)}
                       </tr>
+                      {b.fragebogen && <tr><td colSpan={2 + gruppe.fragen.length} className="px-3.5 pb-3"><Fragebogen f={b.fragebogen} /></td></tr>}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
@@ -124,6 +144,7 @@ export default function BewerberPage() {
                         </div>
                       ))}
                     </dl>
+                    {b.fragebogen && <div className="mt-3"><Fragebogen f={b.fragebogen} /></div>}
                     <a href={`tel:${b.telefon}`} className="mt-3.5 flex items-center justify-center gap-2 rounded-lg bg-[#5C4A32] px-4 py-3 font-semibold text-white hover:bg-[#4A3B28]">
                       <Phone className="h-4 w-4" />{b.telefon} anrufen
                     </a>
