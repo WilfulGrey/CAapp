@@ -25,22 +25,21 @@ function Rahmen({ children }: { children: ReactNode }) {
   // „Hilfe“ öffnet dasselbe Kontaktblatt wie im Portal (Anrufen, WhatsApp, Rückruf).
   const [hilfe, setHilfe] = useState(false);
   return (
-    <div className="min-h-screen bg-gray-100 font-pm md:flex md:items-start md:justify-center md:py-10">
-      <div className="min-h-screen md:min-h-0 bg-pm-paper w-full md:w-[390px] md:min-h-[844px] md:rounded-[48px] md:shadow-2xl md:overflow-hidden md:border-[8px] md:border-gray-800">
-        <nav className="sticky top-0 z-40 bg-white" style={{ boxShadow: '0 1px 0 #E9E9EB, 0 2px 8px rgba(0,0,0,0.06)' }}>
-          <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
-            <img src="/LOGO-PRIMUNDUS.webp" alt="Primundus" className="h-6" />
-            <button
-              type="button"
-              onClick={() => setHilfe(true)}
-              className={`${FOKUS} relative flex items-center gap-1.5 bg-white hover:bg-[#F5F5F6] text-[#8B7355] border border-[#E9E9EB] rounded-full px-3 py-1.5 text-xs font-semibold transition-colors before:absolute before:-inset-y-2 before:inset-x-0 before:content-['']`}
-            >
-              <Phone className="w-3.5 h-3.5" /> Hilfe
-            </button>
-          </div>
-        </nav>
-        <main className="max-w-3xl mx-auto px-5 pt-6 pb-10">{children}</main>
-      </div>
+    // Ohne Handyrahmen am Computer (Registry #228): eine schmale Spalte, Knopf und Marta so breit wie der Text.
+    <div className="min-h-screen bg-pm-paper font-pm">
+      <nav className="sticky top-0 z-40 bg-white" style={{ boxShadow: '0 1px 0 #E9E9EB, 0 2px 8px rgba(0,0,0,0.06)' }}>
+        <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between md:h-[72px] md:px-5 md:py-0">
+          <img src="/LOGO-PRIMUNDUS.webp" alt="Primundus" className="h-6 md:h-8" />
+          <button
+            type="button"
+            onClick={() => setHilfe(true)}
+            className={`${FOKUS} relative flex items-center gap-1.5 bg-white hover:bg-[#F5F5F6] text-[#8B7355] border border-[#E9E9EB] rounded-full px-3 py-1.5 text-xs font-semibold transition-colors before:absolute before:-inset-y-2 before:inset-x-0 before:content-['']`}
+          >
+            <Phone className="w-3.5 h-3.5" /> Hilfe
+          </button>
+        </div>
+      </nav>
+      <main className="max-w-3xl mx-auto px-5 pt-6 pb-10 md:max-w-[560px] md:pt-12">{children}</main>
       {hilfe && <ContactPopup onClose={() => setHilfe(false)} />}
     </div>
   );

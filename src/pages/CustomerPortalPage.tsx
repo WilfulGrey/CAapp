@@ -4059,11 +4059,16 @@ const CustomerPortalPage: FC = () => {
   /** Daten der Gebucht-Seite, die gerade zu sehen ist (Vorschau oder echt) — fürs Hilfe-Blatt und das Profil. */
   const gebuchtDaten = gebuchtNeu?.daten ?? gebuchtSeiteEcht;
 
+  /** Kopfleiste und Seitengrund des Minimal-Einstiegs (Siegel statt „Hilfe“). */
+  const kopfMinimal = minimalEinstieg && !acceptedApp;
+  // Breite der Kopfleiste = Breite des Inhalts darunter, damit Logo und Karten an einer Kante stehen (Registry #228).
+  const kopfBreite = `max-w-3xl mx-auto px-4 ${kopfMinimal ? 'md:px-3 min-[1200px]:max-w-[1200px] min-[1200px]:px-6' : 'md:px-5'}`;
+
   return (
     <>
-    <div className="min-h-screen bg-gray-100 font-pm md:flex md:items-start md:justify-center md:py-10">
-    <div className="min-h-screen md:min-h-0 bg-white w-full md:w-[390px] md:min-h-[844px] md:rounded-[48px] md:shadow-2xl md:overflow-hidden md:border-[8px] md:border-gray-800 md:ring-4 md:ring-gray-900/10 relative" style={{fontFamily: 'inherit'}}>
-    <div id="portal-scroll-container" className="md:h-[844px] md:overflow-y-auto md:overflow-x-hidden">
+    {/* Registry #228 (Martin 30.12.2026: „warum wird das kundenportal so angezeigt auch desktop“): kein Handyrahmen mehr am
+        Computer, das Fenster selbst scrollt. Der Grund reicht ab 768 px auch unter kurzen Seiten bis zum Fensterrand. */}
+    <div className={`min-h-screen bg-white font-pm ${kopfMinimal ? 'md:bg-pm-grund' : 'md:bg-pm-paper'}`}>
       {/* Toast. Der Rahmen mit role="status" steht immer da (Registry #145, Nachbesserung 2): Bildschirmleser lesen jeden
           neuen Hinweis höflich vor, ohne die laufende Ansage zu unterbrechen. */}
       <div role="status" aria-live="polite" aria-atomic="true" data-toast>
@@ -4082,13 +4087,14 @@ const CustomerPortalPage: FC = () => {
 
       {/* Navbar */}
       <nav className="sticky top-0 z-40" style={{background:'white', boxShadow:'0 1px 0 #E9E9EB, 0 2px 8px rgba(0,0,0,0.06)'}}>
-        <div className={`max-w-3xl mx-auto px-4 ${minimalEinstieg && !acceptedApp ? 'py-1' : 'py-3'} flex items-center justify-between`}>
+        {/* Handy 52 px (mit Siegel) bzw. 56 px, ab 768 px überall 72 px; Sprungziele: scroll-padding in index.css. */}
+        <div className={`${kopfBreite} flex items-center justify-between md:h-[72px] md:py-0 ${kopfMinimal ? 'h-[52px]' : 'py-3'}`}>
           <div className="flex items-center gap-3">
-            <img src="/LOGO-PRIMUNDUS.webp" alt="Primundus" className="h-6" />
+            <img src="/LOGO-PRIMUNDUS.webp" alt="Primundus" className="h-6 md:h-8" />
           </div>
           {/* Registry #147: im Minimal-Einstieg rechts „6× Testsieger / DIE WELT“ mit Siegel (Mockup); Anrufen, Rückruf und
               WhatsApp stehen dort im ersten Bild unter dem Hauptknopf. */}
-          {minimalEinstieg && !acceptedApp ? <TestsiegerKopf /> : (
+          {kopfMinimal ? <TestsiegerKopf immerKlein={HAS_JOBS_BACK} /> : (
           <div className="flex items-center gap-2">
             <button
               onClick={() => setShowContactPopup(true)}
@@ -4118,7 +4124,7 @@ const CustomerPortalPage: FC = () => {
             ? `${JOBS_BACK.von} – ${JOBS_BACK.bis}`
             : JOBS_BACK.von ? `ab ${JOBS_BACK.von}` : '';
           return (
-            <div className="max-w-3xl mx-auto px-4 pb-2 -mt-1 flex items-center justify-between gap-3">
+            <div className={`${kopfBreite} pb-2 -mt-1 flex items-center justify-between gap-3`}>
               <div className="flex items-center gap-2 min-w-0">
                 {s && (
                   <span className={`text-[10px] font-bold border px-1.5 py-0.5 rounded-full flex-shrink-0 ${s.cls}`}>{s.label}</span>
@@ -4146,7 +4152,7 @@ const CustomerPortalPage: FC = () => {
             unerreichbar). Suppressed unter dem ?back=jobs Mock-Flow oben,
             der seinen eigenen "Alle Einsätze"-Link rendert. */}
         {(JOB_ID_PARAM || hasMultipleJobs) && !HAS_JOBS_BACK && (
-          <div className="max-w-3xl mx-auto px-4 pb-2 -mt-1 flex items-center">
+          <div className={`${kopfBreite} pb-2 -mt-1 flex items-center`}>
             <a
               href={JOBS_OVERVIEW_HREF}
               className="inline-flex items-center gap-1 text-xs font-semibold text-[#8B7355] hover:text-[#6B5444]"
@@ -4487,7 +4493,7 @@ const CustomerPortalPage: FC = () => {
       {/* ENTWURF 14.11.2026 (Martin: „So geht es weiter … der erledigte Schritt weg … so wie vorher auch, nur dass du jetzt
           einen Schritt weiter bist“): derselbe Kasten wie vor dem Speichern, ab Schritt 2. */}
       {sucheLaeuft && nachAbsendenNeu && (
-        <div id="stand" className="max-w-3xl mx-auto px-3 pt-8 scroll-mt-20">
+        <div id="stand" className="max-w-3xl mx-auto px-3 pt-8 scroll-mt-20 md:px-5">
           <AblaufGutePhase
             ab={1}
             onEinladen={applications.length === 0 && pflegekraftAuswahl.visibleNurses.length > 0 ? () => document.getElementById('pflegekraefte')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : undefined}
@@ -5364,8 +5370,6 @@ const CustomerPortalPage: FC = () => {
         @keyframes slideSheet { from { opacity: 0; transform: translateY(24px) } to { opacity: 1; transform: translateY(0) } }
         @keyframes exitCard { 0% { opacity: 1; transform: translateY(0) } 100% { opacity: 0; transform: translateY(16px) } }
       `}</style>
-    </div>
-    </div>
     </div>
 
     {/* Diagnose-Leiste.

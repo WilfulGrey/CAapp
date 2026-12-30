@@ -1,3 +1,39 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Kundenportal in breiten Fenstern (Registry #228). */
+
+/* Ab 768 px ist die Kopfleiste 72 statt 52 px hoch: alle Sprungziele (`scroll-mt-…`) enden um diese 20 px tiefer. */
+@media (min-width: 768px) {
+  html {
+    scroll-padding-top: 20px;
+  }
+}
+
+/* Zwei Spalten in niedrigen Fenstern (Laptop mit 1366 × 768 zeigt ca. 625 px Seite): Preis und Marta etwas enger, damit beide
+   beim Scrollen ganz im Bild bleiben. */
+@media (min-width: 1200px) and (max-height: 739px) {
+  [data-spalte-links] {
+    top: 80px;
+  }
+  [data-spalte-links] [data-angebot-minimal] {
+    padding-top: 20px;
+    padding-bottom: 20px;
+  }
+  [data-spalte-links] [data-kopf-warum] {
+    margin-top: 18px;
+  }
+  [data-spalte-links] [data-kopf-garantie] {
+    margin-top: 10px;
+    gap: 8px;
+  }
+  [data-spalte-links] [data-vertrauen] {
+    margin-top: 16px;
+    padding-top: 16px;
+  }
+  [data-spalte-links] [data-marta-beratung] {
+    padding-top: 14px;
+    padding-bottom: 14px;
+  }
+}

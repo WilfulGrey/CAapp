@@ -58,7 +58,8 @@ export function FormNav({
   onZurueck, onWeiter, weiterText, laedt = false, ladeText, hinweis, zurueckAlsLink, ruhig = false, stand75b8df8 = false, band = false,
 }: {
   /** Minimal-Einstieg (Registry #147): Knopf fest UNTER dem Formular, klebt nie (Martin 08.11.: „den Button dann schon immer
-   *  unter dem Formular lassen und nicht mehr Flugding“), 52 px hoch mit 12 px Rundung wie der feste Knopf darüber. */
+   *  unter dem Formular lassen und nicht mehr Flugding“), 52 px hoch mit 12 px Rundung wie der feste Knopf darüber. Ab 768 px
+   *  höchstens 320 px breit (Registry #228). */
   band?: boolean;
   /** Rückbau Registry #122: vor dem ersten Speichern der Hauptknopf wie im Stand 75b8df8 (ohne die
    *  späteren Klassen `px-2 whitespace-nowrap`). Sonst unverändert. */
@@ -92,7 +93,7 @@ export function FormNav({
             Zurück
           </Button>
         )}
-        <Button data-mess="weiter" onClick={onWeiter} laedt={laedt} ladeText={ladeText} breit className={band ? '!min-h-[54px] !rounded-[12px] text-[19px] !font-bold' : stand75b8df8 ? undefined : `px-2 whitespace-nowrap${ruhig ? ' !font-semibold' : ''}`}>
+        <Button data-mess="weiter" onClick={onWeiter} laedt={laedt} ladeText={ladeText} breit className={band ? '!min-h-[54px] !rounded-[12px] text-[19px] !font-bold md:max-w-[320px]' : stand75b8df8 ? undefined : `px-2 whitespace-nowrap${ruhig ? ' !font-semibold' : ''}`}>
           {weiterText}
         </Button>
       </div>
