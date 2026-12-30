@@ -466,8 +466,8 @@ describe('Portal integration: golden paths', () => {
     expect(screen.getByText('Täglich kündbar')).toBeInTheDocument();
     expect(screen.getByText('Tagesgenaue Abrechnung')).toBeInTheDocument();
     expect(screen.getByText('Keine Vermittlungsgebühr')).toBeInTheDocument();
-    expect(screen.queryByText('Kein Vertrag vor Ihrer Auswahl')).toBeNull();
-    expect(screen.queryByText('Täglich kündbar, taggenau abgerechnet')).toBeNull();
+    expect(document.body.textContent).not.toContain('Eigenes Personal mit A1-Schein');
+    expect(screen.queryByText('Keine Mindestlaufzeit')).toBeNull();
   }, 15_000);
 
   const gescrollt = () => (Element.prototype.scrollIntoView as unknown as { mock: { contexts: Element[] } }).mock.contexts.map((e) => e.id);
@@ -546,7 +546,7 @@ describe('Portal integration: golden paths', () => {
     expect(within(karte).getByText('Rund-um-Betreuung zu Hause')).toBeInTheDocument();
     expect(text(within(karte).getByText('2.800 €').parentElement!)).toBe('2.800 €im Monat');
     expect(within(karte).getByRole('button', { name: 'Kosten im Überblick ›' })).toBeInTheDocument();
-    expect(within(karte).getByText('Kein Vertrag vor Ihrer Auswahl')).toBeInTheDocument();
+    expect([...karte.querySelectorAll('li')].map((li) => li.textContent!.replace(/Mehr Infos.*/, '')).slice(-4)).toEqual(['Bestpreisgarantie', 'Eigenes Personal mit A1-Schein', 'Keine Vermittlungsgebühr', 'Keine Mindestlaufzeit']);
     // „So geht es weiter" mit drei Schritten, darunter der Abschnitt mit derselben Überschrift wie Schritt 1.
     expect(screen.getByRole('heading', { level: 2, name: 'So geht es weiter' })).toBeInTheDocument();
     const abschnitt = screen.getByRole('heading', { level: 2, name: 'Pflegesituation ergänzen und Pflegekräfte einladen' });

@@ -469,7 +469,7 @@ describe('Mails', () => {
     expect(a2).toBeGreaterThan(m.html.indexOf('Keine Mindestlaufzeit'));
     expect(m.html).toContain(`href="${B.knopfUrl.replace(/&/g, '&amp;')}"`);
     expect(m.html).toContain('>Jetzt Preis &amp; Pflegekräfte ansehen<');
-    // Punkte wie unter dem Knopf der Startseite (lib/hero-punkte.ts PORTAL_PUNKTE).
+    // Punkte wie in der Angebotsmail (lib/hero-punkte.ts MAIL_PUNKTE).
     for (const p of ['Bestpreisgarantie', 'Keine Vorauszahlung', 'Keine Vermittlungsgebühr', 'Keine Mindestlaufzeit']) expect(m.html).toContain(p);
     expect(m.html).toContain('href="https://kostenrechner.primundus.de/bestpreisgarantie"');
     // Sterne einmal unter dem Knopf, nicht noch einmal in Martas Karte.

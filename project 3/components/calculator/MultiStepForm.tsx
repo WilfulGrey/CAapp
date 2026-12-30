@@ -1393,7 +1393,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
             Button (16px, app/page.tsx) — Martin 16.08. Diese Zeilen
             sind der Message-Match zu den Anzeigen, nicht Kleingedrucktes.
             Einrueckung erst ab lg (auf 375px brach eine Zeile sonst um). */}
-        {/* Registry #158 (Martin 09.11.): dieselben vier Punkte wie im Portal unter dem Preis, Bestpreisgarantie zuerst,
+        {/* Registry #158 (Martin 09.11.) und #228 (30.12.): dieselben vier Punkte wie im Kundenportal, Bestpreisgarantie zuerst,
             grüne Haken wie dort (Koralle nur für Knöpfe, Farbregel 11.09.). */}
         <ul className="mt-5 flex flex-col gap-3 lg:pl-1.5">
           <li className="flex items-center gap-2.5">

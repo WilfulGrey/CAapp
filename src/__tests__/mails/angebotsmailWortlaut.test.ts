@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as edge from '../../../project 3/supabase/functions/send-scheduled-emails/mailBausteine';
-import { ANGEBOT_TITEL, FEST_TITEL, FEST_ZEILE, GARANTIE_PUNKTE, GARANTIE_TITEL, KOPF_PUNKTE, KOPF_TITEL, LISTE_TITEL, VERTRAUEN } from '../../components/portal/EinstiegMinimal';
+import { ANGEBOT_TITEL, FEST_TITEL, FEST_ZEILE, GARANTIE_TITEL, KOPF_PUNKTE, KOPF_TITEL, LISTE_TITEL, VERTRAUEN } from '../../components/portal/EinstiegMinimal';
+import { MAIL_PUNKTE } from '../../../project 3/lib/hero-punkte';
 import { ERREICHBAR, TELEFON, TELEFON_HREF, whatsappHref } from '../../lib/kontakt';
 
 // Die Angebotsmail sieht aus wie der Minimal-Einstieg des Portals (Registry #148, Martin 08.11.2026: „genauso wie im
@@ -14,7 +15,7 @@ import { ERREICHBAR, TELEFON, TELEFON_HREF, whatsappHref } from '../../lib/konta
 // die Wortlaute von vorher; offen bei Martin, ob sie nachzieht. Die Erwartungen an die Mail bleiben, der Test hält die
 // Abweichungen sichtbar. Wird die Mail angeglichen, hier auf die neuen Konstanten umstellen.
 // - Titel: Portal KOPF_TITEL („Ihr Preis für die Betreuung zu Hause“), Mail ANGEBOT_TITEL („Ihr persönliches Angebot“).
-// - Punkte: Portal KOPF_PUNKTE unter „Bestpreisgarantie“, Mail GARANTIE_PUNKTE.
+// - Punkte: Portal KOPF_PUNKTE unter „Bestpreisgarantie“ (seit Registry #228 mit A1-Schein), Mail MAIL_PUNKTE.
 // - Liste: Portal LISTE_TITEL („Ihre Pflegekräfte-Auswahl“), Mail „Passende Pflegekräfte“.
 // - Knopf: Die Mail zeigt seit Registry #163 „Angebot & Pflegekräfte anzeigen“ (Martin 14.11.2026) mit der Zeile des früheren
 //   festen Knopfs darunter (FEST_ZEILE), seit Registry #165 ohne diese Zeile; im Portal gibt es den festen Knopf nicht mehr.
@@ -59,11 +60,10 @@ describe('Angebotsmail wie das Portal (Registry #148)', () => {
     expect(EINSTIEG).toContain('{KOPF_TITEL_ZEILEN[0]}');
     const punkte = ANGEBOT.match(/const GARANTIE_PUNKTE = (\[[^\]]+\]) as const;/);
     expect(punkte, 'GARANTIE_PUNKTE fehlt').not.toBeNull();
-    expect(JSON.parse(punkte![1])).toEqual([GARANTIE_TITEL, ...GARANTIE_PUNKTE]);
-    // Gewollte Abweichung: Das Portal zeigt unter „Bestpreisgarantie“ KOPF_PUNKTE, die Mail weiter GARANTIE_PUNKTE.
-    expect([...KOPF_PUNKTE]).not.toEqual([...GARANTIE_PUNKTE]);
+    expect(JSON.parse(punkte![1])).toEqual([GARANTIE_TITEL, ...MAIL_PUNKTE]);
+    // Gewollte Abweichung: Das Portal zeigt unter „Bestpreisgarantie“ KOPF_PUNKTE, die Mail weiter MAIL_PUNKTE.
+    expect([...KOPF_PUNKTE]).not.toEqual([...MAIL_PUNKTE]);
     expect(EINSTIEG).toContain('KOPF_PUNKTE.map(');
-    expect(EINSTIEG).not.toContain('GARANTIE_PUNKTE.map(');
     for (const [wert, wort] of VERTRAUEN) {
       expect(ANGEBOT).toContain(`spalte("${wert}", "${wort}"`);
       expect(ANGEBOT).toContain(`${wert} ${wort}`);
