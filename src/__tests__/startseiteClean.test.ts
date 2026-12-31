@@ -56,7 +56,8 @@ describe('Rechner-Startseite (Registry #155)', () => {
       expect(t, datei).toContain('{KNOPF_ANGEBOT}');
       expect(t, datei).not.toMatch(/>\s*Preis & Pflegekräfte ansehen/);
     }
-    expect(lies('components/calculator/MultiStepForm.tsx')).toContain('{KNOPF_ANGEBOT}{"\\u00a0"}→');
+    // Der Hero-Knopf ist im A/B-Test (Registry #232): Nur die Hälfte `neu` sieht dort einen anderen Text, solange der Test läuft.
+    expect(lies('components/calculator/MultiStepForm.tsx')).toContain("{abSeite.t1.zeigt === 'neu' ? NEU_STARTKNOPF : KNOPF_ANGEBOT}{\"\\u00a0\"}→");
   });
 
   it('Schluss wie auf primundus.de: Titel, Text, Produktbühne, Punkte wie im Hero, Marta-Band (Registry #168)', () => {

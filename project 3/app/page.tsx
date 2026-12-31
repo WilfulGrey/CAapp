@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { headers } from "next/headers";
 import { Header } from "@/components/calculator/Header";
 import { TestimonialCard } from "@/components/calculator/TestimonialCard";
 import { HowItWorks } from "@/components/calculator/HowItWorks";
@@ -12,6 +13,7 @@ import { MultiStepForm } from "@/components/calculator/MultiStepForm";
 import { KeyBenefitsBar } from "@/components/calculator/KeyBenefitsBar";
 import { homePageGraph, jsonLdString } from "@/lib/seo-schema";
 import { BewertungsZeile } from "@/components/calculator/BewertungsZeile";
+import { abFuerSeite } from "@/lib/ab-ausgleich";
 import { ladeSterneStand } from "@/lib/sterne-zeile-laden";
 import { AUGENBRAUE, H2 } from "@/components/calculator/startStil";
 
@@ -80,8 +82,12 @@ function WeihnachtsBand({ foto = false }: { foto?: boolean }) {
   );
 }
 
-export default async function HomePage() {
+export default async function HomePage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
   const bewertung = await ladeSterneStand();
+  // A/B-Tests (Registry #232): Der Server teilt zu, damit der Text schon im ersten HTML steht und nicht umspringt.
+  const adresse = new URLSearchParams(Object.entries(searchParams).map(([k, v]): [string, string] => [k, String(Array.isArray(v) ? v[0] : v ?? '')]));
+  const kopf = headers();
+  const ab = abFuerSeite({ search: adresse.toString(), referrer: kopf.get('referer') ?? '', ua: kopf.get('user-agent') ?? '' });
   return (
     <div className="min-h-screen bg-[#F8F7F5]">
       {/* Service + FAQPage-JSON-LD: landet über den SSR-Prerender im
@@ -274,7 +280,7 @@ export default async function HomePage() {
                   Scrollbereich) und funktioniert in jeder Breite.
                   Die Punkte unter dem Button stecken in MultiStepForm. */}
               <div className="mb-7 max-w-md">
-                <MultiStepForm mode="cta" bewertung={bewertung} />
+                <MultiStepForm mode="cta" bewertung={bewertung} ab={ab} />
                 {/* Bewertungssterne zentriert unter dem letzten Punkt, vor den
                     Logos (Martin 17.09.2026). */}
                 <BewertungsZeile stand={bewertung} />

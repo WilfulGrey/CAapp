@@ -330,6 +330,37 @@ sie den bestehenden Weg (`patientFormMapper` → `Customer.phone` + `customer_co
 `lead-event` `metadata.phone` → `leads.telefon`). mamamia bekommt die Nummer aus dem
 Telefon-Schritt NICHT (kein Resync-Feld); das Panel liest ohnehin `customer_contract.phone`.
 
+### A/B-Tests (Registry #227, #232)
+
+Drei Tests, je Seite einer, je Test genau eine Textänderung. Schalter: `AB_TESTS` in `project 3/lib/ab-tests.ts`, je Test
+`aus`, `leerlauf` (zuteilen und zählen, alle sehen die alte Fassung) oder `laeuft` (Stand im Code, seit 31.12.2026). Zahlen und
+Entscheidung je Tag stehen im Admin unter „Mehr“ → „Tests“ (`/admin/tests`), die Regeln in `project 3/lib/ab-auswertung.ts`.
+
+| Test | Stelle | Zählt als Erfolg | Zuteilung |
+|---|---|---|---|
+| t1 | Startseite des Rechners, Text auf dem roten Knopf | `startknopf_geklickt` je `seite_gesehen` | je Seitenaufruf |
+| t2 | Kontaktseite, Überschrift | `kontaktseite_abgeschickt` je `kontaktseite_gesehen` | je Seitenaufruf |
+| t3 | Kundenportal, Satz über den Pflegekräften | `patient_data_saved` je Kunde | fest je Kunde |
+
+**Rechner (t1, t2).** `app/page.tsx` ruft beim Rendern `abFuerSeite` (`project 3/lib/ab-ausgleich.ts`); der Text steht damit schon
+im ersten HTML. Genau 50:50: Bei Gleichstand entscheidet der Zufall, sonst bekommt der nächste Besucher die kleinere Hälfte.
+Mitgezählt wird erst, wenn der Browser `seite_gesehen` bzw. `kontaktseite_gesehen` meldet. Der Stand liegt im Speicher des Servers
+und wird alle zehn Minuten aus `wizard_zaehler` nachgeladen. Nimmt die Strichliste nichts an, entscheidet der Zufall. `lib/rechner-los.ts` legt im Browser fest, unter welchem Namen gezählt
+wird: t1 ersetzt in jedem Zähler die Variante `alt` durch `t1_alt`/`t1_neu`, t2 hat eigene Ereignisse `kontaktseite_*` mit
+`t2_alt`/`t2_neu` neben den alten. Beides gilt bis zum Neuladen, im Browser wird nichts gespeichert (§ 25 TDDDG). Beim Absenden
+gehen `testArm` und `testArmKontakt` an `POST /api/angebot-anfordern`; die Route schreibt sie als `test_arm` und `test_arm_kontakt`
+in `kontakt_variante` (unbekannte Werte fehlen). Eine Anfrage, die auf die Bestätigung wartet (Registry #207), trägt sie ebenfalls.
+In keinem Test sind Besucher von `/live`, der Knopf der Facebook-Mail, `?look=alt`, das Programm, das den Links von primundus.de
+folgt, und bekannte Bots; Aufrufe mit `start=1` fehlen nur bei t1.
+
+**Portal (t3).** `src/lib/abTest.ts` fragt `POST /api/ab-portal` mit dem Token (`project 3/lib/ab-portal.ts`). Die Hälfte steht als
+Ereignis `ab_test_portal` `{test, haelfte}` in `lead_events` und gilt für immer. Es nimmt teil, wer ab `seit` angefragt hat, noch nie
+gespeichert hat und kein Testkunde ist. Bis zur Antwort bleibt der Platz des Satzes leer, nach 2,5 Sekunden steht der alte Satz.
+Ist `AB_T3_AN` aus, fragt das Portal nicht.
+
+**Ansehen:** `?t1=neu`, `?t2=neu`, im Portal `?t3=neu` (auch mit `?preview=patient`), jeweils auch `=alt`. Im Rechner zählt so ein Aufruf in beiden Tests
+als `test`, im Portal gar nicht.
+
 ### Response
 
 ```json

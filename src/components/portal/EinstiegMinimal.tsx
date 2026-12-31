@@ -39,6 +39,7 @@ import { MartaBox } from './MartaBox';
 import { PunktText } from './PunktText';
 import { WhatsAppIcon } from './WhatsAppIcon';
 import { SeiteHalten } from '../ui/SeiteHalten';
+import { LISTE_ZEILE_NEU, type SatzFassung } from '../../lib/abTest';
 import { BREIT_AB, ZWEI_SPALTEN_AB, useAbBreite } from '../../hooks/useAbBreite';
 
 // Wortlaut (Martin 08.11.2026, diktiert; Entwurf, Freigabe des Wortlauts offen). Tests prüfen genau diese Texte.
@@ -798,7 +799,7 @@ function useImBild<T extends Element>() {
 export function EinstiegMinimal({
   anrede, lead, onBestpreis, heimEigenanteil, heimQuelle,
   laedt, zeilen, gesamt = 0, gehalteneEinladungen, vorschlaegeVorhanden, bereitsBearbeitet, formular, sterne, vorgemerkte,
-  onListeZumFormular, onAblaufZumFormular, onKostenAufgeklappt, onFaqGeoeffnet, weitereAnzeigen,
+  onListeZumFormular, onAblaufZumFormular, onKostenAufgeklappt, onFaqGeoeffnet, weitereAnzeigen, satz = 'alt',
 }: {
   /** Anrede für „Guten Tag, …“ (customerSalutation), ohne Anrede nur „Guten Tag“. */
   anrede: string | null;
@@ -822,6 +823,8 @@ export function EinstiegMinimal({
   /** Knopf im Kasten unter der Liste: Sprung zum Formular (Messpunkt `zur_pflegesituation`, Quelle `hauptknopf` wie der
    *  Knopf unter der Liste bis #162). */
   onListeZumFormular?: () => void;
+  /** A/B-Test (Registry #232): Fassung des Satzes unter der Überschrift der Liste; `wartet` hält den Platz leer. */
+  satz?: SatzFassung;
   /** ENTWURF 14.11.2026: Textlink „5 weitere Pflegekräfte anzeigen“ unter der letzten Zeile; null = kein Link mehr. */
   weitereAnzeigen?: { anzahl: number; onClick: () => void } | null;
   /** „Pflegesituation vervollständigen“ in „So geht es weiter“: Sprung zum Formular (Messpunkt `zur_pflegesituation`, Quelle
@@ -909,7 +912,7 @@ export function EinstiegMinimal({
                 <span className="whitespace-nowrap rounded-full bg-pm-grund px-2 py-px text-[13px] font-semibold leading-5 tabular-nums text-pm-muted max-[389px]:px-1.5 max-[389px]:text-[12px]" data-liste-zahl>{listeZahl(anzahl, gesamt)}</span>
               )}
             </h2>
-            {(laedt || anzahl > 0) && <p className={`-mt-1 px-4 pb-3.5 text-[15px] leading-5 text-pm-muted ${LISTE_SATZ_BREIT}`} data-liste-zeile>{LISTE_ZEILE}</p>}
+            {(laedt || anzahl > 0) && <p className={`-mt-1 px-4 pb-3.5 text-[15px] leading-5 text-pm-muted ${LISTE_SATZ_BREIT}${satz === 'wartet' ? ' invisible' : ''}`} data-liste-zeile>{satz === 'neu' ? LISTE_ZEILE_NEU : LISTE_ZEILE}</p>}
             {laedt ? (
               <ul className={LISTE_BREIT} aria-busy="true" aria-label="Wir laden Ihre Pflegekräfte …">
                 {/* Zweispaltig sechs statt fünf: das sechste Feld trägt danach „5 weitere Pflegekräfte anzeigen“. */}

@@ -187,7 +187,12 @@ Tag/Stunde/Variante die Schritt-Aufrufe 1–9, „cta_geklickt" und „abgeschic
 — anonym, ohne Cookie, Sitzungs-ID, IP oder User-Agent. Auswertung:
 `.claude/skills/sea-lauf/scripts/zaehler.py [tage]` (Trichter je Tag und
 Variante, Abbruch je Schritt). Die Einwilligungs-Events bleiben daneben
-bestehen (dort gibt es Sitzungen und Leads).
+bestehen (dort gibt es Sitzungen und Leads). Seit Registry #227 zählt die
+Startseite zusätzlich `seite_gesehen` und seit #232 `startknopf_geklickt`. Läuft
+der A/B-Test der Startseite, steht statt `alt` die Hälfte da (`t1_alt`,
+`t1_neu`); `alt` sind dann nur Besucher, die nicht im Test sind, `test` ist
+gezieltes Ansehen. Die Ereignisse `kontaktseite_*` (`t2_alt`, `t2_neu`) laufen
+neben `schritt_9`, `feld_angetippt` und `abgeschickt`: nie dazu addieren.
 
 **Datenschutz:** Die Karten stehen VOR jedem Lead auf einer öffentlichen
 Seite. Es verlassen nur Vorname, Alter, Stufe, Erfahrungsjahre, Deutsch-Wort,

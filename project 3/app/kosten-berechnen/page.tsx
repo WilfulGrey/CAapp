@@ -45,7 +45,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export const dynamic = 'force-dynamic';
 
-export default function KostenBerechnenSeite() {
+export default function KostenBerechnenSeite({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
   const host = (headers().get('host') || '').split(':')[0].toLowerCase();
   if (!ERLAUBTE_HOSTS.has(host)) notFound();
 
@@ -53,7 +53,7 @@ export default function KostenBerechnenSeite() {
     <>
       {/* Seit 13.09.2026 ohne Pria (Test beendet, Registry #67) — die Route
           bleibt nur als stabile Adresse bestehen, noindex, Inhalt = Startseite. */}
-      <HomePage />
+      <HomePage searchParams={searchParams} />
     </>
   );
 }
