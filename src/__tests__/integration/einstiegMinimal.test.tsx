@@ -29,7 +29,7 @@ import {
   LISTE_GESAMT_AB, LISTE_HINWEIS, LISTE_HINWEIS_TITEL, LISTE_KNOPF_ZEILE, LISTE_ZEILE, MARTA_BERATUNG_TITEL, WARUM_TITEL, formularKopf, listeZahl,
   zeilenFakten,
 } from '../../components/portal/EinstiegMinimal';
-import { LISTE_ZEILE_NEU } from '../../lib/abTest';
+import { NEU_FORMULAR_TEXT, NEU_FORMULAR_TITEL, NEU_SCHRITT_1, NEU_TITEL } from '../../components/portal/PassendeListe';
 import { FAQ_MINIMAL } from '../../components/portal/FaqListe';
 import type { Nurse } from '../../types';
 
@@ -1020,21 +1020,29 @@ describe('Marta und ihr Reiter (Registry #216)', () => {
     }
     expect(reiter()).not.toHaveAttribute('aria-hidden');
   });
-  it('A/B-Test (Registry #232): nur der Satz unter der Überschrift wechselt, beim Warten bleibt sein Platz leer', () => {
-    const mit = (satz?: 'alt' | 'neu' | 'wartet') => {
-      const { container, unmount } = render(cloneElement(seite(false), { satz }));
-      const zeile = container.querySelector('[data-liste-zeile]') as HTMLElement;
-      const fund = { text: zeile.textContent, sichtbar: !zeile.classList.contains('invisible') };
-      zeile.remove();
-      const rest = container.innerHTML.replace(/:r[0-9a-z]+:/g, ':id:');
+  it('A/B-Test (Registry #236): neu wechselt nur die Liste und Schritt 1, Preis, Formular, Marta, Fragen bleiben gleich', () => {
+    const mit = (fassung?: 'alt' | 'neu' | 'wartet', laedt = false) => {
+      const { container, unmount } = render(cloneElement(seite(false), { fassung, ...(laedt ? { laedt, zeilen: [] } : {}) }));
+      const html = () => container.innerHTML.replace(/:r[0-9a-z]+:/g, ':id:');
+      const ganz = html();
+      const liste = container.querySelector('#pflegekraefte') as HTMLElement;
+      const schritt = container.querySelector('[data-ablauf-gute-phase] li') as HTMLElement;
+      const fund = { titel: liste.querySelector('#pflegekraefte-titel')!.textContent, marta: liste.querySelectorAll('[data-marta-beratung]').length, knoepfe: liste.querySelectorAll('button.bg-pm-green').length, schritt: schritt.textContent };
+      liste.remove(); schritt.remove();
+      const rest = html();
       unmount();
-      return { ...fund, rest };
+      return { ...fund, ganz, rest };
     };
     const ohne = mit();
-    expect([ohne.text, ohne.sichtbar]).toEqual([LISTE_ZEILE, true]);
+    expect(ohne.titel).toContain(LISTE_TITEL);
     expect(mit('alt')).toEqual(ohne);
-    expect(mit('neu')).toEqual({ ...ohne, text: LISTE_ZEILE_NEU });
-    expect(mit('wartet')).toEqual({ ...ohne, sichtbar: false });
+    const neu = mit('neu');
+    expect(neu).toMatchObject({ rest: ohne.rest, titel: NEU_TITEL, marta: 1, knoepfe: 2 });
+    expect(neu.schritt).toContain(NEU_SCHRITT_1.titel);
+    // Schon beim Laden stehen Knöpfe, unterer Block und Marta: Sonst springt das Formular weg, wenn die Pflegekräfte kommen.
+    expect(mit('neu', true)).toMatchObject({ rest: ohne.rest, titel: NEU_TITEL, marta: 1, knoepfe: 2 });
+    expect(mit('wartet')).toMatchObject({ knoepfe: 0 });
+    expect(formularKopf(true)).toEqual({ titel: NEU_FORMULAR_TITEL, zeile: NEU_FORMULAR_TEXT, aussen: true });
   });
   it('ohne Pflegekräfte steht Martas Beratung unter dem Formular, genau einmal', () => {
     render(seite(true));

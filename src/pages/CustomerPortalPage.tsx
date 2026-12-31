@@ -21,7 +21,7 @@ import { feedbackInRuhezeit, reportLeadEvent, rechnerLinkMelden, fetchLeadEvents
 import type { CaregiverSnapshot, EinladenQuelle, FormularQuelle, LeadEventMetadata, Messpunkt, ProfilQuelle } from '../lib/leadEvents';
 import { identifyClarity } from '../lib/clarity';
 import { portalToken } from '../lib/portalToken';
-import { useSatzFassung } from '../lib/abTest';
+import { usePortalFassung } from '../lib/abTest';
 import { EINLADEN_ABSTAND_MS, EINLADEN_VERSUCHE, EINLADEN_VERSUCHE_NACH_SPEICHERN } from '../lib/einladenWiederholung';
 import { fehlerKurz, geraetKlasse } from '../lib/messWerte';
 import {
@@ -79,6 +79,8 @@ import { MatchCard } from '../components/portal/MatchCard';
 import { EinstiegVorSpeichern, WarumSheetVorSpeichern } from '../components/portal/EinstiegVorSpeichern';
 import { EinladenSheetVorSpeichern, EinstiegPflegekraefteZuerst, type VorgemerkteKraft } from '../components/portal/EinstiegPflegekraefteZuerst';
 import { AblaufGutePhase, EinstiegMinimal, LISTE_TITEL, PflegekraftZeile, TestsiegerKopf, ZeilenListe, formularKopf } from '../components/portal/EinstiegMinimal';
+import { NEU_ANZAHL } from '../components/portal/PassendeListe';
+import { PassendZeile } from '../components/portal/PassendZeile';
 import { einladbareVormerkungen, eingeladenHinweis, ladeVormerkungen, MAX_VORMERKUNGEN, speichereVormerkungen } from '../lib/vormerkungen';
 import { DANK_DAUER_MS, useToastWarteschlange } from '../lib/toastWarteschlange';
 import { MatchCardVorSpeichern } from '../components/portal/MatchCardVorSpeichern';
@@ -92,7 +94,7 @@ import { DeclineConfirmModal } from '../components/portal/DeclineConfirmModal';
 import { InviteRateLimitModal } from '../components/portal/InviteRateLimitModal';
 import { AngebotPruefenModal, buildVertragsDaten } from '../components/portal/AngebotPruefenModal';
 import { CustomerNurseModal } from '../components/portal/CustomerNurseModal';
-import { bedarfAusFormular, bedarfFuerProfil, type GespeicherteSituation, type KundenBedarf } from '../lib/passtZuIhnen';
+import { bedarfAusFormular, bedarfAusRechner, bedarfFuerProfil, type GespeicherteSituation, type KundenBedarf } from '../lib/passtZuIhnen';
 import { zeigtSommerzuschlag } from '../components/portal/konditionen';
 import { PflegekraftChat } from '../components/portal/PflegekraftChat';
 import { SeiteHalten } from '../components/ui/SeiteHalten';
@@ -567,8 +569,8 @@ const CustomerPortalPage: FC = () => {
   // "Neuen Link senden" button can identify the lead. null when no ?token
   // in the URL (different UX branch: no regen offered, just contact CTA).
   const [tokenFromUrl, setTokenFromUrl] = useState<string | null>(null);
-  // A/B-Test (Registry #232): die Frage läuft neben dem Laden des Angebots, damit der Satz gleich richtig dasteht.
-  const satzFassung = useSatzFassung(IS_PREVIEW_ANY ? null : portalToken());
+  // A/B-Test (Registry #236): die Frage läuft neben dem Laden des Angebots, damit gleich die richtige Fassung dasteht.
+  const portalFassung = usePortalFassung(IS_PREVIEW_ANY ? null : portalToken());
 
   useEffect(() => {
     if (IS_PREVIEW_ANY) return;
@@ -2562,7 +2564,9 @@ const CustomerPortalPage: FC = () => {
       stand === inviteRate
       && (statusOverrides.get(id) === 'invited' || interestStatusOverrides.get(id) === 'invited')).length;
     const heldInvites = (inviteRate?.used_24h ?? 0) + unbestaetigt;
-    const visibleCount = Math.max(0, 5 - heldInvites);
+    // Neue Fassung im A/B-Test (Registry #236): vor dem Speichern zuerst drei; der Link darunter bringt wie bisher je fünf dazu.
+    const zuerst = minimalEinstieg && vorSpeichern && portalFassung === 'neu' ? NEU_ANZAHL : 5;
+    const visibleCount = Math.max(0, zuerst - heldInvites);
     const allePending = allVisible.filter(({ status }) => status === 'pending');
     const pendingNurses: VisibleNurse[] = allePending.slice(0, visibleCount);
     // ENTWURF 14.11.2026: weitere Zeilen hängen hinten an; die Empfehlung wird nur unter den ersten gesucht, damit die oberen
@@ -3085,7 +3089,7 @@ const CustomerPortalPage: FC = () => {
           eingebettet={eingebettet}
           stand75b8df8={stand75b8df8}
           schlicht={schlicht}
-          kopf={schlicht ? formularKopf() : undefined}
+          kopf={schlicht ? formularKopf(portalFassung === 'neu') : undefined}
           onMesspunkt={messen}
           lead={lead}
           mmCustomer={mmCustomer}
@@ -3877,14 +3881,22 @@ const CustomerPortalPage: FC = () => {
 
   // Registry #147: dieselbe Auswahl im Minimal-Einstieg als kompakte Zeilen (PflegekraftZeile) — Reihenfolge, Handler und
   // Messpunkte wie die Karten (`einladen_getippt` und `profil_geoeffnet` mit Quelle `karte`).
-  const zeilenVorSpeichern = !minimalEinstieg ? [] : pflegekraftAuswahl.visibleNurses.map(({ nurse, i, caregiverId }) => (
-    <PflegekraftZeile
-      key={`z-${i}`}
-      nurse={nurse}
-      vorgemerkt={vorgemerktEinladbar.includes(caregiverId)}
-      onNurseClick={() => openNurseFromMatch(nurse, i)}
-    />
-  ));
+  const zeilenVorSpeichern = !minimalEinstieg ? [] : pflegekraftAuswahl.visibleNurses.map(({ nurse, i, caregiverId }) => {
+    const zeile = { nurse, vorgemerkt: vorgemerktEinladbar.includes(caregiverId), onNurseClick: () => openNurseFromMatch(nurse, i) };
+    if (portalFassung !== 'neu') return <PflegekraftZeile key={`z-${i}`} {...zeile} />;
+    return (
+      <PassendZeile
+        key={`z-${i}`}
+        {...zeile}
+        passung={{
+          ganz: IS_PREVIEW_ANY || mmMatchings?.data.find((m) => m.caregiver.id === caregiverId)?.percentage_match === 100,
+          bedarf: bedarfAusRechner(lead?.kalkulation?.formularDaten),
+          deutschGewaehlt: deutschWishLevel !== null,
+          profilId: IS_PREVIEW_ANY ? null : caregiverId,
+        }}
+      />
+    );
+  });
 
   // Registry #163: Profilfenster im Minimal-Einstieg vor dem Speichern. Einladen nur für offene Karten der Liste (genau die
   // kann der Lauf #145 nach dem Speichern einladen), sonst der Knopf ins Formular wie seit #162. Kennung der angetippten
@@ -4266,13 +4278,14 @@ const CustomerPortalPage: FC = () => {
           sterne={sterne}
           vorgemerkte={vorgemerkteKraefte}
           onListeZumFormular={zurPflegesituationAus('hauptknopf')}
+          onObenZumFormular={zurPflegesituationAus('oben')}
           weitereAnzeigen={weitereSeiteZeigen
             ? { anzahl: Math.min(5, pflegekraftAuswahl.nochWeitere), onClick: () => weitereSeiteZeigen() }
             : null}
           onAblaufZumFormular={zurPflegesituationAus('schritte')}
           onKostenAufgeklappt={() => messen('kosten_aufgeklappt')}
           onFaqGeoeffnet={messeFrage}
-          satz={satzFassung}
+          fassung={portalFassung}
         />
       ) : pflegekraefteZuerst ? (
         // Registry #145 (Martin 03.11.2026): vor dem ersten Speichern „Pflegekräfte zuerst" — Preis oben, sofort die

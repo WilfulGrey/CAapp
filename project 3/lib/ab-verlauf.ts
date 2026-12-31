@@ -19,8 +19,8 @@ export const NAECHSTE: Record<Seite, Idee[]> = {
     { titel: '„Auf Wunsch“ unter dem Formular streichen', warum: 'Es macht das Profil zur Nebensache. Genau das Profil ist unser Ziel.', heute: 'Auf Wunsch: Pflegesituation kurz beschreiben, dann bewerben sich passende Pflegekräfte bei Ihnen.', neu: 'Beschreiben Sie kurz, welche Hilfe benötigt wird. Danach können sich passende Pflegekräfte bei Ihnen bewerben.', ...KONTAKT },
   ],
   portal: [
-    { titel: 'Neuer Text auf dem grünen Knopf', warum: 'Er sagt, was der Kunde davon hat.', heute: 'Pflegesituation vervollständigen', neu: 'Bewerbungen erhalten', ...PORTAL },
-    { titel: 'Der grüne Knopf direkt unter dem Preis', warum: 'Heute kommt er am Handy erst nach fünf Pflegekräften, auf dem dritten Bildschirm.', heute: 'Kein Knopf unter dem Preis', neu: 'Grüner Knopf unter dem Preis', ...PORTAL },
+    { titel: 'Die erste Frage statt des grünen Knopfs', warum: 'Wenn die neue Fassung gewinnt: Wer schon eine Antwort getippt hat, macht eher weiter.', heute: 'Knopf „Bewerbungen erhalten“ über den Pflegekräften', neu: 'Die erste Frage steht dort zum Antippen', ...PORTAL },
+    { titel: 'Drei oder fünf Pflegekräfte', warum: 'Der Test jetzt ändert mehrere Dinge zusammen. Danach prüfen wir einzeln, was davon geholfen hat.', heute: 'Drei Pflegekräfte', neu: 'Fünf Pflegekräfte', ...PORTAL },
   ],
 };
 
@@ -28,7 +28,7 @@ export const NAECHSTE: Record<Seite, Idee[]> = {
 export const FRUEHER: Record<Seite, { schluessel: string; titel: string; zeitraum: string; urteil: string; satz: string }[]> = {
   start: [{ schluessel: 'pria', titel: 'Mit Chat statt ohne Chat', zeitraum: '29. August bis 12. September 2026', urteil: 'Original bleibt', satz: 'Ohne Chat fragten 5,0 von 100 Besuchern an, mit Chat 5,7. Der Unterschied war zu klein, und über den Chat selbst kam in drei Wochen eine einzige Anfrage. Deshalb blieb die Seite ohne Chat.' }],
   kontakt: [{ schluessel: 'stufen', titel: 'Kontaktdaten in drei Schritten statt auf einer Seite', zeitraum: '19. bis 24. September 2026', urteil: 'Original bleibt', satz: 'So viele von 100 Besuchern, die den Rechner starten, haben später ein fertiges Profil. Anfragen kamen auf beiden Seiten gleich viele.' }],
-  portal: [],
+  portal: [{ schluessel: 'satz', titel: 'Neuer Satz über den Pflegekräften', zeitraum: '31. Dezember 2026', urteil: 'Ersetzt', satz: '„Damit sie sich bei Ihnen bewerben können, ergänzen Sie bitte noch Ihre Angaben.“ Der Test lief nur wenige Stunden. Dann haben wir ihn gegen den größeren Test mit der ganzen neuen Fassung getauscht. Eine Aussage gibt es nicht.' }],
 };
 
 export const OHNE_TEST_GEAENDERT: Record<Seite, [string, string][]> = {

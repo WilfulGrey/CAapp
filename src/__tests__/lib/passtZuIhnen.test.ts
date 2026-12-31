@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  OHNE_BEDARF, bedarfAusFormular, bedarfAusRechner, bedarfFuerProfil, mobilitaetsStufe, passtGruende, qualifikationAbgedeckt,
+  OHNE_BEDARF, passtAngaben, bedarfAusFormular, bedarfAusRechner, bedarfFuerProfil, mobilitaetsStufe, passtGruende, qualifikationAbgedeckt,
   weitereQualifikationen, type KundenBedarf,
 } from '../../lib/passtZuIhnen';
 
@@ -167,5 +167,25 @@ describe('Weitere Qualifikationen: ohne die, die eine Zeile oben schon sagt', ()
     expect(weitereQualifikationen('Demenzbetreuung', ['Erfahrung mit Demenz'])).toEqual([]);
     expect(weitereQualifikationen(undefined, gruende)).toEqual([]);
     expect(weitereQualifikationen(' , ', gruende)).toEqual([]);
+  });
+});
+
+describe('passtAngaben: das Kästchen in der Liste der neuen Fassung (Registry #236)', () => {
+  const kunde: KundenBedarf = { personen: 2, demenz: true, inkontinenz: true, nacht: true, mobilitaet: 'rollstuhl' };
+  it('nennt nur, was der Rechner fragt: Mobilität, zwei Personen, Nacht; nie Demenz oder Inkontinenz', () => {
+    expect(passtAngaben(kunde)).toEqual({ angaben: ['Rollstuhl', '2\u00a0Personen', 'Hilfe\u00a0nachts'], widerspruch: false });
+    expect(passtAngaben({ ...kunde, personen: 1, nacht: false, mobilitaet: 'mobil' })).toEqual({ angaben: [], widerspruch: false });
+    expect(passtAngaben(OHNE_BEDARF)).toEqual({ angaben: [], widerspruch: false });
+  });
+  it('Mobilität wie im Profil: ohne Angabe dort gilt die des Kunden, fehlt sie unter den Angaben, ist es ein Widerspruch', () => {
+    for (const nichts of [undefined, null, [], [null], ['unbekannt']]) expect(passtAngaben(kunde, nichts).widerspruch).toBe(false);
+    expect(passtAngaben(kunde, ['Walker', 'Wheelchair'])).toEqual(passtAngaben(kunde));
+    expect(passtAngaben(kunde, ['Mobile', 'Walker'])).toEqual({ angaben: ['2\u00a0Personen', 'Hilfe\u00a0nachts'], widerspruch: true });
+    for (const [mobilitaet, wort] of [['rollator', 'Rollator'], ['bettlaegerig', 'Bettlägerig']] as const) {
+      expect(passtAngaben({ ...kunde, mobilitaet }).angaben[0]).toBe(wort);
+      // Dieselbe Regel wie im Profil, damit Liste und Profil nie Verschiedenes sagen.
+      expect(passtGruende({ ...kunde, demenz: false, inkontinenz: false, nacht: false, personen: 1, mobilitaet }, { acceptedMobilities: ['Wheelchair'] }).length > 0).toBe(false);
+      expect(passtAngaben({ ...kunde, mobilitaet }, ['Wheelchair']).widerspruch).toBe(true);
+    }
   });
 });

@@ -7,7 +7,7 @@ import { AB_TESTS, NEU_KONTAKT_TITEL, NEU_STARTKNOPF, OHNE_TEST, type Phase, typ
 import { abFuerSeite, bestaetige, ladeStand, NACHLADEN_MS, STOERUNG_AB, vergib } from '../../project 3/lib/ab-ausgleich';
 import { abFuerKunde, SCHLANGE_MS, seitZeitpunkt, type AbDatenbank } from '../../project 3/lib/ab-portal';
 import { renderHook, waitFor } from '@testing-library/react';
-import { AB_T3_AN, frageFassung, gezeigteFassung, LISTE_ZEILE_NEU, useSatzFassung } from '../lib/abTest';
+import { AB_T3_AN, frageFassung, gezeigteFassung, usePortalFassung } from '../lib/abTest';
 
 const BROWSER = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0.0.0 Safari/537.36';
 const seite = (search = '', ua = BROWSER, referrer = '') => abFuerSeite({ search, referrer, ua });
@@ -58,7 +58,6 @@ describe('Schalter', () => {
   it('die Texte sind die freigegebenen vom 31.12.2026', () => {
     expect(NEU_STARTKNOPF).toBe('Pflegekräfte & Preis ansehen');
     expect(NEU_KONTAKT_TITEL).toBe('Nur noch Ihre Kontaktdaten, dann sehen Sie Preis und Pflegekräfte');
-    expect(LISTE_ZEILE_NEU).toBe('Diese Pflegekräfte passen zu Ihrer Anfrage. Damit sie sich bei Ihnen bewerben können, ergänzen Sie bitte noch Ihre Angaben.');
   });
 });
 
@@ -257,12 +256,12 @@ describe('Kundenportal: Frage an den Server', () => {
     await frageFassung('geheim');
     expect(JSON.stringify((f.mock.calls as unknown[][])[0][0])).not.toContain('geheim');
   });
-  it('ausgeschaltet: sofort der alte Satz, keine Frage an den Server; eingeschaltet: erst Platz halten, dann die Hälfte', async () => {
+  it('ausgeschaltet: sofort die heutige Fassung, keine Frage an den Server; eingeschaltet: erst Platz halten, dann die Hälfte', async () => {
     const f = vi.fn(async () => new Response('{"zeigt":"neu"}')); vi.stubGlobal('fetch', f);
-    expect(renderHook(() => useSatzFassung('tok', false)).result.current).toBe('alt');
-    expect(renderHook(() => useSatzFassung(null, true)).result.current).toBe('alt'); // Vorschau und fehlender Link
+    expect(renderHook(() => usePortalFassung('tok', false)).result.current).toBe('alt');
+    expect(renderHook(() => usePortalFassung(null, true)).result.current).toBe('alt'); // Vorschau und fehlender Link
     expect(f).not.toHaveBeenCalled();
-    const { result } = renderHook(() => useSatzFassung('tok', true));
+    const { result } = renderHook(() => usePortalFassung('tok', true));
     expect(result.current).toBe('wartet');
     await waitFor(() => expect(result.current).toBe('neu'));
     expect(f).toHaveBeenCalledTimes(1);

@@ -31,7 +31,7 @@ const KURZ: Record<Lage, string> = { neu: 'Neu vorn', alt: 'Original vorn', glei
 const BILD: Record<Seite, { rand: string; adresse: string; ansehen: (h: 'alt' | 'neu') => string; alt: number[]; neu: number[] }> = {
   start: { rand: '#fff', adresse: 'kostenrechner.primundus.de', ansehen: (h) => `/?t1=${h}`, alt: [3.59, 65.88, 92.82, 10.44], neu: [3.59, 65.88, 92.82, 10.44] },
   kontakt: { rand: '#939392', adresse: 'kostenrechner.primundus.de', ansehen: (h) => `/?t2=${h}`, alt: [17.95, 6.82, 79.49, 8.45], neu: [17.95, 6.82, 79.49, 11.83] },
-  portal: { rand: '#fff', adresse: 'kundenportal.primundus.de', ansehen: (h) => `https://kundenportal.primundus.de/?preview=patient&t3=${h}`, alt: [2.82, 35.46, 94.36, 8.18], neu: [2.82, 35.46, 94.36, 11.02] },
+  portal: { rand: '#fff', adresse: 'kundenportal.primundus.de', ansehen: (h) => `https://kundenportal.primundus.de/?preview=patient&t3=${h}`, alt: [2.05, 9.3, 95.9, 95], neu: [2.05, 9.3, 95.9, 95] },
 };
 
 const k = (...namen: (string | false | undefined)[]) => namen.filter(Boolean).map((n) => css[n as string]).join(' ');
@@ -140,7 +140,7 @@ function Handy({ seite, haelfte, text }: { seite: Seite; haelfte: 'alt' | 'neu';
         </div>
         <div className={css.adr}><span>{b.adresse}</span><i /></div>
       </div></div></div>
-      <figcaption><span>{haelfte === 'neu' ? 'Neu' : 'Original'}</span>„{text}“<br /><a href={b.ansehen(haelfte)} target="_blank" rel="noreferrer">Live ansehen</a></figcaption>
+      <figcaption><span>{haelfte === 'neu' ? 'Neu' : 'Original'}</span>{text}<br /><a href={b.ansehen(haelfte)} target="_blank" rel="noreferrer">Live ansehen</a></figcaption>
     </figure>
   );
 }

@@ -76,7 +76,9 @@ export type FormularQuelle = 'kasten' | 'warum' | 'karte' | 'schritte' | 'frage'
   | 'einladen_fenster'
   // Registry #147: vom 08. bis 13.11.2026 der feste Knopf „Bewerbungen erhalten" im ersten Bild (mit #162 entfernt); seit
   // Registry #163 (14.11.2026) der grüne Knopf „Pflegesituation vervollständigen" im Kasten unter der Liste.
-  | 'hauptknopf';
+  | 'hauptknopf'
+  // Registry #236: nur in der neuen Fassung des A/B-Tests, Knopf über den Pflegekräften.
+  | 'oben';
 
 // Mini-Snapshot der Nurse-Daten, die wir brauchen um eine declined-from-
 // Interest Pflegekraft im bearbeitet-Bereich als virtuelle MatchCard zu
