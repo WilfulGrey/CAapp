@@ -187,7 +187,10 @@ Tag/Stunde/Variante die Schritt-Aufrufe 1–9, „cta_geklickt" und „abgeschic
 — anonym, ohne Cookie, Sitzungs-ID, IP oder User-Agent. Auswertung:
 `.claude/skills/sea-lauf/scripts/zaehler.py [tage]` (Trichter je Tag und
 Variante, Abbruch je Schritt). Die Einwilligungs-Events bleiben daneben
-bestehen (dort gibt es Sitzungen und Leads).
+bestehen (dort gibt es Sitzungen und Leads). Seit Registry #227 zählt die
+Startseite zusätzlich `seite_gesehen` und meldet statt `alt` die Hälfte des
+Loses am Einstieg (`t1_alt`, `t1_neu`); `alt` steht nur noch für Besucher ohne
+Los, `test` für erzwungene Hälften.
 
 **Datenschutz:** Die Karten stehen VOR jedem Lead auf einer öffentlichen
 Seite. Es verlassen nur Vorname, Alter, Stufe, Erfahrungsjahre, Deutsch-Wort,

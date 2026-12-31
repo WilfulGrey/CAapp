@@ -60,6 +60,7 @@ vi.mock('@/lib/calculation', async () => import('../../project 3/lib/calculation
 vi.mock('@/lib/portal-schutz', async () => import('../../project 3/lib/portal-schutz'));
 vi.mock('@/lib/lead-quelle', async () => import('../../project 3/lib/lead-quelle'));
 vi.mock('@/lib/fb-kontakt', async () => import('../../project 3/lib/fb-kontakt'));
+vi.mock('@/lib/rechner-los', async () => import('../../project 3/lib/rechner-los'));
 vi.mock('@/lib/meta-klick', async () => import('../../project 3/lib/meta-klick'));
 vi.mock('@/lib/lead-alarm', async () => import('../../project 3/lib/lead-alarm'));
 vi.mock('@/lib/website-einstieg', async () => import('../../project 3/lib/website-einstieg'));
@@ -578,6 +579,37 @@ describe('Route: bestehendes Kundenportal, Schranke vor findOrCreateLead', () =>
     expect(findOrCreateLead).toHaveBeenCalledTimes(1);
     expect(logEvent).toHaveBeenCalledWith(LEAD_ID, 'rechner_bestaetigung_ok', { weg: 'link' });
     expect(sendEmail.mock.calls.filter((c) => /Bestätigungscode/.test((c[1] as { subject: string }).subject))).toHaveLength(1);
+  });
+});
+
+describe('Hälfte des Loses am Einstieg an der Anfrage (Registry #227)', () => {
+  const kontaktEreignis = () => logEvent.mock.calls.filter((c) => c[1] === 'kontakt_variante').map((c) => c[2]);
+  const heute = { variante: 'alt', ablauf: 'alt', telefon_spaeter: false, telefon_dabei: false };
+  beforeEach(() => { tabellen.leads = []; findOrCreateLead.mockImplementation(async () => ({ lead: portalLead({ id: 'neu-lead' }), isNew: true, isUpgrade: false, kalkulationChanged: false })); });
+
+  it.each(['t1_alt', 't1_neu', 'test'])('testArm %s steht als test_arm am Ereignis kontakt_variante', async (testArm) => {
+    expect((await senden({ kontaktVariante: 'alt', ablauf: 'alt', testArm })).body.success).toBe(true);
+    expect(kontaktEreignis()).toEqual([{ ...heute, test_arm: testArm }]);
+  });
+
+  it('ohne Los oder mit unbekanntem Wert ist das Ereignis wie bisher', async () => {
+    for (const testArm of [undefined, 'alt', 't1_quatsch', '', null, 1, { t1_neu: true }, ['t1_neu']]) {
+      logEvent.mockClear();
+      await senden({ kontaktVariante: 'alt', ablauf: 'alt', testArm });
+      expect(kontaktEreignis()).toEqual([heute]);
+    }
+  });
+
+  it('wartet die Anfrage auf die Bestätigung, bleibt die Hälfte in ihr liegen und kommt über den Link mit an', async () => {
+    tabellen.leads = [portalLead()];
+    await senden({ kontaktVariante: 'alt', ablauf: 'alt', testArm: 't1_neu' });
+    expect(kontaktEreignis()).toEqual([]);
+    const { body } = tabellen.lead_bestaetigungscodes[0].anfrage as { body: Record<string, unknown> };
+    await (POST as unknown as (r: unknown) => Promise<Antwort>)({
+      json: async () => body,
+      headers: { get: (n: string) => (n.toLowerCase() === 'authorization' ? 'Bearer service-role-key-test-0000' : null) },
+    });
+    expect(kontaktEreignis()).toEqual([{ ...heute, test_arm: 't1_neu' }]);
   });
 });
 

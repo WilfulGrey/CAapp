@@ -18,6 +18,7 @@ import { generateToken, getTokenExpiry, parseCustomerName } from '@/lib/calculat
 import { scheduleEmail, flushScheduledEmails } from '@/lib/lead-mails';
 import { quelleBereinigen } from '@/lib/lead-quelle';
 import { FB_TOKEN_MUSTER } from '@/lib/fb-kontakt';
+import { TEST_ARME } from '@/lib/rechner-los';
 import { metaKlickFuerLead } from '@/lib/meta-klick';
 import { alarmErlaubt, verloreneAnfrageMail } from '@/lib/lead-alarm';
 
@@ -128,6 +129,7 @@ async function handlePost(request: NextRequest) {
       telefonSpaeter,
       kontaktVariante,
       ablauf,
+      testArm,
       fbToken,
     }: {
       vorname?: string;
@@ -141,6 +143,8 @@ async function handlePost(request: NextRequest) {
          lead_event, damit Leads und Profile je Variante vergleichbar sind. */
       kontaktVariante?: string;
       ablauf?: string;
+      /* Hälfte des Loses am Einstieg (Registry #227, lib/rechner-los.ts); ohne Los fehlt sie. */
+      testArm?: unknown;
       careStartTiming?: string;
       kalkulation: Kalkulation;
       acceptPrivacy?: boolean;
@@ -427,7 +431,9 @@ async function handlePost(request: NextRequest) {
     if (kontaktVariante === 'stufen' || kontaktVariante === 'alt') {
       // `ablauf` (Registry #77): `preis` = Preisseite vor der Kontaktabfrage, `alt` = heutiger Weg.
       const ablaufWert = ablauf === 'preis' || ablauf === 'alt' ? ablauf : null;
-      await logEvent(lead.id, 'kontakt_variante', { variante: kontaktVariante, ablauf: ablaufWert, telefon_spaeter: ohneTelefon, telefon_dabei: Boolean(lead.telefon) });
+      // `test_arm` (Registry #227): nur bekannte Werte, sonst fehlt das Feld.
+      const testArmWert = TEST_ARME.find((arm) => arm === testArm);
+      await logEvent(lead.id, 'kontakt_variante', { variante: kontaktVariante, ablauf: ablaufWert, ...(testArmWert ? { test_arm: testArmWert } : {}), telefon_spaeter: ohneTelefon, telefon_dabei: Boolean(lead.telefon) });
     }
 
     // Facebook-/Instagram-Formular (Registry #172): kam der Kunde über den Knopf der
