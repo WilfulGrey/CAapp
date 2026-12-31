@@ -21,6 +21,7 @@ import { feedbackInRuhezeit, reportLeadEvent, rechnerLinkMelden, fetchLeadEvents
 import type { CaregiverSnapshot, EinladenQuelle, FormularQuelle, LeadEventMetadata, Messpunkt, ProfilQuelle } from '../lib/leadEvents';
 import { identifyClarity } from '../lib/clarity';
 import { portalToken } from '../lib/portalToken';
+import { useSatzFassung } from '../lib/abTest';
 import { EINLADEN_ABSTAND_MS, EINLADEN_VERSUCHE, EINLADEN_VERSUCHE_NACH_SPEICHERN } from '../lib/einladenWiederholung';
 import { fehlerKurz, geraetKlasse } from '../lib/messWerte';
 import {
@@ -566,6 +567,8 @@ const CustomerPortalPage: FC = () => {
   // "Neuen Link senden" button can identify the lead. null when no ?token
   // in the URL (different UX branch: no regen offered, just contact CTA).
   const [tokenFromUrl, setTokenFromUrl] = useState<string | null>(null);
+  // A/B-Test (Registry #232): die Frage läuft neben dem Laden des Angebots, damit der Satz gleich richtig dasteht.
+  const satzFassung = useSatzFassung(IS_PREVIEW_ANY ? null : portalToken());
 
   useEffect(() => {
     if (IS_PREVIEW_ANY) return;
@@ -4269,6 +4272,7 @@ const CustomerPortalPage: FC = () => {
           onAblaufZumFormular={zurPflegesituationAus('schritte')}
           onKostenAufgeklappt={() => messen('kosten_aufgeklappt')}
           onFaqGeoeffnet={messeFrage}
+          satz={satzFassung}
         />
       ) : pflegekraefteZuerst ? (
         // Registry #145 (Martin 03.11.2026): vor dem ersten Speichern „Pflegekräfte zuerst" — Preis oben, sofort die

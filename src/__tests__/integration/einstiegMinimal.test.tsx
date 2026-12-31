@@ -17,6 +17,7 @@
 //     `einladen_fenster`; „Zur Bewerbung einladen“ als `einladen_getippt` (Quelle `profil`) und `einladung_vorgemerkt`;
 //     „Details“ als `kosten_aufgeklappt`, Profil wie die Karte (`profil_geoeffnet`, Quelle `karte`)
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
+import { cloneElement } from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { server } from '../../../test/mocks/server';
@@ -28,6 +29,7 @@ import {
   LISTE_GESAMT_AB, LISTE_HINWEIS, LISTE_HINWEIS_TITEL, LISTE_KNOPF_ZEILE, LISTE_ZEILE, MARTA_BERATUNG_TITEL, WARUM_TITEL, formularKopf, listeZahl,
   zeilenFakten,
 } from '../../components/portal/EinstiegMinimal';
+import { LISTE_ZEILE_NEU } from '../../lib/abTest';
 import { FAQ_MINIMAL } from '../../components/portal/FaqListe';
 import type { Nurse } from '../../types';
 
@@ -1017,6 +1019,22 @@ describe('Marta und ihr Reiter (Registry #216)', () => {
       act(() => kasten.melden(false));
     }
     expect(reiter()).not.toHaveAttribute('aria-hidden');
+  });
+  it('A/B-Test (Registry #232): nur der Satz unter der Überschrift wechselt, beim Warten bleibt sein Platz leer', () => {
+    const mit = (satz?: 'alt' | 'neu' | 'wartet') => {
+      const { container, unmount } = render(cloneElement(seite(false), { satz }));
+      const zeile = container.querySelector('[data-liste-zeile]') as HTMLElement;
+      const fund = { text: zeile.textContent, sichtbar: !zeile.classList.contains('invisible') };
+      zeile.remove();
+      const rest = container.innerHTML.replace(/:r[0-9a-z]+:/g, ':id:');
+      unmount();
+      return { ...fund, rest };
+    };
+    const ohne = mit();
+    expect([ohne.text, ohne.sichtbar]).toEqual([LISTE_ZEILE, true]);
+    expect(mit('alt')).toEqual(ohne);
+    expect(mit('neu')).toEqual({ ...ohne, text: LISTE_ZEILE_NEU });
+    expect(mit('wartet')).toEqual({ ...ohne, sichtbar: false });
   });
   it('ohne Pflegekräfte steht Martas Beratung unter dem Formular, genau einmal', () => {
     render(seite(true));

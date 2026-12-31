@@ -1777,6 +1777,7 @@ export default function LeadDetailPage() {
                     kunde_wieder_aktiv: { label: '🔓 Wieder offen: Kunde hat das Profil selbst ausgefüllt', color: 'bg-green-600' },
                     kunde_pausiert: { label: '⏸ Kunde: später melden (Wiedervorlage)', color: 'bg-amber-500' },
                     kontakt_variante: { label: '🧪 Kontakt-Variante im Rechner', color: 'bg-gray-400' },
+                    ab_test_portal: { label: '🧪 A/B-Test im Kundenportal', color: 'bg-gray-400' },
                     telefon_nachgetragen: { label: '📞 Telefonnummer nachgetragen', color: 'bg-blue-500' },
                     kunde_rueckmeldung: { label: '💬 Kunde nennt Grund (Nachfrage-Mail)', color: 'bg-amber-600' },
                     rueckruf_erbeten_mail: { label: '📞 Rückruf erbeten (Nachfrage- oder Abschluss-Mail)', color: 'bg-amber-500' },

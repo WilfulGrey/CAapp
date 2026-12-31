@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { bestaetige } from '@/lib/ab-ausgleich';
 import { pruefeZaehler } from '@/lib/zaehler';
 
 // Anonyme Wizard-Zähler (Registry #63): nimmt {ereignis, variante, quelle}
@@ -18,12 +19,14 @@ export async function POST(request: NextRequest) {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!url || !key) return new NextResponse(null, { status: 204 });
-    await fetch(`${url}/rest/v1/rpc/wizard_zaehler_erhoehen`, {
+    const antwort = await fetch(`${url}/rest/v1/rpc/wizard_zaehler_erhoehen`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` },
       body: JSON.stringify({ p_ereignis: z.ereignis, p_variante: z.variante, p_quelle: z.quelle }),
       signal: AbortSignal.timeout(4000),
-    }).catch(() => {});
+    }).catch(() => null);
+    // A/B-Tests (Registry #232): Nur was in der Strichliste steht, zählt für die Aufteilung 50:50.
+    bestaetige(z.ereignis, z.variante, antwort?.ok === true);
   } catch {
     // bewusst still
   }

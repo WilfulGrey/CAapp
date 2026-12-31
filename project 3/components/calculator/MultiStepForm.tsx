@@ -19,12 +19,14 @@ import { KontaktSeite, KONTAKT_FELD_ID, type KontaktFeld } from "@/components/ca
 import { ablaufVariante, KONTAKT_NACH_PREIS, KONTAKT_SEITE, WARTE_KURZ_ENDE_MS, WARTE_KURZ_MS, type Ablauf } from "@/lib/preis-zuerst";
 import { GARANTIE_OEFFNEN_EVENT } from "@/components/calculator/BestpreisSiegelLink";
 import { zaehle } from "@/lib/zaehler";
+import { NEU_STARTKNOPF, OHNE_TEST, type AbSeite } from "@/lib/ab-tests";
+import { behalteSeite, teilnahmeDiesesAufrufs, type Teilnahme } from "@/lib/rechner-los";
 import { meldeAnfrage } from "@/lib/oaiq";
 import { meldeMetaAnfrage } from "@/lib/meta-pixel";
 import { telefonBereinigen, telefonFehler, telefonGueltig } from "@/lib/telefon";
 import { FB_SPEICHER_KEY, FB_TOKEN_MUSTER, kontaktFertigVorausgefuellt, tokenAusHash, type FbKontakt } from "@/lib/fb-kontakt";
 import { kontaktStandard, kontaktVariante, KNOPF_KONTAKT, STUFEN, STUFEN_FEHLER, type KontaktStufe, type KontaktVariante } from "@/lib/kontakt-stufen";
-import { antwortPortal, EinleitungKraftPortal, EinleitungPortal, FortschrittPortal, KNOPF_ANGEBOT, KONTAKT_FERTIG, KOPF_FRAGEN, KopfleistePortal, MINI_ABLAUF, PM, SCHATTEN_LIFT, SheetGrundPortal, TitelPortal, UnterDemFormularPortal, UnterDemKnopfPortal, UnterDemKontaktPortal, usePortalLook } from "@/components/calculator/FormularPortal";
+import { antwortPortal, EinleitungKraftPortal, EinleitungPortal, FortschrittPortal, KNOPF_ANGEBOT, KONTAKT_FERTIG, kontaktTitel, KOPF_FRAGEN, KopfleistePortal, MINI_ABLAUF, PM, SCHATTEN_LIFT, SheetGrundPortal, TitelPortal, UnterDemFormularPortal, UnterDemKnopfPortal, UnterDemKontaktPortal, usePortalLook } from "@/components/calculator/FormularPortal";
 import { leseLiveKraft, liveKraftTitel, type LiveKraft } from "@/lib/live-kraft";
 import { BestaetigungFenster } from "@/components/calculator/BestaetigungFenster";
 import type { BestaetigungStatus } from "@/lib/rechner-bestaetigung";
@@ -195,9 +197,12 @@ interface MultiStepFormProps {
   mode?: 'inline' | 'cta';
   /** Bewertungsstand der Startseite (server-seitig geladen) — die Preisseite zeigt dieselbe Sterne-Zeile. */
   bewertung?: SterneStand | null;
+  /** A/B-Tests der Startseite und der Kontaktseite (Registry #232), vom Server zugeteilt; ohne Angabe die alte Fassung. */
+  ab?: AbSeite;
 }
 
-export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFormProps = {}) {
+export function MultiStepForm({ mode = 'inline', bewertung = null, ab = OHNE_TEST }: MultiStepFormProps = {}) {
+  const [abSeite] = useState(() => behalteSeite(ab));
   const { state, updateState, calculate } = useCalculator();
   const [currentStep, setCurrentStep] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
@@ -255,8 +260,10 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
     setBestaetigung((b) => (b ? { ...b, status: 'fehler' } : b));
     return true;
   };
+  // A/B-Tests (Registry #227, #232): unter welchen Hälften dieser Aufruf zählt. null = nicht im Test.
+  const testRef = useRef<Teilnahme>({ start: null, kontakt: null });
   // Ablauf-Test (Registry #80): `preis` = Preisseite vor dem Kontakt, `stufen` = kein Preis, drei Kontaktschritte.
-  const zaehlVariante = () => (vorschauAktivRef.current ? 'vorschau' : ablaufRef.current === 'preis' ? 'preis' : kontaktVarRef.current);
+  const zaehlVariante = () => testRef.current.start ?? (vorschauAktivRef.current ? 'vorschau' : ablaufRef.current === 'preis' ? 'preis' : kontaktVarRef.current);
   const [kraefteVorschau, setKraefteVorschau] = useState<VorschauKraft[] | null>(null);
   // Schritt 9 im Vorschau-Modus: die Kontaktfelder öffnen sich erst nach dem
   // Knopf „Preis & Profile freischalten" (Martin, 10.09.). Ref für Payload/Redirect.
@@ -337,16 +344,18 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
       setVorschauAktiv(an);
       // Die Karten-Seite (?kraefte=1) bleibt beim alten Weg — keine Kreuzung der Tests.
       // Ablauf: seit 19.09. für alle `alt` (Preis zuerst aus), `?ablauf=preis` klebt je Sitzung.
-      const ab: Ablauf = an ? 'alt' : ablaufVariante(window.location.search, window.sessionStorage);
-      ablaufRef.current = ab;
-      setAblauf(ab);
+      const ablaufJetzt: Ablauf = an ? 'alt' : ablaufVariante(window.location.search, window.sessionStorage);
+      ablaufRef.current = ablaufJetzt;
+      setAblauf(ablaufJetzt);
       // Kontakt-Test (Registry #80) seit 24.09.2026 beendet (Registry #84): altes Formular für alle,
       // das Los wird nicht mehr gelesen; Zwang per `?kontakt=stufen` klebt weiter je Sitzung.
-      const kv = kontaktVariante(window.location.search, window.sessionStorage, an ? 'alt' : kontaktStandard(ab), Math.random, window.localStorage);
+      const kv = kontaktVariante(window.location.search, window.sessionStorage, an ? 'alt' : kontaktStandard(ablaufJetzt), Math.random, window.localStorage);
       kontaktVarRef.current = kv;
       setKontaktVar(kv);
+      // A/B-Tests und „Seite gesehen“ (Registry #227, #232), nur auf der heutigen Seite — keine Kreuzung mit älteren Tests.
+      if (!an && ablaufJetzt === 'alt' && kv === 'alt') testRef.current = teilnahmeDiesesAufrufs(abSeite);
     } catch { /* sessionStorage gesperrt — Vorschau bleibt aus */ }
-  }, []);
+  }, [abSeite]); // ändert sich nie (useState ohne Setter), läuft also einmal
   const setzeVorschau = (liste: VorschauKraft[]) => { kraefteVorschauRef.current = liste; setKraefteVorschau(liste); };
   const ladeKraefteVorschau = () => {
     if (!vorschauAktivRef.current) return;
@@ -469,6 +478,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
     });
     // Anonymer Zähler ohne Einwilligung (Registry #63): nur Schritt + Variante.
     if (currentStep >= 1 && currentStep <= 9) zaehle(`schritt_${currentStep}` as `schritt_${1|2|3|4|5|6|7|8|9}`, zaehlVariante());
+    if (currentStep === totalSteps && testRef.current.kontakt) zaehle('kontaktseite_gesehen', testRef.current.kontakt);
     stepStartRef.current = Date.now();
   }, [currentStep, wizardSichtbar]);
 
@@ -745,6 +755,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
   const kontaktFeldFokus = (feld: KontaktFeld) => {
     trackFieldFocus(feld);
     zaehle('feld_angetippt', zaehlVariante());
+    if (testRef.current.kontakt) zaehle('kontaktseite_angefangen', testRef.current.kontakt);
   };
 
   // Lead anlegen: Preis serverseitig rechnen, dann /api/angebot-anfordern.
@@ -826,6 +837,9 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
         telefonSpaeter: opts.telefonSpaeter,
         kontaktVariante: kontaktVarRef.current,
         ablauf: ablaufRef.current,
+        // Registry #227, #232: beide Hälften; die Route legt sie als `test_arm` und `test_arm_kontakt` an die Anfrage.
+        testArm: testRef.current.start,
+        testArmKontakt: testRef.current.kontakt,
         // Registry #207: Code aus der Bestätigungsmail bzw. „Ja, E-Mails wieder erlauben“.
         ...(bestaetigungRef.current.code ? { bestaetigungscode: bestaetigungRef.current.code } : {}),
         ...(bestaetigungRef.current.mailsErlauben ? { mailsErlauben: true } : {}),
@@ -883,6 +897,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
   const meldeErfolg = (data: { leadId: string; portalUrl: string }, kalkulation: { bruttopreis?: number }, onDone?: () => void) => {
     trackFormSubmit();
     zaehle('abgeschickt', zaehlVariante());
+    if (testRef.current.kontakt) zaehle('kontaktseite_abgeschickt', testRef.current.kontakt);
     if (hinweisGezeigtRef.current) zaehle('abgeschickt_nach_hinweis', zaehlVariante());
     // step_complete(contact_form) + Conversion in EINEM Beacon — überlebt
     // den Redirect garantiert (Bug #33). Ersetzt die früheren racy
@@ -1337,13 +1352,15 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
           type="button"
           onClick={() => {
             analytics.trackEvent('wizard', 'wizard_opened', { source: 'hero_cta' });
+            zaehle('startknopf_geklickt', zaehlVariante());
             setWarmupAudience('direct');
             setFullscreen(true);
           }}
           // Unter 375 px 16 px: sonst bricht „Angebot & Pflegekräfte ansehen →“ bei 360 px in zwei Zeilen um (Prüfung 09.11.).
           className="w-full rounded-xl bg-[#E76F63] px-4 py-[18px] text-[16px] min-[375px]:text-[17px] font-bold text-white shadow-[0_4px_14px_rgba(231,111,99,0.32)] transition-all duration-200 hover:bg-[#D65E52]"
         >
-          {KNOPF_ANGEBOT}{"\u00a0"}→
+          {/* A/B-Test Startseite (Registry #232): nur dieser Knopf, alle anderen behalten KNOPF_ANGEBOT. */}
+          {abSeite.t1.zeigt === 'neu' ? NEU_STARTKNOPF : KNOPF_ANGEBOT}{"\u00a0"}→
         </button>
         {/* Zaehler zentriert unter dem Button (Martin 16.08.) — er gehoert
             zum Button, nicht zur linksbuendigen Textspalte darueber. */}
@@ -1449,7 +1466,7 @@ export function MultiStepForm({ mode = 'inline', bewertung = null }: MultiStepFo
           ? <EinleitungKraftPortal vorname={liveKraft.vorname} fotoUrl={liveKraft.fotoUrl}
               titel={liveKraftTitel(liveKraft.vorname)} text={MINI_ABLAUF} />
           : <EinleitungPortal titel={KOPF_FRAGEN} text={MINI_ABLAUF} />)
-        : <TitelPortal haken titel={vorschauModus && !kontaktOffen ? kopfzeile().titel : preisModus && kontaktOffen && preisDaten ? KONTAKT_NACH_PREIS.kopf(preisDaten.bruttopreis) : KONTAKT_FERTIG.titel} />)}
+        : <TitelPortal haken titel={vorschauModus && !kontaktOffen ? kopfzeile().titel : preisModus && kontaktOffen && preisDaten ? KONTAKT_NACH_PREIS.kopf(preisDaten.bruttopreis) : kontaktTitel(testRef.current.kontakt ? abSeite.t2.zeigt : 'alt')} />)}
       <div data-calculator-card className={portalLook ? 'bg-white rounded-[20px] overflow-hidden ring-1 ring-[#E76F63]/20' : 'bg-white rounded-2xl border-[1.5px] border-[#C0C0C0] overflow-hidden shadow-md'}
         style={portalLook ? { boxShadow: SCHATTEN_LIFT } : undefined}>
         {portalLook ? (
