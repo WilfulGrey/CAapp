@@ -1,5 +1,5 @@
 /**
- * A/B-Test im Kundenportal (t3, Registry #232): Satz über den Pflegekräften. NUR AUF DEM SERVER.
+ * A/B-Test im Kundenportal (t3, Registry #232, #236): heutige gegen neue Fassung vor dem ersten Speichern. NUR AUF DEM SERVER.
  *
  * Anders als im Rechner gibt es hier eine Anfrage, die Hälfte hängt deshalb fest am Kunden: Zeile `ab_test_portal` in
  * lead_events, metadata { test: 't3', haelfte }. Wer wiederkommt, sieht dieselbe Fassung, auch auf einem anderen Gerät.
@@ -7,7 +7,7 @@
  * Testkunde ist. Neue Kunden bekommen die Hälfte mit weniger Kunden, bei Gleichstand entscheidet der Zufall.
  *
  * Ausgewertet wird jeder zugeteilte Kunde in seiner Hälfte, auch wenn die Antwort einmal zu spät kam und er in diesem
- * Besuch den alten Satz sah (src/lib/abTest.ts). Fertig ist, wer danach `patient_data_saved` hat.
+ * Besuch die heutige Fassung sah (src/lib/abTest.ts). Fertig ist, wer danach `patient_data_saved` hat.
  */
 import { AB_TESTS, zuteilung, type Haelfte, type TestStand, type Zuteilung } from './ab-tests';
 import { istEchterLead } from './wachstum';
@@ -44,7 +44,7 @@ async function vergib(leadId: string, seit: string, db: AbDatenbank, zufall: () 
 
 // Vergeben wird nacheinander, sonst sähen zwei neue Kunden im selben Augenblick denselben Stand und bekämen dieselbe Hälfte.
 let schlange: Promise<unknown> = Promise.resolve();
-/** Hängt die Datenbank, wartet der nächste Kunde höchstens so lange auf den vorigen; sein Portal zeigt nach 2,5 s ohnehin den alten Satz. */
+/** Hängt die Datenbank, wartet der nächste Kunde höchstens so lange auf den vorigen; sein Portal zeigt nach 2,5 s ohnehin die heutige Fassung. */
 export const SCHLANGE_MS = 2000;
 function nacheinander<T>(aufgabe: () => Promise<T>): Promise<T> {
   const dran = schlange;
@@ -64,7 +64,7 @@ export async function abFuerKunde(token: string, db: AbDatenbank, stand: TestSta
   if (!lead || !istEchterLead(lead) || new Date(lead.created_at) < new Date(seit)) return NICHT_IM_TEST;
   const vorhanden = await db.haelfte(lead.id, seit);
   if (vorhanden) return zuteilung(stand, vorhanden);
-  // Neu dazu kommt nur, wer den Satz sehen wird: noch nie gespeichert, und der Link führt nicht auf „Link abgelaufen“.
+  // Neu dazu kommt nur, wer die Seite vor dem Speichern sehen wird: noch nie gespeichert, und der Link führt nicht auf „Link abgelaufen“.
   if (lead.patient_form_at || (lead.token_expires_at && new Date(lead.token_expires_at) < new Date())) return NICHT_IM_TEST;
   const haelfte = await nacheinander(() => vergib(lead.id, seit, db, zufall));
   return haelfte ? zuteilung(stand, haelfte) : NICHT_IM_TEST;

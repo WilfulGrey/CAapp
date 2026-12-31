@@ -31,7 +31,7 @@ const OHNE_NAMEN = 'Gezählt wird auch ohne Cookie-Zustimmung: nur die Zahl, kei
 export const PLAN: Record<Seite, Plan> = {
   start: {
     titel: 'Neuer Text auf dem Knopf', basis: 'Besuchern', werte: ['Auf den Knopf geklickt', 'Anfrage abgeschickt', 'Profil fertig'],
-    haupt: 0, bremse: 1, soll: 430, alt: 'Angebot & Pflegekräfte ansehen', neu: NEU_STARTKNOPF,
+    haupt: 0, bremse: 1, soll: 430, alt: '„Angebot & Pflegekräfte ansehen“', neu: `„${NEU_STARTKNOPF}“`,
     regel: `Nach 7 vollen Tagen entscheiden wir: Neu gewinnt mit mindestens 10 Klicks mehr und nicht weniger Anfragen. Mehr Klicks, aber weniger Anfragen: Dann läuft der Test 7 Tage weiter. ${OHNE_NAMEN}`,
     stufen: [
       { nach: 7, mind: 300, pruefe: (d) => (d[1] < 10 ? 'alt' : d[2] >= 0 ? 'neu' : 'weiter') },
@@ -40,7 +40,7 @@ export const PLAN: Record<Seite, Plan> = {
   },
   kontakt: {
     titel: 'Neue Überschrift über dem Formular', basis: 'Besuchern', werte: ['Formular angefangen', 'Anfrage abgeschickt', 'Profil fertig'],
-    haupt: 1, bremse: 2, soll: 380, alt: 'Ihr persönliches Angebot und Ihre Personalauswahl sind fertig', neu: NEU_KONTAKT_TITEL,
+    haupt: 1, bremse: 2, soll: 380, alt: '„Ihr persönliches Angebot und Ihre Personalauswahl sind fertig“', neu: `„${NEU_KONTAKT_TITEL}“`,
     regel: `Nach 7 vollen Tagen ist nur bei 13 Anfragen mehr oder 9 weniger Schluss. Sonst entscheiden wir nach 14 Tagen: Neu gewinnt mit mindestens 7 Anfragen mehr und nicht weniger fertigen Profilen. ${OHNE_NAMEN}`,
     stufen: [
       { nach: 7, mind: 130, pruefe: (d) => (d[2] >= 13 && d[3] >= 0 ? 'neu' : d[2] <= -9 ? 'alt' : 'weiter') },
@@ -48,13 +48,15 @@ export const PLAN: Record<Seite, Plan> = {
     ],
   },
   portal: {
-    titel: 'Neuer Satz über den Pflegekräften', basis: 'Kunden', werte: ['Formular angefangen', 'Profil fertig'],
-    haupt: 1, bremse: 0, soll: 168, alt: 'Diese Pflegekräfte sind verfügbar und passen zu Ihrer Anfrage.',
-    neu: 'Diese Pflegekräfte passen zu Ihrer Anfrage. Damit sie sich bei Ihnen bewerben können, ergänzen Sie bitte noch Ihre Angaben.',
-    regel: 'Nach 14 vollen Tagen ist nur bei 9 Profilen mehr oder 6 weniger Schluss. Sonst entscheiden wir nach 28 Tagen: Neu gewinnt mit mindestens 5 fertigen Profilen mehr. Gezählt wird jeder neue Kunde ab dem Start, auch ohne Cookie-Zustimmung.',
+    titel: 'Neue Fassung der Seite', basis: 'Kunden', werte: ['Formular angefangen', 'Profil fertig'],
+    haupt: 1, bremse: 0, soll: 168, alt: 'Fünf Pflegekräfte, Knopf erst darunter',
+    neu: 'Knopf gleich oben, drei Pflegekräfte mit „100 % passend“',
+    regel: 'Nach 14 vollen Tagen ist nur bei 10 fertigen Profilen mehr oder 6 weniger Schluss. Sonst entscheiden wir nach 28 Tagen: Neu gewinnt mit mindestens 10 fertigen Profilen mehr. Gezählt wird jeder neue Kunde ab dem Start, auch ohne Cookie-Zustimmung.',
+    // Bei ca. 84 Kunden je Hälfte entstehen 5 Profile mehr in ca. 24 von 100 Fällen durch Zufall, 10 mehr in ca. 7. Wer eine
+    // ganze Fassung tauscht, soll sich sicherer sein als bei einem Satz (Martin 31.12.2026, vor dem Start festgelegt).
     stufen: [
-      { nach: 14, mind: 60, pruefe: (d) => (d[2] >= 9 ? 'neu' : d[2] <= -6 ? 'alt' : 'weiter') },
-      { nach: 28, mind: 120, pruefe: (d) => (d[2] >= 5 ? 'neu' : 'alt') },
+      { nach: 14, mind: 60, pruefe: (d) => (d[2] >= 10 ? 'neu' : d[2] <= -6 ? 'alt' : 'weiter') },
+      { nach: 28, mind: 120, pruefe: (d) => (d[2] >= 10 ? 'neu' : 'alt') },
     ],
   },
 };

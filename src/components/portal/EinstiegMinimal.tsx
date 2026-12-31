@@ -36,10 +36,11 @@ import { initials, KRAFT_FOTO, KRAFT_FOTO_BILD, KRAFT_FOTO_INITIALEN } from './s
 import { AbschnittPflegesituation, KostenAufstellung, type VorgemerkteKraft } from './EinstiegPflegekraefteZuerst';
 import { FaqListe } from './FaqListe';
 import { MartaBox } from './MartaBox';
+import { NEU_FORMULAR_TEXT, NEU_FORMULAR_TITEL, NEU_KNOPF, NEU_SCHRITT_1, PassendeListe } from './PassendeListe';
 import { PunktText } from './PunktText';
 import { WhatsAppIcon } from './WhatsAppIcon';
 import { SeiteHalten } from '../ui/SeiteHalten';
-import { LISTE_ZEILE_NEU, type SatzFassung } from '../../lib/abTest';
+import type { PortalFassung } from '../../lib/abTest';
 import { BREIT_AB, ZWEI_SPALTEN_AB, useAbBreite } from '../../hooks/useAbBreite';
 
 // Wortlaut (Martin 08.11.2026, diktiert; Entwurf, Freigabe des Wortlauts offen). Tests prüfen genau diese Texte.
@@ -90,8 +91,10 @@ export const MARTA_BERATUNG_TITEL = 'Lieber persönlich beraten lassen?';
 /** Kopf über der Formularkarte (13.11.2026, Martin: „ob das formular als popup kommen müsste und wenn nicht, dann besser
  *  sichtbar als formular“, „Titel nicht doppeln“, „Pflegesituation vervollständigen finde ich ganz gut … der Text … passt“):
  *  Formular offen direkt unter der Liste wie in der guten Phase, Titel auf dem Seitengrund über der Karte. Der Satz darunter
- *  steht seit 14.11. im Kasten unter der Liste (LISTE_HINWEIS), sonst stünde er zweimal untereinander. */
-export function formularKopf(): { titel: string; zeile: string; aussen: boolean } {
+ *  steht seit 14.11. im Kasten unter der Liste (LISTE_HINWEIS), sonst stünde er zweimal untereinander. `neu`: Fassung im
+ *  A/B-Test (Registry #236). */
+export function formularKopf(neu = false): { titel: string; zeile: string; aussen: boolean } {
+  if (neu) return { titel: NEU_FORMULAR_TITEL, aussen: true, zeile: NEU_FORMULAR_TEXT };
   return { titel: FORMULAR_TITEL, aussen: true, zeile: '' };
 }
 /** Kein fester Knopf mehr (Martin 13.11.2026: „button nicht hier schon anzeigen, weil zu fordernd gleich mit bewerbungen zu
@@ -724,8 +727,9 @@ const KNOPF_BREIT = 'md:ml-[39px] md:w-[304px]';
 /** „So geht es weiter“. Vor dem Speichern ab Schritt 1 (grün, Knopf ins Formular). ENTWURF 14.11.2026 (Martin: „so wie
  *  vorher … nur dass du jetzt einen Schritt weiter bist“, „der erledigte Schritt weg“, „Grün ist nur zu Patientendaten
  *  vervollständigen“): nach dem Speichern derselbe Kasten ab Schritt 2, der aktuelle Schritt ruhig beige hinterlegt (kein
- *  Koralle-Ton, Martin: „sieht aus wie ein Fehler“), nur der Knopf zu den Pflegekräften in Koralle. */
-export function AblaufGutePhase({ onZumFormular, ab = 0, onEinladen }: { onZumFormular?: () => void; ab?: 0 | 1; onEinladen?: () => void }) {
+ *  Koralle-Ton, Martin: „sieht aus wie ein Fehler“), nur der Knopf zu den Pflegekräften in Koralle. `neu`: Schritt 1 und sein
+ *  Knopf mit den Worten der neuen Fassung (A/B-Test, Registry #236). */
+export function AblaufGutePhase({ onZumFormular, ab = 0, onEinladen, neu = false }: { onZumFormular?: () => void; ab?: 0 | 1; onEinladen?: () => void; neu?: boolean }) {
   const koralle = ab === 1;
   return (
     <section aria-labelledby="ablauf-titel" data-ablauf-gute-phase data-ab-schritt={ab + 1}>
@@ -739,6 +743,7 @@ export function AblaufGutePhase({ onZumFormular, ab = 0, onEinladen }: { onZumFo
           // darunter auslöst (Martin 14.11.: „Sie können jetzt schon bereits Ihre Wunschkandidaten einladen und dann erst der
           // Button“).
           if (koralle && i === 1) schritt = SCHRITT_2_NACH_SPEICHERN;
+          if (neu && i === 0) schritt = NEU_SCHRITT_1;
           return (
             <li key={schritt.titel} className={`px-4 py-4 ${jetzt ? (koralle ? 'bg-pm-shell' : 'bg-pm-mint') : 'border-t border-pm-line'}`} aria-current={jetzt ? 'step' : undefined}>
               <div className="flex gap-3">
@@ -770,7 +775,7 @@ export function AblaufGutePhase({ onZumFormular, ab = 0, onEinladen }: { onZumFo
                   className={`${FOKUS} ${KNOPF_BREIT} mt-3.5 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[12px] bg-pm-green px-3 text-[16px] font-bold text-white hover:bg-pm-green-deep max-[339px]:text-[15px]`}
                   data-ablauf-link
                 >
-                  <span className="whitespace-nowrap">Pflegesituation vervollständigen</span>
+                  <span className="whitespace-nowrap">{neu ? NEU_KNOPF : 'Pflegesituation vervollständigen'}</span>
                   <ArrowUp className="h-[18px] w-[18px] flex-none max-[339px]:hidden" strokeWidth={2.5} aria-hidden="true" />
                 </button>
               )}
@@ -798,8 +803,8 @@ function useImBild<T extends Element>() {
 // ── Die Seite vor dem Speichern: Minimal ──────────────────────────────────────────────────────────────────────────────
 export function EinstiegMinimal({
   anrede, lead, onBestpreis, heimEigenanteil, heimQuelle,
-  laedt, zeilen, gesamt = 0, gehalteneEinladungen, vorschlaegeVorhanden, bereitsBearbeitet, formular, sterne, vorgemerkte,
-  onListeZumFormular, onAblaufZumFormular, onKostenAufgeklappt, onFaqGeoeffnet, weitereAnzeigen, satz = 'alt',
+  laedt: listeLaedt, zeilen, gesamt = 0, gehalteneEinladungen, vorschlaegeVorhanden, bereitsBearbeitet, formular, sterne, vorgemerkte,
+  onListeZumFormular, onObenZumFormular, onAblaufZumFormular, onKostenAufgeklappt, onFaqGeoeffnet, weitereAnzeigen, fassung = 'alt',
 }: {
   /** Anrede für „Guten Tag, …“ (customerSalutation), ohne Anrede nur „Guten Tag“. */
   anrede: string | null;
@@ -809,7 +814,7 @@ export function EinstiegMinimal({
   heimQuelle: string;
   /** Vorschläge laden noch (Sitzung, Liste oder Einladungsstand) → Platzhalterzeilen. */
   laedt: boolean;
-  /** Die sichtbaren Pflegekräfte als `PflegekraftZeile` (Empfehlung zuerst, wie die Karten). */
+  /** Die sichtbaren Pflegekräfte als `PflegekraftZeile`, in der neuen Fassung als `PassendZeile` (Reihenfolge wie die Karten). */
   zeilen: ReactNode[];
   /** Registry #216: alle passenden, offenen Pflegekräfte mit Foto, für „5 von 267“ neben der Überschrift (`listeZahl`). */
   gesamt?: number;
@@ -823,8 +828,11 @@ export function EinstiegMinimal({
   /** Knopf im Kasten unter der Liste: Sprung zum Formular (Messpunkt `zur_pflegesituation`, Quelle `hauptknopf` wie der
    *  Knopf unter der Liste bis #162). */
   onListeZumFormular?: () => void;
-  /** A/B-Test (Registry #232): Fassung des Satzes unter der Überschrift der Liste; `wartet` hält den Platz leer. */
-  satz?: SatzFassung;
+  /** Oberer Knopf der neuen Fassung (Messpunkt `zur_pflegesituation`, Quelle `oben`). */
+  onObenZumFormular?: () => void;
+  /** A/B-Test (Registry #236): `neu` = PassendeListe statt der Liste hier, dazu andere Worte über dem Formular (`formularKopf`)
+   *  und in Schritt 1 des Ablaufs. `wartet`: Der Server hat noch nicht geantwortet, zu sehen sind Platzhalter ohne Text. */
+  fassung?: PortalFassung;
   /** ENTWURF 14.11.2026: Textlink „5 weitere Pflegekräfte anzeigen“ unter der letzten Zeile; null = kein Link mehr. */
   weitereAnzeigen?: { anzahl: number; onClick: () => void } | null;
   /** „Pflegesituation vervollständigen“ in „So geht es weiter“: Sprung zum Formular (Messpunkt `zur_pflegesituation`, Quelle
@@ -856,10 +864,13 @@ export function EinstiegMinimal({
   // ihr Platz in der Liste, der Reiter am Rand und der Kasten ganz unten.
   const breit = useAbBreite(BREIT_AB);
   const zweiSpalten = useAbBreite(ZWEI_SPALTEN_AB);
+  const neu = fassung === 'neu';
+  const laedt = listeLaedt || fassung === 'wartet';
   const anzahl = zeilen.length;
   const leer = !laedt && anzahl === 0;
   // Kasten unter der Liste nur, wenn Zeilen da sind; Marta steht dann darin, sonst (Liste lädt oder ist leer) unter dem Formular.
-  const mitKasten = !laedt && anzahl > 0 && !!onListeZumFormular;
+  // Die neue Fassung zeigt beides schon beim Laden: Wer oben den Knopf nimmt, dem springt das Formular sonst weg.
+  const mitKasten = (neu ? laedt || anzahl > 0 : !laedt && anzahl > 0) && !!onListeZumFormular;
   const hinweis = (titel: string, text: string) => (
     <div className="border-t border-pm-line-soft px-5 pt-4 pb-5 text-center">
       <p className="text-[15px] font-semibold mb-1 text-pm-ink">{titel}</p>
@@ -881,6 +892,10 @@ export function EinstiegMinimal({
   );
   const marta = (
     <MartaBox sterne={sterne} erreichbar={erreichbar} hinweisAusserhalb={AUSSERHALB_ZEITEN} ohneVertrauen ohneRahmen mitNummer={breit} titel={MARTA_BERATUNG_TITEL} />
+  );
+  // Registry #216 (Martin: „oder kontaktieren uns“): der Standard-Baustein von unter dem Formular, hier Teil der Karte.
+  const martaInDerListe = mitKasten && !zweiSpalten && (
+    <div ref={martaBeratung} className="border-t border-pm-line-soft px-4 pt-4 pb-5 md:px-6" data-marta-beratung>{marta}</div>
   );
   // Rechte Spalte ab 1.200 px, darunter die eine Spalte wie bisher.
   const rechts = 'min-[1200px]:col-start-2 min-[1200px]:mx-0 min-[1200px]:max-w-none min-[1200px]:px-0';
@@ -904,15 +919,21 @@ export function EinstiegMinimal({
         {/* id = Sprungziel des Mail-Deeplinks `goto=matches`. Ohne Vorschläge (und ohne Hinweis) entfällt der Abschnitt. */}
         {!(leer && gehalteneEinladungen === 0 && !vorschlaegeVorhanden) && (
           <section id="pflegekraefte" style={{ scrollMarginTop: 96 }} aria-labelledby="pflegekraefte-titel" className={`${KARTE} mt-3 overflow-hidden min-[1200px]:col-start-2 min-[1200px]:mt-0`}>
+            {neu && mitKasten && onListeZumFormular ? (
+              <PassendeListe
+                laedt={laedt} zeilen={zeilen} zahl={listeZahl(anzahl, gesamt)} knopfZeile={LISTE_KNOPF_ZEILE} breit={breit} marta={martaInDerListe}
+                onOben={onObenZumFormular ?? onListeZumFormular} onUnten={onListeZumFormular} onWeitere={weitereAnzeigen?.onClick ?? null}
+              />
+            ) : (<>
             {/* Auch „15 von 267“ passt ab 360 px neben die Überschrift (unter 390 px dafür etwas enger), sonst spränge die Liste
                 beim Tipp auf „weitere“. Nur am kleinsten Handy (320 px) steht die Zahl von Anfang an darunter. */}
-            <h2 id="pflegekraefte-titel" className={`flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-3.5 pb-2.5 text-[18px] font-semibold leading-6 text-pm-ink max-[389px]:gap-x-1.5 max-[374px]:gap-x-1 ${LISTE_KOPF_BREIT}`}>
+            <h2 id="pflegekraefte-titel" className={`flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-3.5 pb-2.5 text-[18px] font-semibold leading-6 text-pm-ink max-[389px]:gap-x-1.5 max-[374px]:gap-x-1 ${LISTE_KOPF_BREIT}${fassung === 'wartet' ? ' invisible' : ''}`}>
               {LISTE_TITEL}
               {!laedt && anzahl > 0 && (
                 <span className="whitespace-nowrap rounded-full bg-pm-grund px-2 py-px text-[13px] font-semibold leading-5 tabular-nums text-pm-muted max-[389px]:px-1.5 max-[389px]:text-[12px]" data-liste-zahl>{listeZahl(anzahl, gesamt)}</span>
               )}
             </h2>
-            {(laedt || anzahl > 0) && <p className={`-mt-1 px-4 pb-3.5 text-[15px] leading-5 text-pm-muted ${LISTE_SATZ_BREIT}${satz === 'wartet' ? ' invisible' : ''}`} data-liste-zeile>{satz === 'neu' ? LISTE_ZEILE_NEU : LISTE_ZEILE}</p>}
+            {(laedt || anzahl > 0) && <p className={`-mt-1 px-4 pb-3.5 text-[15px] leading-5 text-pm-muted ${LISTE_SATZ_BREIT}${fassung === 'wartet' ? ' invisible' : ''}`} data-liste-zeile>{LISTE_ZEILE}</p>}
             {laedt ? (
               <ul className={LISTE_BREIT} aria-busy="true" aria-label="Wir laden Ihre Pflegekräfte …">
                 {/* Zweispaltig sechs statt fünf: das sechste Feld trägt danach „5 weitere Pflegekräfte anzeigen“. */}
@@ -953,16 +974,14 @@ export function EinstiegMinimal({
                     </div>
                   </div>
                 )}
-                {/* Registry #216 (Martin: „oder kontaktieren uns“): der Standard-Baustein von unter dem Formular, hier Teil der Karte. */}
-                {mitKasten && !zweiSpalten && (
-                  <div ref={martaBeratung} className="border-t border-pm-line-soft px-4 pt-4 pb-5 md:px-6" data-marta-beratung>{marta}</div>
-                )}
+                {martaInDerListe}
               </>
             ) : gehalteneEinladungen > 0 ? (
               hinweis('Ihre Auswahl ist eingeladen', 'Die Pflegekräfte melden sich meist innerhalb von 1–2 Tagen. Sobald Rückmeldungen da sind, sehen Sie sie hier. Meldet sich niemand, schlagen wir Ihnen automatisch weitere Pflegekräfte vor.')
             ) : (
               hinweis('Alle aktuellen Vorschläge bearbeitet', 'Sie haben alle passenden Pflegekräfte durchgesehen. Wir schlagen Ihnen in Kürze weitere vor. Sie hören von uns.')
             )}
+            </>)}
           </section>
         )}
 
@@ -980,7 +999,7 @@ export function EinstiegMinimal({
             <MartaBox sterne={sterne} erreichbar={erreichbar} hinweisAusserhalb={AUSSERHALB_ZEITEN} ohneVertrauen mitNummer={breit} titel={MARTA_BERATUNG_TITEL} />
           </div>
         )}
-        <div className="pt-2"><AblaufGutePhase onZumFormular={onAblaufZumFormular} /></div>
+        <div className="pt-2"><AblaufGutePhase onZumFormular={onAblaufZumFormular} neu={neu} /></div>
       </div>
 
       {/* Die Kostenkarte entfällt hier: ihre Aufstellung steht unter „Details“ in der Angebotskarte (Martin 08.11.). */}

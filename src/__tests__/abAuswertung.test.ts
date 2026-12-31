@@ -117,9 +117,17 @@ describe('Entscheidung nach der festen Regel', () => {
     expect(lauf('kontakt', 15, [13, 5, 3, 1], [13, 7, 4, 1])).toMatchObject({ ergebnis: 'neu', tag: 14 }); // 15 mehr
     expect(lauf('kontakt', 15, [13, 5, 3, 2], [13, 7, 4, 1])).toMatchObject({ ergebnis: 'alt', tag: 14 }); // weniger Profile
   });
-  it('Kundenportal: 14 Tage bei großem Abstand, sonst 28', () => {
+  it('Kundenportal: 14 Tage bei großem Abstand, sonst 28; Neu braucht immer 10 fertige Profile mehr (Registry #236)', () => {
     expect(lauf('portal', 15, [3, 2, 1], [3, 2, 2])).toMatchObject({ ergebnis: 'neu', tag: 14 });
     expect(lauf('portal', 29, [3, 2, 1], [3, 2, 1])).toMatchObject({ ergebnis: 'alt', tag: 28 });
+    /** Fertige Profile am Ende: `mehr` = Vorsprung von Neu, nach 14 Tagen und nach 28. */
+    const schluss = (nach14: number, nach28: number) => {
+      const tage = Array.from({ length: 30 }, (_, i) => ({ tag: tagPlus(START, i), alt: [3 * (i + 1), 0, 20], neu: [3 * (i + 1), 0, 20 + (i < 14 ? 0 : i < 28 ? nach14 : nach28)] }));
+      const v = verlauf(PLAN.portal, tage, tagPlus(START, 29));
+      return [v.ergebnis, v.tage.length - 1];
+    };
+    expect([schluss(9, 9), schluss(9, 10), schluss(10, 0), schluss(-5, 10), schluss(-6, 0)])
+      .toEqual([['alt', 28], ['neu', 28], ['neu', 14], ['neu', 28], ['alt', 14]]);
   });
 });
 

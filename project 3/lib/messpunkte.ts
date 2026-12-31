@@ -22,7 +22,7 @@
 //   formular_sichtbar       { schritt, vor_speichern }   erstes Feld des Patientenbogens zur Hälfte im Bild (Registry #132)
 //   feld_beruehrt           { schritt, feld, vor_speichern }   Feld auf Seite 1 oder 3 angetippt; `feld` = data-field-Schlüssel
 //   weiter_blockiert        { schritt, offen, vor_speichern }  „Weiter“/„Speichern“ mit offenen Pflichtfeldern (Schlüssel)
-//   zur_pflegesituation     { quelle: kasten|warum|karte|schritte|frage|mail|stand|einladen_fenster|hauptknopf, vor_speichern }  Knopf ins Formular
+//   zur_pflegesituation     { quelle: kasten|warum|karte|schritte|frage|mail|stand|einladen_fenster|hauptknopf|oben, vor_speichern }  Knopf ins Formular
 // Kernmessung (Registry #144, Martin 02.11.2026): zeigt, ob Kunden nicht tippen oder etwas bricht. Nur Klassen und Schlüssel.
 //   weiter_getippt          { schritt, tipp, vor_speichern }   Tipp auf „Weiter“/„Speichern“, vor jeder Prüfung; tipp = 1…5 je Schritt
 //   knopf_im_bild           { schritt, vor_speichern }         „Weiter“/„Speichern“ zur Hälfte im Bild
@@ -41,7 +41,8 @@
 // `zur_pflegesituation` kennt dazu die Quelle `einladen_fenster` (Knopf im Fenster „{Name} einladen“).
 // Minimal-Einstieg: `zur_pflegesituation` mit Quelle `hauptknopf` war vom 08. bis 13.11.2026 der feste Knopf „Bewerbungen
 // erhalten“ im ersten Bild (Registry #147, mit #162 entfernt); seit Registry #163 (14.11.2026) ist es der grüne Knopf
-// „Pflegesituation vervollständigen“ im Kasten unter der Liste.
+// „Pflegesituation vervollständigen“ im Kasten unter der Liste. `oben` gibt es nur in der neuen Fassung des A/B-Tests
+// (Registry #236): Knopf über den Pflegekräften; `hauptknopf` ist dort der Knopf darunter.
 //   weitere_pflegekraefte   { seite, quelle? }                 Link „5 weitere Pflegekräfte anzeigen“ (Seite 1 oder 2); quelle: 'profil' =
 //                           „Weitere Pflegekräfte ansehen“ im Profil (Registry #216)
 // `portal_reopened` trägt zusätzlich geraet, browser, in_app, hoehe (Klassen, src/lib/messWerte.ts).

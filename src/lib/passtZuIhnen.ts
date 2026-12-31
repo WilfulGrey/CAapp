@@ -163,6 +163,28 @@ export function passtGruende(
   return gruende;
 }
 
+// ── Liste vor dem Speichern (A/B-Test t3, Registry #236) ─────────────────────────────────────────────────────────────
+const MOBILITAETS_ANGABE: Record<Exclude<Mobilitaet, 'mobil'>, string> = { rollator: 'Rollator', rollstuhl: 'Rollstuhl', bettlaegerig: 'Bettlägerig' };
+/** Statt der Angaben, wenn der Kunde nichts davon gewählt hat (ca. jeder sechste), aber eine Deutsch-Stufe. */
+export const DEUTSCH_PASST = 'Deutsch wie gewünscht';
+
+/** Womit das Kästchen „100 % passend“ an einer Pflegekraft begründet ist: nur Antworten des Kunden aus dem Rechner
+ *  (bedarfAusRechner), kein Demenz oder Inkontinenz, die fragt der Rechner nicht ab. `widerspruch`: Das Profil nennt
+ *  Mobilitätsstufen, die des Kunden fehlt darin; dann entfällt die Angabe, dieselbe Regel wie in passtGruende. */
+export function passtAngaben(bedarf: KundenBedarf, angenommen?: readonly (string | null)[] | null): { angaben: string[]; widerspruch: boolean } {
+  const angaben: string[] = [];
+  let widerspruch = false;
+  const stufe = bedarf.mobilitaet;
+  if (stufe && stufe !== 'mobil') {
+    const bekannt = (angenommen ?? []).map(mobilitaetsStufe).filter((s): s is Mobilitaet => s !== null);
+    widerspruch = bekannt.length > 0 && !bekannt.includes(stufe);
+    if (!widerspruch) angaben.push(MOBILITAETS_ANGABE[stufe]);
+  }
+  if (bedarf.personen === 2) angaben.push('2\u00a0Personen');
+  if (bedarf.nacht === true) angaben.push('Hilfe\u00a0nachts');
+  return { angaben, widerspruch };
+}
+
 /** Die Mobilitäts-Zeilen, damit das Profil sie weglassen kann, solange die Stufen der Pflegekraft noch laden (sonst
  *  stünde die Zeile kurz da und verschwände wieder). */
 export const MOBILITAETS_GRUENDE: readonly string[] = Object.values(MOBILITAETS_GRUND);
