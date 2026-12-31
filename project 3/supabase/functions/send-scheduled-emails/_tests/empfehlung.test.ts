@@ -126,7 +126,11 @@ Deno.test("jahreVon: Jahre in DE plus außerhalb DE, wie das SA-Portal", () => {
   assertEquals(jahreVon({ care_experience: "0", care_experience_outside_de: 20 }), 20);
   assertEquals(jahreVon({ care_experience: null, care_experience_outside_de: 12, hp_total_days: 4000 }), 12);
   assertEquals(jahreVon({ care_experience: "5", care_experience_outside_de: 3 }), 8);
-  assertEquals(jahreVon({ care_experience: "30+", care_experience_outside_de: null }), 30);
+  assertEquals(jahreVon({ care_experience: "20+", care_experience_outside_de: null }), 20);
+  // Registry #233: höchstens 25, passend zum Alter
+  assertEquals(jahreVon({ care_experience: "19", care_experience_outside_de: 19, year_of_birth: 1967 }, 2026), 25);
+  assertEquals(jahreVon({ care_experience: "54" }, 2026), 0);
+  assertEquals(jahreVon({ care_experience: "20", year_of_birth: 1996 }, 2026), 0);
   assertEquals(jahreVon({ care_experience: null, care_experience_outside_de: 0, hp_total_days: 800 }), 0);
 });
 

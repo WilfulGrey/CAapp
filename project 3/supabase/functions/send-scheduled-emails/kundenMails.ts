@@ -718,9 +718,9 @@ export function anreiseAusZeitraum(zeitraum: string | null | undefined, jetztMs:
  *  „Deutsch Gut“), die Deutsch-Stufe aber als Wort im Satz: „Deutsch gut“, „Deutsch mittel“,
  *  „Deutsch Grundkenntnisse“ (Wörter des Portals). */
 const DEUTSCH_IM_SATZ: Record<string, string> = { Gut: "gut", Mittel: "mittel", Grund: "Grundkenntnisse" };
-export function kraftFaktenImSatz(pk: Pick<PflegekraftDaten, "jahre" | "deutsch">): string[] {
+export function kraftFaktenImSatz(pk: Pick<PflegekraftDaten, "jahre" | "deutsch" | "alter">): string[] {
   const d = (pk.deutsch ?? "").trim();
-  return mKraftFakten({ jahre: pk.jahre, deutsch: null }).concat(DEUTSCH_IM_SATZ[d] ? [`Deutsch ${DEUTSCH_IM_SATZ[d]}`] : []);
+  return mKraftFakten({ jahre: pk.jahre, alter: pk.alter, deutsch: null }).concat(DEUTSCH_IM_SATZ[d] ? [`Deutsch ${DEUTSCH_IM_SATZ[d]}`] : []);
 }
 
 /** „Montag“ in Berliner Zeit. */

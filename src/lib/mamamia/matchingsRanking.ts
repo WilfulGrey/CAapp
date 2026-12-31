@@ -11,7 +11,8 @@
 //   1. **Foto vorhanden** DESC (avatar_retouched_promo / avatar_retouched /
 //      avatar). Bild > Initialen-Platzhalter.
 //   2. **Jahre Erfahrung** DESC — dieselbe Zahl wie auf der Zeile
-//      (`jahreErfahrung`: care_experience, sonst hp_total_days / 365).
+//      (`jahreErfahrung`: care_experience, sonst hp_total_days / 365;
+//      höchstens 25, unglaubwürdige Angaben zählen 0, Registry #233).
 //   3. **Einsätze bei uns** (hp_total_jobs) DESC. Bis Registry #166 stand die
 //      Stufe aus den Einsätzen an erster Stelle und die Jahre zählten gar
 //      nicht — im Prod-Pool (4.731 Kräfte, 14.11.) haben fast alle 0 Einsätze,
@@ -33,7 +34,7 @@
 // `rangVergleich`) — Änderungen dort mitziehen.
 
 import type { MamamiaMatching } from './types';
-import { jahreErfahrung } from './badge';
+import { computeAge, jahreErfahrung } from './badge';
 
 export function rankComparator(now: Date) {
   const nowMs = now.getTime();
@@ -63,6 +64,9 @@ export function rankComparator(now: Date) {
     return (nowYear - yob) <= 60 ? 1 : 0;
   };
 
+  const jahre = (m: MamamiaMatching): number =>
+    jahreErfahrung(m.caregiver, computeAge(m.caregiver.birth_date, m.caregiver.year_of_birth, nowYear));
+
   return (a: MamamiaMatching, b: MamamiaMatching) => {
     // 1. Foto vorhanden.
     const ap = hasPhoto(a);
@@ -70,8 +74,8 @@ export function rankComparator(now: Date) {
     if (ap !== bp) return bp - ap;
 
     // 2. Jahre Erfahrung.
-    const aj = jahreErfahrung(a.caregiver);
-    const bj = jahreErfahrung(b.caregiver);
+    const aj = jahre(a);
+    const bj = jahre(b);
     if (aj !== bj) return bj - aj;
 
     // 3. Einsätze bei uns.

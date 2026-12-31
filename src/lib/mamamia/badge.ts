@@ -39,24 +39,55 @@ export function parseExperienceYears(careExperience: string | null | undefined):
     : 0;
 }
 
+/** Alter aus Geburtstag oder Jahrgang; 0 = unbekannt. */
+export function computeAge(birthDate: string | null, yearOfBirth: number | null, nowYear: number): number {
+  if (birthDate) {
+    const d = new Date(birthDate);
+    const now = new Date(`${nowYear}-01-01`);
+    const age = now.getFullYear() - d.getFullYear();
+    return age > 0 ? age : 0;
+  }
+  if (typeof yearOfBirth === 'number' && yearOfBirth > 1900) {
+    return nowYear - yearOfBirth;
+  }
+  return 0;
+}
+
+/** Mehr als 25 Jahre Erfahrung liest kein Kunde (Martin, 31.12.2026: „nie … mehr als 25 Jahre“, „plausibel zum Alter“). */
+export const JAHRE_HOECHSTENS = 25;
+
+/** Was ein Kunde als Jahre Erfahrung sieht (Registry #233). Die Angabe ist Selbstauskunft und wird bei mamamia nicht geprüft:
+ *  - passt sie nicht zum Alter (Beginn vor 18), ist sie falsch → 0, die Zeile entfällt; wir raten keine andere Zahl;
+ *  - ohne brauchbares Alter ist mehr als 25 nicht prüfbar → ebenfalls 0;
+ *  - sonst höchstens 25.
+ *  Gleiche Regel in badge.ts, _shared/erfahrung.ts, mailBausteine.ts und mail-bausteine.ts; `glaubhafteJahre.test.ts` vergleicht sie. */
+export function glaubhafteJahre(jahre: number | null | undefined, alter: number | null | undefined): number {
+  const j = typeof jahre === 'number' && Number.isFinite(jahre) ? jahre : 0;
+  if (j <= 0) return 0;
+  const a = typeof alter === 'number' && alter >= 18 && alter < 100 ? alter : null;
+  if (a === null ? j > JAHRE_HOECHSTENS : j > a - 18) return 0;
+  return Math.min(j, JAHRE_HOECHSTENS);
+}
+
 /** Jahre Erfahrung, wie sie auf der Zeile stehen („N Jahre Erfahrung"): `care_experience` (in Deutschland, Text, auch
  *  „30+") PLUS `care_experience_outside_de` (außerhalb Deutschlands, Zahl) — wie das SA-Portal
  *  (mamamia-sadash `resources/js/lib/experience.js`, Michał 05.08.: beide Felder summieren). Trägt keins der beiden
  *  Felder einen Wert, zählen die Einsatztage `hp_total_days` / 365 (mindestens 1), sonst 0. „0" ist ein Wert und fällt
- *  NICHT auf die Tage zurück.
+ *  NICHT auf die Tage zurück. Danach greift `glaubhafteJahre` mit dem Alter.
  *  Eine Quelle für die Anzeige (`mapCaregiverToNurse`) und die Reihenfolge (`rankComparator`, Registry #166). Die
  *  Angebotsmail rechnet dasselbe in `send-scheduled-emails/empfehlung.ts` `jahreVon` (Kopie, Edge Function). */
 export function jahreErfahrung(
   cg: { care_experience?: string | null; care_experience_outside_de?: number | null; hp_total_days?: number | null },
+  alter: number | null,
 ): number {
   const inDe = typeof cg.care_experience === 'string' && cg.care_experience.length > 0 ? cg.care_experience : null;
   const ausland = typeof cg.care_experience_outside_de === 'number' && Number.isFinite(cg.care_experience_outside_de)
     ? cg.care_experience_outside_de
     : null;
   if (inDe !== null || ausland !== null) {
-    return Math.max(0, (inDe !== null ? parseInt(inDe, 10) || 0 : 0) + Math.max(0, ausland ?? 0));
+    return glaubhafteJahre((inDe !== null ? parseInt(inDe, 10) || 0 : 0) + Math.max(0, ausland ?? 0), alter);
   }
-  return cg.hp_total_days ? Math.max(1, Math.floor(cg.hp_total_days / 365)) : 0;
+  return cg.hp_total_days ? glaubhafteJahre(Math.max(1, Math.floor(cg.hp_total_days / 365)), alter) : 0;
 }
 
 /** Score = Anzahl abgeschlossener Einsätze über uns (Nurse-Shape). */

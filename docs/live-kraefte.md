@@ -34,7 +34,8 @@ Ein Ziel: den Rechner starten. Adresse: `https://kostenrechner.primundus.de/live
    Preis), nur mit Foto (`avatar_retouched_promo`, sonst `avatar_retouched`,
    nie das rohe `avatar`), Vorname und Startdatum, ohne Sperre.
 5. Reihenfolge wie im Portal seit Registry #166: Jahre Erfahrung, dann Einsätze
-   über uns, dann der frühere Start.
+   über uns, dann der frühere Start. Jahre höchstens 25 und passend zum Alter
+   (`_shared/erfahrung.ts`, Registry #233).
 
 **Preis** = `pricing_config`: Grundpreis + Aufschlag „weiblich“ + Aufschlag der
 Deutsch-Stufe (09.12.2026: 2.250 / 2.500 / 2.700 €). Kein eingebauter Ersatzpreis:

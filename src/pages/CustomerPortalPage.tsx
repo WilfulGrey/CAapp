@@ -14,6 +14,7 @@ import { useMamamiaSession } from '../hooks/useMamamiaSession';
 import { useCustomer, useCustomerKontakte, useJobOffer, useApplications, useInterests, useDismissedCaregivers, useAcceptedApplications, useMatchings, useCaregiver, useInvitedCaregivers, useInviteRateState, useLeadJobs } from '../lib/mamamia/hooks';
 import { fruehereBuchung, vertragVorbelegung } from '../lib/vertragVorbelegung';
 import { rankComparator } from '../lib/mamamia/matchingsRanking';
+import { glaubhafteJahre } from '../lib/mamamia/badge';
 import { prefetchCaregivers } from '../lib/mamamia/caregiverCache';
 import { isAboutDeStale, regenerateGermanDescription } from '../lib/mamamia/caregiverAbout';
 import { feedbackInRuhezeit, reportLeadEvent, rechnerLinkMelden, fetchLeadEvents, fetchLeadEventsOderNull, KOSTENRECHNER_URL } from '../lib/leadEvents';
@@ -476,6 +477,12 @@ const PREVIEW_MATCHINGS: Array<{ nurse: Nurse; caregiverId: number }> = [
   ...(IS_PREVIEW_PATIENT ? WEITERE_VORSCHAU : []),
 ];
 
+// Ältere Snapshots tragen die ungeprüfte Zahl von damals (Registry #233).
+function erfahrungAusSnapshot(s: CaregiverSnapshot): Pick<Nurse, 'experience' | 'experienceYears'> {
+  const jahre = glaubhafteJahre(s.experienceYears, s.age);
+  return { experience: jahre > 0 ? `${jahre} J. Erfahrung` : '', experienceYears: jahre };
+}
+
 // Rekonstruiert eine Nurse aus einem gespeicherten CaregiverSnapshot (volle
 // Karte: Foto, Erfahrung, Sprache, Historie) ODER — wenn kein Snapshot da ist
 // (z. B. Alt-Einladung, die nur den Namen geloggt hat) — aus dem Namen allein
@@ -492,8 +499,7 @@ function nurseFromProcessedEvent(cgId: number, name: string, snapshot?: Caregive
       ...base,
       name: snapshot.name || name || '?',
       age: snapshot.age ?? 0,
-      experience: snapshot.experience ?? '',
-      experienceYears: snapshot.experienceYears ?? 0,
+      ...erfahrungAusSnapshot(snapshot),
       language: { level: snapshot.languageLevel ?? '', bars: snapshot.languageBars ?? 0 },
       color: snapshot.color ?? '#71717A',
       image: snapshot.image,
@@ -1800,8 +1806,7 @@ const CustomerPortalPage: FC = () => {
           caregiverId: cgId,
           name: s.name || '?',
           age: s.age ?? 0,
-          experience: s.experience ?? '',
-          experienceYears: s.experienceYears ?? 0,
+          ...erfahrungAusSnapshot(s),
           availability: '',
           availableSoon: false,
           language: { level: s.languageLevel ?? '', bars: s.languageBars ?? 0 },

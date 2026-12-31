@@ -89,8 +89,10 @@ Deno.test("Reihenfolge wie im Portal: Jahre, dann Einsätze, dann früherer Star
 });
 
 Deno.test("Erfahrung und Alter wie im Portal gerechnet", () => {
-  assertEquals(jahreErfahrung(kraft({ id: 1, care_experience: "4", care_experience_outside_de: 2 })), 6);
-  assertEquals(jahreErfahrung(kraft({ id: 2, care_experience: null, care_experience_outside_de: null, hp_total_days: 800 })), 2);
+  assertEquals(jahreErfahrung(kraft({ id: 1, care_experience: "4", care_experience_outside_de: 2 }), 50), 6);
+  assertEquals(jahreErfahrung(kraft({ id: 2, care_experience: null, care_experience_outside_de: null, hp_total_days: 800 }), 50), 2);
+  assertEquals(jahreErfahrung(kraft({ id: 5, care_experience: "20", care_experience_outside_de: 18 }), 59), 25);
+  assertEquals(jahreErfahrung(kraft({ id: 6, care_experience: "54" }), null), 0);
   assertEquals(alter(kraft({ id: 3, birth_date: "1961-05-01" }), 2026), 65);
   assertEquals(alter(kraft({ id: 4, birth_date: null, year_of_birth: null }), 2026), null);
 });

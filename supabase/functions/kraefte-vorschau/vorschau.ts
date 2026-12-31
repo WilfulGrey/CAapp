@@ -23,6 +23,7 @@
  * FÄLLT ETWAS AUS, liefert die Function eine leere Liste und der Rechner
  * zeigt seinen bisherigen Kasten — nie eine erfundene Pflegekraft.
  */
+import { glaubhafteJahre } from "../_shared/erfahrung.ts";
 
 export interface RohKraft {
   id: number;
@@ -89,8 +90,8 @@ export function stufenWort(einsaetze?: number | null, jahre?: number | null): st
   return (jahre ?? 0) > 0 ? "Berufserfahren" : "Neu bei Primundus";
 }
 
-export function erfahrungJahre(careExperience: string | null | undefined): number {
-  return typeof careExperience === "string" ? Math.max(0, parseInt(careExperience, 10) || 0) : 0;
+export function erfahrungJahre(careExperience: string | null | undefined, alter: number | null): number {
+  return typeof careExperience === "string" ? glaubhafteJahre(parseInt(careExperience, 10) || 0, alter) : 0;
 }
 
 const DEUTSCH_WORT: Record<string, string> = {
@@ -162,7 +163,8 @@ export function rangVergleich(now: Date) {
     // Abweichung vom Portal (nur Vorschau): innerhalb der Stufe zuerst die
     // Berufserfahrung — „Neu bei Primundus · 0 J." überzeugt vor dem Lead
     // niemanden, im Portal steht die Kraft dagegen schon im Kontext.
-    const ea = Math.min(erfahrungJahre(a.care_experience), 15), eb = Math.min(erfahrungJahre(b.care_experience), 15);
+    const ea = Math.min(erfahrungJahre(a.care_experience, alterAus(a, now)), 15);
+    const eb = Math.min(erfahrungJahre(b.care_experience, alterAus(b, now)), 15);
     if (ea !== eb) return eb - ea;
     const pa = a.avatar_retouched_promo?.aws_url ? 1 : 0, pb = b.avatar_retouched_promo?.aws_url ? 1 : 0;
     if (pa !== pb) return pb - pa;
@@ -219,9 +221,9 @@ export function alterAus(cg: Pick<RohKraft, "birth_date" | "year_of_birth">, now
 }
 
 export function anonymisiere(cg: RohKraft, now: Date): VorschauKraft {
-  const jahre = erfahrungJahre(cg.care_experience);
-  const vorname = (cg.first_name ?? "").trim().split(/\s+/)[0] || "Pflegekraft";
   const alter = alterAus(cg, now);
+  const jahre = erfahrungJahre(cg.care_experience, alter);
+  const vorname = (cg.first_name ?? "").trim().split(/\s+/)[0] || "Pflegekraft";
   return {
     id: cg.id,
     vorname,

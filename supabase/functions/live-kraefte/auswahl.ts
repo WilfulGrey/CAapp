@@ -27,6 +27,7 @@
  * (src/lib/mamamia/mappers.ts, badge.ts), damit die Kraft hier genauso
  * beschrieben ist wie im Kundenportal.
  */
+import { glaubhafteJahre } from "../_shared/erfahrung.ts";
 import { fotoUrl, type RohKraft } from "../kraefte-vorschau/vorschau.ts";
 
 export interface RohLiveKraft extends RohKraft {
@@ -97,15 +98,15 @@ export function preiseAus(
 }
 
 /** Wie `jahreErfahrung` im Portal (src/lib/mamamia/badge.ts). */
-export function jahreErfahrung(cg: RohLiveKraft): number {
+export function jahreErfahrung(cg: RohLiveKraft, alter: number | null): number {
   const inDe = typeof cg.care_experience === "string" && cg.care_experience.length > 0 ? cg.care_experience : null;
   const ausland = typeof cg.care_experience_outside_de === "number" && Number.isFinite(cg.care_experience_outside_de)
     ? cg.care_experience_outside_de
     : null;
   if (inDe !== null || ausland !== null) {
-    return Math.max(0, (inDe !== null ? parseInt(inDe, 10) || 0 : 0) + Math.max(0, ausland ?? 0));
+    return glaubhafteJahre((inDe !== null ? parseInt(inDe, 10) || 0 : 0) + Math.max(0, ausland ?? 0), alter);
   }
-  return cg.hp_total_days ? Math.max(1, Math.floor(cg.hp_total_days / 365)) : 0;
+  return cg.hp_total_days ? glaubhafteJahre(Math.max(1, Math.floor(cg.hp_total_days / 365)), alter) : 0;
 }
 
 /** Wie `computeAge` im Portal (src/lib/mamamia/mappers.ts); 0 → null. */
@@ -177,7 +178,7 @@ export function waehleLive(alle: RohLiveKraft[], preise: Preise, now: Date = new
       vorname: name,
       alter: alter(cg, now.getFullYear()),
       deutsch: stufe.wort,
-      erfahrungJahre: jahreErfahrung(cg),
+      erfahrungJahre: jahreErfahrung(cg, alter(cg, now.getFullYear())),
       fotoUrl: foto,
       verfuegbarAb: ab,
       fuehrerschein: (cg.driving_license ?? "").toLowerCase().startsWith("yes"),
