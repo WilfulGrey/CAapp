@@ -3,7 +3,7 @@
  * der vorher festgelegten Regel Schluss? Geprüft an `project 3/lib/ab-auswertung.ts`. Alle Personen erfunden.
  */
 import { describe, expect, it } from 'vitest';
-import { jeTag, PLAN, septemberTest, striche, verlauf, type AEreignis, type ALead, type Seite, type ZaehlerZeile, type Zahlen } from '../../project 3/lib/ab-auswertung';
+import { jetztWert, jeTag, MESSLATTE, PLAN, septemberTest, striche, verlauf, type AEreignis, type ALead, type Seite, type ZaehlerZeile, type Zahlen } from '../../project 3/lib/ab-auswertung';
 import { tagPlus } from '../../project 3/lib/wachstum';
 
 const START = '2026-12-31';
@@ -43,6 +43,33 @@ describe('Startseite und Kontaktseite', () => {
     ];
     expect(stand('start', [], leads, ereignisse, '2027-01-02').map((t) => [t.alt.slice(2), t.neu.slice(2)])).toEqual([[[0, 0], [1, 0]], [[1, 0], [1, 0]], [[1, 0], [1, 1]]]);
     expect(stand('kontakt', [], leads, ereignisse, '2027-01-02').map((t) => [t.alt.slice(2), t.neu.slice(2)])).toEqual([[[1, 0], [0, 0]], [[1, 0], [1, 0]], [[1, 1], [1, 0]]]);
+  });
+});
+
+describe('Messlatte: Werte von vor den Tests', () => {
+  it('Durchschnitt und Bestwert sind fest (Martin 31.12.2026: „immer verankert“)', () => {
+    expect(Object.values(MESSLATTE).map((m) => [m.schnitt, m.best])).toEqual([[40.5, 50.7], [22.3, 25.7], [45.4, 47.6]]);
+  });
+  it('„Jetzt“ auf der Startseite: jeder Weg in die Fragen, nur Google, beide Hälften, erst ab 100 Besuchern', () => {
+    const g = (ereignis: string, variante: string, anzahl: number, quelle = 'google', tag = START) => ({ ...z(tag, ereignis, variante, anzahl), quelle });
+    const zeilen = [g('seite_gesehen', 't1_alt', 60), g('seite_gesehen', 't1_neu', 39), g('schritt_1', 't1_alt', 20), g('schritt_1', 't1_neu', 30), g('startknopf_geklickt', 't1_neu', 9),
+      g('seite_gesehen', 't1_alt', 500, 'sonst'), g('schritt_1', 'alt', 70), g('schritt_1', 'test', 70), g('seite_gesehen', 't1_alt', 80, 'google', '2026-12-30')];
+    const jetzt = new Date('2027-01-05T10:00:00Z');
+    expect(jetztWert('start', zeilen, [], [], jetzt, { seit: START })).toBeNull();
+    expect(jetztWert('start', [...zeilen, g('seite_gesehen', 't1_neu', 1)], [], [], jetzt, { seit: START })).toBe(50);
+  });
+  it('„Jetzt“ auf der Kontaktseite: neue Google-Kunden je Google-Besucher am Formular', () => {
+    const leads = [lead('a', '2027-01-01T10:00:00+00:00', { gclid: 'x' }), lead('b', '2027-01-01T10:00:00+00:00', { utm_source: 'google' }), lead('c', '2027-01-01T10:00:00+00:00')];
+    const ab = leads.map((l) => e(l.id, 'kontakt_variante', '2027-01-01T10:00:01+00:00', { test_arm_kontakt: 't2_neu' }));
+    expect(jetztWert('kontakt', [{ ...z(START, 'kontaktseite_gesehen', 't2_alt', 50), quelle: 'google' }], leads, ab, new Date('2027-01-05T10:00:00Z'), { seit: START })).toBe(4);
+  });
+  it('„Jetzt“ im Portal: nur Kunden, die ihre 7 Tage hatten, und nur Profile aus diesen 7 Tagen', () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `k${i}`);
+    const leads = [...ids, 'frisch'].map((id) => lead(id, '2027-01-01T09:00:00+00:00'));
+    const ereignisse = [...ids.map((id) => e(id, 'ab_test_portal', '2027-01-01T10:00:00+00:00', { haelfte: 'alt' })), e('frisch', 'ab_test_portal', '2027-01-07T10:00:00+00:00', { haelfte: 'neu' }),
+      e('k0', 'patient_data_saved', '2027-01-02T10:00:00+00:00'), e('k1', 'patient_data_saved', '2027-01-08T09:00:00+00:00'), e('k2', 'patient_data_saved', '2027-01-09T10:00:00+00:00'), e('frisch', 'patient_data_saved', '2027-01-07T11:00:00+00:00')];
+    expect(jetztWert('portal', [], leads, ereignisse, new Date('2027-01-10T10:00:00Z'), { seit: START })).toBe(10);
+    expect(jetztWert('portal', [], leads, ereignisse, new Date('2027-01-08T09:00:00Z'), { seit: START })).toBeNull();
   });
 });
 

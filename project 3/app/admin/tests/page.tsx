@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import type { Seite, TagStand, Verlauf, Zahlen } from '@/lib/ab-auswertung';
+import type { Messlatte as Mass, Seite, TagStand, Verlauf, Zahlen } from '@/lib/ab-auswertung';
 import type { Idee } from '@/lib/ab-verlauf';
 import css from './tests.module.css';
 
@@ -16,6 +16,7 @@ import css from './tests.module.css';
 type Frueher = { schluessel: string; titel: string; zeitraum: string; urteil: string; satz: string; tage: Omit<TagStand, 'urteil'>[] | null };
 type Test = Verlauf & {
   titel: string; basis: string; werte: string[]; haupt: number; bremse: number; soll: number; regel: string; alt: string; neu: string;
+  messlatte: Mass & { jetzt: number | null };
   phase: 'aus' | 'leerlauf' | 'laeuft'; naechste: Idee[]; frueher: Frueher[]; ohneTest: [string, string][];
 };
 type Antwort = { stand: string; heute: string; tests: Record<Seite, Test> };
@@ -209,6 +210,30 @@ function Jetzt({ seite, t, antwort }: { seite: Seite; t: Test; antwort: Antwort 
   );
 }
 
+/** Steht in jedem Reiter ganz oben: Durchschnitt und Bestwert von vor den Tests, unveränderlich (Martin 31.12.2026). */
+function Messlatte({ tests }: { tests: Record<Seite, Test> }) {
+  const wert = (v: number | null) => (v === null ? '–' : `${Math.round(v)} %`);
+  return (
+    <section className={css.latte} aria-labelledby="messlatte">
+      <h2 id="messlatte">So lief es vor den Tests</h2>
+      <div className={css.stufen}>
+        {SEITEN.map((s) => {
+          const m = tests[s].messlatte, von = tests[s].tage[0].tag;
+          return (
+            <div key={s} className={css.mass}>
+              <h3>{NAME[s]}<small>{m.was}</small></h3>
+              <p><small>Durchschnitt</small><b>{wert(m.schnitt)}</b><small>{m.schnittWann}</small></p>
+              <p className={css.best}><small>Bestwert</small><b>{wert(m.best)}</b><small>{m.bestWann}</small></p>
+              <p className={css.nun}><small>Jetzt</small><b>{wert(m.jetzt)}</b><small>{m.jetzt === null ? 'noch zu früh' : `seit ${Number(von.slice(8))}.${Number(von.slice(5, 7))}.`}</small></p>
+            </div>
+          );
+        })}
+      </div>
+      <p className={css.klein}>Von 100 Google-Besuchern, im Kundenportal von 100 neuen Kunden mit 7 Tagen Zeit. „Jetzt“ zählt genauso, Original und Neu zusammen.</p>
+    </section>
+  );
+}
+
 function Plan({ t }: { t: Test }) {
   return (
     <>
@@ -305,6 +330,7 @@ export default function TestsPage() {
         <p className={css.ziel}>Unser Ziel<b>Profil fertig</b></p>
       </div>
       {fehler && <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Gerade nicht aktualisiert: {fehler}</p>}
+      <Messlatte tests={antwort.tests} />
       {reiter === 'jetzt' && <Jetzt key={seite} seite={seite} t={t} antwort={antwort} />}
       {reiter === 'plan' && <Plan t={t} />}
       {reiter === 'historie' && <Historie t={t} />}
