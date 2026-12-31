@@ -398,7 +398,7 @@ export function mapCaregiverToNurse(
   opts: { nowIso: string; nowYear: number },
 ): Nurse {
   const skill = GERMANY_SKILL_LEVELS[cg.germany_skill ?? ''] ?? { level: '—', bars: 0 };
-  const age = computeAge(cg.birth_date, cg.year_of_birth, opts.nowYear);
+  const age = computeAge(cg.birth_date, cg.year_of_birth, new Date(opts.nowIso));
   // care_experience = "0" heisst „keine Jahre" — als Zahl behandeln, nicht als
   // String: sonst stand auf der Karte „0 J. Erfahrung" (Martin, 13.08.,
   // Prod-Screenshot Ewelina S.). Null Jahre = keine Angabe, wie leer.

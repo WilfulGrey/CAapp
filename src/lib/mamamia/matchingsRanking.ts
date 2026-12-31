@@ -65,7 +65,7 @@ export function rankComparator(now: Date) {
   };
 
   const jahre = (m: MamamiaMatching): number =>
-    jahreErfahrung(m.caregiver, computeAge(m.caregiver.birth_date, m.caregiver.year_of_birth, nowYear));
+    jahreErfahrung(m.caregiver, computeAge(m.caregiver.birth_date, m.caregiver.year_of_birth, now));
 
   return (a: MamamiaMatching, b: MamamiaMatching) => {
     // 1. Foto vorhanden.

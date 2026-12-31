@@ -9,6 +9,8 @@ export interface CaregiverNode {
   first_name: string | null;
   last_name: string | null;
   year_of_birth: number | null;
+  // YYYY-MM-DD: damit ist das Alter in den Mails taggenau wie im Portal (Registry #235). Optional wegen bestehender Fixtures.
+  birth_date?: string | null;
   // Jahre Erfahrung in Deutschland. mamamia liefert TEXT („5“, auch „30+“), keine Zahl. Bis Registry #195 stand hier
   // `number`, und `buildCaregiverMetadata` prüfte `typeof … === "number"`: Die Jahre kamen deshalb nie in den Mails an.
   care_experience: string | number | null;
@@ -65,6 +67,7 @@ const CAREGIVER_FRAGMENT = /* GraphQL */ `
   first_name
   last_name
   year_of_birth
+  birth_date
   care_experience
   care_experience_outside_de
   germany_skill

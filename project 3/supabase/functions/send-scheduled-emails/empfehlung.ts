@@ -41,6 +41,7 @@
  */
 
 import { glaubhafteJahre, mAbstand, mKopfKarte, mProfil, mProfilText, mTrenner, type PflegekraftDaten } from "./mailBausteine.ts";
+import { computeAge } from "./alter.ts";
 
 // ─── Formen aus mamamia (nur was wir wirklich lesen) ─────────────────────
 
@@ -50,6 +51,8 @@ export interface MatchCaregiver {
   last_name?: string | null;
   gender?: string | null;
   year_of_birth?: number | null;
+  /** YYYY-MM-DD; damit ist das Alter taggenau wie im Portal (Registry #235). */
+  birth_date?: string | null;
   germany_skill?: string | null;
   care_experience?: string | null;
   /** Jahre außerhalb Deutschlands (Int) — zählt zu den Jahren dazu, wie im Portal und im SA-Portal (Registry #166). */
@@ -195,10 +198,10 @@ export function erfahrungJahre(careExperience: string | null | undefined): numbe
  *  `care_experience` plus `care_experience_outside_de` (wie das SA-Portal); trägt keins einen Wert, `hp_total_days` / 365
  *  (mindestens 1), sonst 0. „0" ist ein Wert und fällt NICHT auf die Tage zurück. Danach greift `glaubhafteJahre`. */
 export function jahreVon(
-  cg: Pick<MatchCaregiver, "care_experience" | "care_experience_outside_de" | "hp_total_days" | "year_of_birth">,
-  nowYear: number = new Date().getFullYear(),
+  cg: Pick<MatchCaregiver, "care_experience" | "care_experience_outside_de" | "hp_total_days" | "year_of_birth" | "birth_date">,
+  heute: Date = new Date(),
 ): number {
-  const alter = cg.year_of_birth ? nowYear - cg.year_of_birth : null;
+  const alter = computeAge(cg.birth_date, cg.year_of_birth, heute);
   const inDe = typeof cg.care_experience === "string" && cg.care_experience.length > 0 ? cg.care_experience : null;
   const ausland = typeof cg.care_experience_outside_de === "number" && Number.isFinite(cg.care_experience_outside_de)
     ? cg.care_experience_outside_de
@@ -273,7 +276,7 @@ export function rangVergleich(now: Date) {
   return (a: Matching, b: Matching): number => {
     const ap = hasPhoto(a), bp = hasPhoto(b);
     if (ap !== bp) return bp - ap;
-    const aj = jahreVon(a.caregiver, nowYear), bj = jahreVon(b.caregiver, nowYear);
+    const aj = jahreVon(a.caregiver, now), bj = jahreVon(b.caregiver, now);
     if (aj !== bj) return bj - aj;
     const ae = a.caregiver.hp_total_jobs ?? 0, be = b.caregiver.hp_total_jobs ?? 0;
     if (ae !== be) return be - ae;
@@ -454,9 +457,8 @@ export function baueEmpfehlung(
   now: Date,
 ): EmpfehlungErgebnis {
   const cg = m.caregiver;
-  const jahre = jahreVon(cg, now.getFullYear());
+  const jahre = jahreVon(cg, now);
   const einsaetze = cg.hp_total_jobs ?? 0;
-  const alter = cg.year_of_birth ? now.getFullYear() - cg.year_of_birth : null;
 
   return {
     empfehlung: {
@@ -464,7 +466,7 @@ export function baueEmpfehlung(
       vorname: (cg.first_name ?? "").trim() || "Ihre Pflegekraft",
       anzeigeName: anzeigeName(cg.first_name ?? "", cg.last_name) || "Ihre Pflegekraft",
       fakten: kundenFakten(cg),
-      alter: alter && alter > 17 && alter < 100 ? alter : null,
+      alter: computeAge(cg.birth_date, cg.year_of_birth, now) || null,
       deutschWort: deutschWortAus(cg.germany_skill),
       erfahrungJahre: jahre,
       einsaetze,
