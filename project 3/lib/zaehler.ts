@@ -42,6 +42,10 @@ export const ZAEHLER_EREIGNISSE = [
   // Rechner-Startseite geladen (Registry #227, 30.12.2026): der Nenner für Tests am Einstieg. Gezählt in
   // lib/rechner-los.ts, ohne Direkteinstieg, /live, Facebook-Mail und Programme.
   'seite_gesehen',
+  // A/B-Tests (Registry #232, lib/ab-tests.ts): Klick auf den roten Knopf der Startseite (nur dieser Knopf, `schritt_1`
+  // zählt jeden Weg in die Fragen) und die Kontaktseite mit den eigenen Hälften `t2_*`. Eigene Namen, damit `schritt_9`,
+  // `feld_angetippt` und `abgeschickt` weiter jeden Besucher genau einmal zählen.
+  'startknopf_geklickt', 'kontaktseite_gesehen', 'kontaktseite_angefangen', 'kontaktseite_abgeschickt',
 ] as const;
 export type ZaehlerEreignis = (typeof ZAEHLER_EREIGNISSE)[number];
 
@@ -52,7 +56,7 @@ export type ZaehlerEreignis = (typeof ZAEHLER_EREIGNISSE)[number];
 // Seit Registry #227 teilt das Los am Einstieg (lib/rechner-los.ts) `alt` in `t1_alt` und `t1_neu`; `alt` bleibt für alle
 // ohne Los (vor allem Direkteinstieg mit ?start=1), `test` = per ?t1= erzwungen, nie mitzählen. Wer alle Anfragen oder
 // Schritte braucht, addiert die Varianten, statt nur `alt` zu lesen.
-export const ZAEHLER_VARIANTEN = ['vorschau', 'alt', 'stufen', 'preis', 't1_alt', 't1_neu', 'test'] as const;
+export const ZAEHLER_VARIANTEN = ['vorschau', 'alt', 'stufen', 'preis', 't1_alt', 't1_neu', 't2_alt', 't2_neu', 'test'] as const;
 export type ZaehlerVariante = (typeof ZAEHLER_VARIANTEN)[number];
 
 /**

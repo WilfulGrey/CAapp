@@ -8,6 +8,7 @@
 // drei Meinungen. Der Rechner kann nicht aus src/ importieren, daher die Werte hier.
 import { useEffect, useState } from "react";
 import { SterneText } from "@/components/calculator/BewertungsZeile";
+import { NEU_KONTAKT_TITEL, type Haelfte } from "@/lib/ab-tests";
 import { KNOPF_ANGEBOT, SCHRANKE } from "@/lib/kraefte-vorschau";
 import { HERKUNFT_STIMMEN, STIMMEN_LETZTER_SCHRITT } from "@/lib/kundenstimmen";
 import { anzahlText, sternFuellung, type SterneStand } from "@/lib/sterne-zeile";
@@ -36,6 +37,9 @@ export const KONTAKT_FERTIG = {
   text: "Geben Sie Ihre Kontaktdaten ein. Danach sehen Sie sofort Ihr Angebot und Ihre passende Pflegekräfte-Auswahl.",
   knopf: `${KNOPF_ANGEBOT} →`,
 };
+
+/** Neue Fassung des Titels im A/B-Test der Kontaktseite (Registry #232, lib/ab-tests.ts). Sonst ändert sich dort nichts. */
+export const kontaktTitel = (zeigt: Haelfte) => (zeigt === "neu" ? NEU_KONTAKT_TITEL : KONTAKT_FERTIG.titel);
 
 /** Der Rechner im Portal-Look ist Standard (Registry #151); `?look=alt` zeigt den Stand davor. Startwert `true`, damit die
  *  Seite schon im ersten HTML im neuen Look steht und nichts umspringt; nur `?look=alt` schaltet nach dem Laden zurück. */

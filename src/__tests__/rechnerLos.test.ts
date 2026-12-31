@@ -1,12 +1,13 @@
 /*
- * Los am Einstieg des Kostenrechners (Registry #227): halbe-halbe je Seitenaufruf, nichts wird gespeichert, jede Ausnahme,
- * erzwungene Hälfte zählt als `test`, `seite_gesehen` genau einmal je Seitenaufruf. `test_arm` an der Anfrage prüft
- * angebotAnfordernBestaetigung.test.ts am echten Handler.
+ * Teilnahme an den A/B-Tests des Kostenrechners (Registry #227, #232): wer mitzählt und unter welchem Namen, nichts wird im
+ * Browser gespeichert, jede Ausnahme, erzwungene Hälfte zählt als `test`, `seite_gesehen` genau einmal je Seitenaufruf.
+ * Die Aufteilung selbst prüft abTests.test.ts, `test_arm` an der Anfrage angebotAnfordernBestaetigung.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { LOS_TEST, TEST_ARME, ziehe, type Aufruf } from '../../project 3/lib/rechner-los';
+import { KONTAKT_ARME, TEST_ARME, ausgenommen, kontaktArm, startArm, type Aufruf } from '../../project 3/lib/rechner-los';
+import type { AbSeite, Haelfte } from '../../project 3/lib/ab-tests';
 import { pruefeZaehler } from '../../project 3/lib/zaehler';
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
@@ -14,31 +15,30 @@ const COMPUTER = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (
 const FB = 'A'.repeat(32);
 
 const speicher = (vorbelegt: Record<string, string> = {}) => ({ getItem: (k: string) => vorbelegt[k] ?? null });
-const aufruf = (a: Partial<Aufruf> = {}): Aufruf => ({ search: '', hash: '', referrer: '', ua: COMPUTER, sitzung: speicher(), zufall: () => 0.1, ...a });
+const aufruf = (a: Partial<Aufruf> = {}): Aufruf => ({ search: '', hash: '', referrer: '', ua: COMPUTER, sitzung: speicher(), ...a });
+const seite = (t1: Haelfte | null, t2: Haelfte | null): AbSeite => ({ t1: { los: t1, zeigt: t1 ?? 'alt' }, t2: { los: t2, zeigt: t2 ?? 'alt' } });
 
-describe('Los', () => {
-  it('fällt halbe-halbe: von 1.000 gleichmäßig verteilten Zufallszahlen bekommen genau 500 „neu“', () => {
-    const neu = Array.from({ length: 1000 }, (_, i) => ziehe(aufruf({ zufall: () => i / 1000 }))).filter((l) => l?.variante === 't1_neu');
-    expect(neu).toHaveLength(500);
-    expect(LOS_TEST).toEqual({ aktiv: true, anteilNeu: 0.5 });
+describe('Name der Zählung', () => {
+  it('trägt die Hälfte vom Server, getrennt für Startseite und Kontaktseite', () => {
+    expect([startArm(aufruf(), 'neu'), startArm(aufruf(), 'alt')]).toEqual(['t1_neu', 't1_alt']);
+    expect([kontaktArm(aufruf(), 'neu'), kontaktArm(aufruf(), 'alt')]).toEqual(['t2_neu', 't2_alt']);
   });
-
-  it('jeder Aufruf lost für sich', () => {
-    expect(ziehe(aufruf())).toEqual({ haelfte: 'neu', variante: 't1_neu' });
-    expect(ziehe(aufruf({ zufall: () => 0.5 }))).toEqual({ haelfte: 'alt', variante: 't1_alt' });
+  it('ohne laufenden Test zählt die Startseite als `alt`, die Kontaktseite gar nicht extra', () => {
+    expect(startArm(aufruf(), null)).toBe('alt');
+    expect(kontaktArm(aufruf(), null)).toBeNull();
+    expect(startArm(aufruf({ search: '?start=1' }), null)).toBeNull();
   });
-
-  it('Test aus: alles zählt als alt, die Ausnahmen bleiben', () => {
-    const aus = { aktiv: false, anteilNeu: 0.5 };
-    expect(ziehe(aufruf(), aus)).toEqual({ haelfte: 'alt', variante: 'alt' });
-    expect(ziehe(aufruf({ search: '?start=1' }), aus)).toBeNull();
+  it('wer direkt in den Fragen landet, ist nur beim Test der Kontaktseite dabei', () => {
+    const direkt = aufruf({ search: '?start=1&src=apex-startseite', referrer: 'https://primundus.de/' });
+    expect(startArm(direkt, 'neu')).toBeNull();
+    expect(kontaktArm(direkt, 'neu')).toBe('t2_neu');
   });
 });
 
 const params = (src: string) => speicher({ _prim_ad_params: JSON.stringify({ src }) });
 const AUSNAHMEN: [string, Partial<Aufruf>][] = [
-  ['Direkteinstieg ?start=1', { search: '?start=1', ua: IPHONE }],
-  ['Knopf auf primundus.de', { search: '?start=1&src=apex-startseite', referrer: 'https://primundus.de/' }],
+  ['früheres Aussehen ?look=alt', { search: '?look=alt' }],
+  ['Knopf der Facebook-Mail, ohne Schlüssel', { search: '?utm_source=facebook&utm_medium=lead_mail', ua: IPHONE }],
   ['Karte auf /live', { search: '?start=1&src=live' }],
   ['/live ohne start=1', { search: '?src=live-hilfe', ua: IPHONE }],
   ['Logo auf /live', { referrer: 'https://kostenrechner.primundus.de/live' }],
@@ -65,37 +65,40 @@ const IM_TEST: [string, Partial<Aufruf>][] = [
   ['ungültiger Schlüssel im Fragment', { hash: '#fb=kurz' }],
 ];
 
-describe('Wer kein Los bekommt', () => {
+describe('Wer in keinem Test ist', () => {
   it.each(AUSNAHMEN)('%s', (_name, a) => {
-    expect(ziehe(aufruf(a))).toBeNull();
+    expect(ausgenommen(aufruf(a))).toBe(true);
+    expect(startArm(aufruf(a), 'neu')).toBeNull();
+    expect(kontaktArm(aufruf(a), 'neu')).toBeNull();
   });
   it.each(IM_TEST)('Gegenprobe, ist im Test: %s', (_name, a) => {
-    expect(ziehe(aufruf(a))?.variante).toBe('t1_neu');
+    expect(startArm(aufruf(a), 'neu')).toBe('t1_neu');
+    expect(kontaktArm(aufruf(a), 'neu')).toBe('t2_neu');
   });
 });
 
-describe('Erzwungene Hälfte (?t1=)', () => {
-  it('zeigt die Hälfte und meldet `test`, gegen das Los', () => {
-    expect(ziehe(aufruf({ search: '?t1=alt' }))).toEqual({ haelfte: 'alt', variante: 'test' });
-    expect(ziehe(aufruf({ search: '?t1=neu', zufall: () => 0.9 }))).toEqual({ haelfte: 'neu', variante: 'test' });
-  });
-  it('geht vor jeder Ausnahme und gilt auch bei ausgeschaltetem Test', () => {
-    for (const [name, a] of AUSNAHMEN) {
-      const search = `${a.search || '?'}&t1=neu`;
-      expect(ziehe(aufruf({ ...a, search })), name).toEqual({ haelfte: 'neu', variante: 'test' });
+describe('Erzwungene Hälfte (?t1=, ?t2=)', () => {
+  it('zählt in beiden Tests als `test`, vor jeder Ausnahme und auch ohne laufenden Test', () => {
+    for (const [name, a] of [...AUSNAHMEN, ...IM_TEST]) {
+      const basis = a.search || '?';
+      expect(startArm(aufruf({ ...a, search: `${basis}&t1=neu` }), null), name).toBe('test');
+      expect(kontaktArm(aufruf({ ...a, search: `${basis}&t2=alt` }), null), name).toBe('test');
     }
-    expect(ziehe(aufruf({ search: '?t1=neu' }), { aktiv: false, anteilNeu: 0.5 })).toEqual({ haelfte: 'neu', variante: 'test' });
+    expect(kontaktArm(aufruf({ search: '?t1=neu' }), 'alt')).toBe('test');
+    expect(startArm(aufruf({ search: '?t2=neu' }), 'alt')).toBe('test');
   });
   it('ein unbekannter Wert ändert nichts', () => {
-    expect(ziehe(aufruf({ search: '?t1=quatsch' }))?.variante).toBe('t1_neu');
+    expect(startArm(aufruf({ search: '?t1=quatsch' }), 'neu')).toBe('t1_neu');
   });
 });
 
 describe('Zählung', () => {
-  it('der Server nimmt „Seite gesehen“ und alle drei Hälften an (Unbekanntes verwirft er still)', () => {
-    for (const variante of [...TEST_ARME, 'alt']) {
-      expect(pruefeZaehler({ ereignis: 'seite_gesehen', variante, quelle: 'google' })).toEqual({ ereignis: 'seite_gesehen', variante, quelle: 'google' });
-      expect(pruefeZaehler({ ereignis: 'schritt_1', variante })).not.toBeNull();
+  it('der Server nimmt alle neuen Namen an (Unbekanntes verwirft er still)', () => {
+    for (const variante of [...TEST_ARME, 'alt']) for (const ereignis of ['seite_gesehen', 'startknopf_geklickt', 'schritt_1', 'abgeschickt']) {
+      expect(pruefeZaehler({ ereignis, variante, quelle: 'google' })).toEqual({ ereignis, variante, quelle: 'google' });
+    }
+    for (const variante of KONTAKT_ARME) for (const ereignis of ['kontaktseite_gesehen', 'kontaktseite_angefangen', 'kontaktseite_abgeschickt']) {
+      expect(pruefeZaehler({ ereignis, variante })).not.toBeNull();
     }
   });
 
@@ -106,58 +109,52 @@ describe('Zählung', () => {
     const seiteLaden = async (adresse: string) => {
       window.history.replaceState(null, '', adresse);
       vi.resetModules();
-      const { losDiesesAufrufs } = await import('../../project 3/lib/rechner-los');
-      const { zaehle } = await import('../../project 3/lib/zaehler');
-      return { losDiesesAufrufs, zaehle };
+      return import('../../project 3/lib/rechner-los');
     };
     beforeEach(() => {
       gesendet.length = 0; localStorage.clear(); sessionStorage.clear(); herkunft.mockReturnValue('');
       vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(IPHONE);
       vi.spyOn(document, 'referrer', 'get').mockImplementation(() => herkunft());
-      vi.spyOn(Math, 'random').mockReturnValue(0.1);
       vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => { gesendet.push(JSON.parse(String(init.body))); return new Response(null, { status: 204 }); }));
     });
     afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/'); });
 
-    it('„Seite gesehen“ genau einmal je Aufruf, der nächste Aufruf lost neu', async () => {
+    it('„Seite gesehen“ genau einmal je Aufruf, mit der Hälfte vom Server', async () => {
       const eins = await seiteLaden('/?gclid=abc');
-      expect(eins.losDiesesAufrufs()).toEqual({ haelfte: 'neu', variante: 't1_neu' });
-      vi.mocked(Math.random).mockReturnValue(0.9);
-      expect(eins.losDiesesAufrufs()?.variante).toBe('t1_neu');
+      expect(eins.teilnahmeDiesesAufrufs(seite('neu', 'alt'))).toEqual({ start: 't1_neu', kontakt: 't2_alt' });
+      expect(eins.teilnahmeDiesesAufrufs(seite('alt', 'neu'))).toEqual({ start: 't1_neu', kontakt: 't2_alt' });
       expect(gesendet).toEqual([{ ereignis: 'seite_gesehen', variante: 't1_neu', quelle: 'google' }]);
-      (await seiteLaden('/')).losDiesesAufrufs();
-      expect(gesendet).toEqual([{ ereignis: 'seite_gesehen', variante: 't1_neu', quelle: 'google' }, { ereignis: 'seite_gesehen', variante: 't1_alt', quelle: 'sonst' }]);
+      (await seiteLaden('/')).teilnahmeDiesesAufrufs(seite('alt', 'alt'));
+      expect(gesendet[1]).toEqual({ ereignis: 'seite_gesehen', variante: 't1_alt', quelle: 'sonst' });
     });
 
-    it('speichert nichts im Browser, weder beim Los noch bei einer erzwungenen Hälfte (§ 25 TDDDG)', async () => {
+    it('speichert nichts im Browser (§ 25 TDDDG)', async () => {
       const schreiben = vi.spyOn(Storage.prototype, 'setItem');
-      for (const adresse of ['/', '/?t1=neu', '/?t1=alt', '/?start=1']) (await seiteLaden(adresse)).losDiesesAufrufs();
+      for (const adresse of ['/', '/?t1=neu', '/?t2=alt', '/?start=1']) {
+        const m = await seiteLaden(adresse);
+        m.behalteSeite(seite('neu', 'neu'));
+        m.teilnahmeDiesesAufrufs(seite('neu', 'neu'));
+      }
       expect(gesendet).toHaveLength(3);
       expect(schreiben).not.toHaveBeenCalled();
       expect(localStorage.length + sessionStorage.length).toBe(0);
       expect(document.cookie).toBe('');
     });
 
-    it('ohne Neuladen (Logo, Datenschutz, Impressum) bleibt es bei der ersten Entscheidung, drin wie draußen', async () => {
-      const drin = await seiteLaden('/');
-      drin.losDiesesAufrufs();
-      window.history.replaceState(null, '', '/?start=1');
-      expect(drin.losDiesesAufrufs()?.variante).toBe('t1_neu');
-      expect(gesendet).toHaveLength(1);
-      const draussen = await seiteLaden('/?start=1');
-      expect(draussen.losDiesesAufrufs()).toBeNull();
-      window.history.replaceState(null, '', '/');
-      expect(draussen.losDiesesAufrufs()).toBeNull();
-      expect(gesendet).toHaveLength(1);
+    it('ohne Neuladen (Logo, Datenschutz, Impressum) bleibt es bei der ersten Fassung', async () => {
+      const m = await seiteLaden('/');
+      expect(m.behalteSeite(seite('neu', 'alt'))).toEqual(seite('neu', 'alt'));
+      expect(m.behalteSeite(seite('alt', 'neu'))).toEqual(seite('neu', 'alt'));
     });
 
     it('ausgenommen: nichts gezählt; erzwungen: gezählt als `test`', async () => {
-      expect((await seiteLaden('/?start=1')).losDiesesAufrufs()).toBeNull();
+      const beide = seite('neu', 'neu');
+      expect((await seiteLaden('/?start=1')).teilnahmeDiesesAufrufs(beide)).toEqual({ start: null, kontakt: 't2_neu' });
       herkunft.mockReturnValue('https://kostenrechner.primundus.de/live');
-      expect((await seiteLaden('/')).losDiesesAufrufs()).toBeNull();
-      expect((await seiteLaden(`/?utm_source=facebook#fb=${FB}`)).losDiesesAufrufs()).toBeNull();
+      expect((await seiteLaden('/')).teilnahmeDiesesAufrufs(beide)).toEqual({ start: null, kontakt: null });
+      expect((await seiteLaden(`/#fb=${FB}`)).teilnahmeDiesesAufrufs(beide)).toEqual({ start: null, kontakt: null });
       expect(gesendet).toEqual([]);
-      expect((await seiteLaden('/?t1=neu')).losDiesesAufrufs()).toEqual({ haelfte: 'neu', variante: 'test' });
+      expect((await seiteLaden('/?t1=neu')).teilnahmeDiesesAufrufs(beide)).toEqual({ start: 'test', kontakt: 'test' });
       expect(gesendet).toEqual([{ ereignis: 'seite_gesehen', variante: 'test', quelle: 'sonst' }]);
     });
   });
@@ -166,17 +163,31 @@ describe('Zählung', () => {
 // Der Root-Vitest darf keine Next-Komponenten laden (CLAUDE.md), deshalb prüft dieser Teil den Quelltext.
 describe('Einbau im Rechner', () => {
   const quelle = readFileSync(join(__dirname, '..', '..', 'project 3', 'components/calculator/MultiStepForm.tsx'), 'utf8');
-  it('das Los fällt an einer Stelle, nur auf der heutigen Seite und erst nach dem Laden', () => {
-    expect(quelle.match(/losDiesesAufrufs\(\)/g)).toHaveLength(1);
-    const stelle = quelle.indexOf("if (!an && ab === 'alt' && kv === 'alt') losRef.current = losDiesesAufrufs();");
+  it('die Teilnahme steht an einer Stelle fest, nur auf der heutigen Seite und erst nach dem Laden', () => {
+    expect(quelle.match(/teilnahmeDiesesAufrufs\(/g)).toHaveLength(1);
+    const stelle = quelle.indexOf("if (!an && ablaufJetzt === 'alt' && kv === 'alt') testRef.current = teilnahmeDiesesAufrufs(abSeite);");
     expect(stelle).toBeGreaterThan(-1);
     const effekt = quelle.lastIndexOf('useEffect(() => {', stelle);
     expect(quelle.slice(effekt, stelle)).toContain('kraefteVorschauAktiv(window.location.search');
     expect(quelle.slice(effekt, stelle)).not.toContain('}, [');
   });
-  it('jeder Zähler trägt die Hälfte, die Anfrage auch; die Anzeige liest sie nicht (Leerlauf)', () => {
-    expect(quelle).toContain('const zaehlVariante = () => losRef.current?.variante ?? (');
-    expect(quelle).toContain('testArm: losRef.current?.variante,');
-    expect(quelle).not.toContain('haelfte');
+  it('jeder Zähler trägt die Hälfte der Startseite, die Anfrage beide', () => {
+    expect(quelle).toContain('const zaehlVariante = () => testRef.current.start ?? (');
+    expect(quelle).toContain('testArm: testRef.current.start,');
+    expect(quelle).toContain('testArmKontakt: testRef.current.kontakt,');
+  });
+  it('genau zwei Stellen lesen die Fassung: der rote Knopf und die Überschrift der Kontaktseite', () => {
+    expect(quelle.match(/abSeite\.t[12]\.zeigt/g)).toEqual(['abSeite.t1.zeigt', 'abSeite.t2.zeigt']);
+    expect(quelle).toContain("{abSeite.t1.zeigt === 'neu' ? NEU_STARTKNOPF : KNOPF_ANGEBOT}");
+    expect(quelle).toContain("kontaktTitel(testRef.current.kontakt ? abSeite.t2.zeigt : 'alt')");
+    expect(quelle.match(/NEU_STARTKNOPF/g)).toHaveLength(2);
+  });
+  it('die neuen Zähler laufen neben den alten, je einmal', () => {
+    for (const [neu, alt] of [['gesehen', '`schritt_'], ['angefangen', "'feld_angetippt'"], ['abgeschickt', "'abgeschickt'"]]) {
+      const stelle = quelle.indexOf(`if (testRef.current.kontakt) zaehle('kontaktseite_${neu}'`) + quelle.indexOf(`&& testRef.current.kontakt) zaehle('kontaktseite_${neu}'`) + 1;
+      expect(stelle, neu).toBeGreaterThan(0);
+      expect(quelle.slice(Math.max(0, stelle - 260), stelle), neu).toContain(`zaehle(${alt}`);
+    }
+    expect(quelle.match(/zaehle\('startknopf_geklickt', zaehlVariante\(\)\)/g)).toHaveLength(1);
   });
 });

@@ -18,7 +18,7 @@ import { generateToken, getTokenExpiry, parseCustomerName } from '@/lib/calculat
 import { scheduleEmail, flushScheduledEmails } from '@/lib/lead-mails';
 import { quelleBereinigen } from '@/lib/lead-quelle';
 import { FB_TOKEN_MUSTER } from '@/lib/fb-kontakt';
-import { TEST_ARME } from '@/lib/rechner-los';
+import { KONTAKT_ARME, TEST_ARME } from '@/lib/rechner-los';
 import { metaKlickFuerLead } from '@/lib/meta-klick';
 import { alarmErlaubt, verloreneAnfrageMail } from '@/lib/lead-alarm';
 
@@ -130,6 +130,7 @@ async function handlePost(request: NextRequest) {
       kontaktVariante,
       ablauf,
       testArm,
+      testArmKontakt,
       fbToken,
     }: {
       vorname?: string;
@@ -145,6 +146,8 @@ async function handlePost(request: NextRequest) {
       ablauf?: string;
       /* Hälfte des Loses am Einstieg (Registry #227, lib/rechner-los.ts); ohne Los fehlt sie. */
       testArm?: unknown;
+      /* Hälfte des Tests auf der Kontaktseite (Registry #232); ohne Teilnahme fehlt sie. */
+      testArmKontakt?: unknown;
       careStartTiming?: string;
       kalkulation: Kalkulation;
       acceptPrivacy?: boolean;
@@ -433,7 +436,8 @@ async function handlePost(request: NextRequest) {
       const ablaufWert = ablauf === 'preis' || ablauf === 'alt' ? ablauf : null;
       // `test_arm` (Registry #227): nur bekannte Werte, sonst fehlt das Feld.
       const testArmWert = TEST_ARME.find((arm) => arm === testArm);
-      await logEvent(lead.id, 'kontakt_variante', { variante: kontaktVariante, ablauf: ablaufWert, ...(testArmWert ? { test_arm: testArmWert } : {}), telefon_spaeter: ohneTelefon, telefon_dabei: Boolean(lead.telefon) });
+      const kontaktArmWert = KONTAKT_ARME.find((arm) => arm === testArmKontakt);
+      await logEvent(lead.id, 'kontakt_variante', { variante: kontaktVariante, ablauf: ablaufWert, ...(testArmWert ? { test_arm: testArmWert } : {}), ...(kontaktArmWert ? { test_arm_kontakt: kontaktArmWert } : {}), telefon_spaeter: ohneTelefon, telefon_dabei: Boolean(lead.telefon) });
     }
 
     // Facebook-/Instagram-Formular (Registry #172): kam der Kunde über den Knopf der

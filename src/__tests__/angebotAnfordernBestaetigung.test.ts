@@ -592,6 +592,17 @@ describe('Hälfte des Loses am Einstieg an der Anfrage (Registry #227)', () => {
     expect(kontaktEreignis()).toEqual([{ ...heute, test_arm: testArm }]);
   });
 
+  it.each(['t2_alt', 't2_neu', 'test'])('testArmKontakt %s steht als test_arm_kontakt daneben (Registry #232)', async (testArmKontakt) => {
+    await senden({ kontaktVariante: 'alt', ablauf: 'alt', testArm: 't1_alt', testArmKontakt });
+    await senden({ kontaktVariante: 'alt', ablauf: 'alt', testArm: null, testArmKontakt });
+    expect(kontaktEreignis()).toEqual([{ ...heute, test_arm: 't1_alt', test_arm_kontakt: testArmKontakt }, { ...heute, test_arm_kontakt: testArmKontakt }]);
+  });
+
+  it('die Hälften der beiden Tests lassen sich nicht vertauschen', async () => {
+    await senden({ kontaktVariante: 'alt', ablauf: 'alt', testArm: 't2_neu', testArmKontakt: 't1_neu' });
+    expect(kontaktEreignis()).toEqual([heute]);
+  });
+
   it('ohne Los oder mit unbekanntem Wert ist das Ereignis wie bisher', async () => {
     for (const testArm of [undefined, 'alt', 't1_quatsch', '', null, 1, { t1_neu: true }, ['t1_neu']]) {
       logEvent.mockClear();
