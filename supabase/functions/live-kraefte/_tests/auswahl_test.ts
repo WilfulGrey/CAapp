@@ -93,8 +93,10 @@ Deno.test("Erfahrung und Alter wie im Portal gerechnet", () => {
   assertEquals(jahreErfahrung(kraft({ id: 2, care_experience: null, care_experience_outside_de: null, hp_total_days: 800 }), 50), 2);
   assertEquals(jahreErfahrung(kraft({ id: 5, care_experience: "20", care_experience_outside_de: 18 }), 59), 25);
   assertEquals(jahreErfahrung(kraft({ id: 6, care_experience: "54" }), null), 0);
-  assertEquals(alter(kraft({ id: 3, birth_date: "1961-05-01" }), 2026), 65);
-  assertEquals(alter(kraft({ id: 4, birth_date: null, year_of_birth: null }), 2026), null);
+  assertEquals(alter(kraft({ id: 3, birth_date: "1961-05-01" }), new Date(2026, 4, 1)), 65);
+  assertEquals(alter(kraft({ id: 3, birth_date: "1961-05-01" }), new Date(2026, 3, 30)), 64, "Geburtstag morgen");
+  assertEquals(alter(kraft({ id: 4, birth_date: null, year_of_birth: null }), new Date(2026, 4, 1)), null);
+  assertEquals(alter(kraft({ id: 7, birth_date: "2024-01-01" }), new Date(2026, 4, 1)), null, "nicht glaubhaft");
 });
 
 Deno.test("Führerschein: alles, was mit yes beginnt", () => {

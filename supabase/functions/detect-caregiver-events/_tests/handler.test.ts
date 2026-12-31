@@ -14,6 +14,7 @@ import {
   type LeadRow,
   mapHpToBadge,
 } from "../index.ts";
+import { LIST_APPLICATIONS, LIST_INTERESTS_FOR_OFFER } from "../queries.ts";
 import { _resetAgencyTokenCache } from "../../_shared/mamamiaClient.ts";
 import type { LeadJobUpsertRow, RawJobOffer } from "../../_shared/leadJobsSync.ts";
 
@@ -672,6 +673,16 @@ Deno.test("buildCaregiverMetadata initials + optional fields", () => {
   // germany_skill level_3 (Fixture-Default) → "Gut" (Portal-Skala); year_of_birth 1980 → Alter
   assertEquals(meta.caregiver_german_level, "Gut");
   assertEquals(typeof meta.caregiver_age, "number");
+});
+
+Deno.test("buildCaregiverMetadata: Alter aus dem Geburtstag, unglaubhaftes Alter entfällt (Registry #235)", () => {
+  const morgen = new Date(Date.now() + 24 * 3600 * 1000);
+  const zweistellig = (n: number) => String(n).padStart(2, "0");
+  const geburtstag = `${morgen.getFullYear() - 50}-${zweistellig(morgen.getMonth() + 1)}-${zweistellig(morgen.getDate())}`;
+  assertEquals(buildCaregiverMetadata(50001, makeCaregiver({ birth_date: geburtstag })).caregiver_age, 49);
+  assertEquals(buildCaregiverMetadata(50001, makeCaregiver({ birth_date: "2024-01-01" })).caregiver_age, undefined);
+  assertStringIncludes(LIST_APPLICATIONS, "birth_date");
+  assertStringIncludes(LIST_INTERESTS_FOR_OFFER, "birth_date");
 });
 
 Deno.test("buildCaregiverMetadata Foto-Queue: avatar_retouched_promo bevorzugt vor retouched", () => {

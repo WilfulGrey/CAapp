@@ -23,7 +23,7 @@
  * FÄLLT ETWAS AUS, liefert die Function eine leere Liste und der Rechner
  * zeigt seinen bisherigen Kasten — nie eine erfundene Pflegekraft.
  */
-import { glaubhafteJahre } from "../_shared/erfahrung.ts";
+import { computeAge, glaubhafteJahre } from "../_shared/erfahrung.ts";
 
 export interface RohKraft {
   id: number;
@@ -210,14 +210,9 @@ export function waehleVorschau(alle: RohKraft[], w: Wuensche, now: Date = new Da
   return gewaehlt.map((cg) => anonymisiere(cg, now));
 }
 
-/** Alter aus birth_date (taggenau), sonst aus year_of_birth; null, wenn beides fehlt. */
+/** Alter wie im Portal, taggenau (Registry #235); null, wenn unbekannt oder nicht glaubhaft. */
 export function alterAus(cg: Pick<RohKraft, "birth_date" | "year_of_birth">, now: Date): number | null {
-  const bd = cg.birth_date ? new Date(cg.birth_date) : null;
-  if (bd && Number.isFinite(bd.getTime())) {
-    const vorGeburtstag = now.getMonth() < bd.getMonth() || (now.getMonth() === bd.getMonth() && now.getDate() < bd.getDate());
-    return now.getFullYear() - bd.getFullYear() - (vorGeburtstag ? 1 : 0);
-  }
-  return cg.year_of_birth ? now.getFullYear() - cg.year_of_birth : null;
+  return computeAge(cg.birth_date, cg.year_of_birth, now) || null;
 }
 
 export function anonymisiere(cg: RohKraft, now: Date): VorschauKraft {
@@ -227,7 +222,7 @@ export function anonymisiere(cg: RohKraft, now: Date): VorschauKraft {
   return {
     id: cg.id,
     vorname,
-    alter: alter && alter > 17 && alter < 80 ? alter : null,
+    alter,
     deutschWort: deutschWort(cg.germany_skill),
     erfahrungJahre: jahre,
     einsaetze: cg.hp_total_jobs ?? 0,

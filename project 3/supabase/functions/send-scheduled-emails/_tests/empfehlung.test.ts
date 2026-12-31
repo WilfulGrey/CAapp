@@ -128,9 +128,9 @@ Deno.test("jahreVon: Jahre in DE plus außerhalb DE, wie das SA-Portal", () => {
   assertEquals(jahreVon({ care_experience: "5", care_experience_outside_de: 3 }), 8);
   assertEquals(jahreVon({ care_experience: "20+", care_experience_outside_de: null }), 20);
   // Registry #233: höchstens 25, passend zum Alter
-  assertEquals(jahreVon({ care_experience: "19", care_experience_outside_de: 19, year_of_birth: 1967 }, 2026), 25);
-  assertEquals(jahreVon({ care_experience: "54" }, 2026), 0);
-  assertEquals(jahreVon({ care_experience: "20", year_of_birth: 1996 }, 2026), 0);
+  assertEquals(jahreVon({ care_experience: "19", care_experience_outside_de: 19, year_of_birth: 1967 }, new Date(2026, 6, 1)), 25);
+  assertEquals(jahreVon({ care_experience: "54" }, new Date(2026, 6, 1)), 0);
+  assertEquals(jahreVon({ care_experience: "20", year_of_birth: 1996 }, new Date(2026, 6, 1)), 0);
   assertEquals(jahreVon({ care_experience: null, care_experience_outside_de: 0, hp_total_days: 800 }), 0);
 });
 
@@ -414,6 +414,14 @@ Deno.test("empfehlungText: trägt dieselben Aussagen wie das HTML", () => {
 Deno.test("baueEmpfehlung: unplausibles Geburtsjahr → kein Alter statt Unsinn", () => {
   const { empfehlung } = baueEmpfehlung(cg({ id: 1, year_of_birth: 2020 }), null, {}, 2, JETZT);
   assertEquals(empfehlung.alter, null);
+});
+
+Deno.test("baueEmpfehlung: Alter taggenau wie im Portal, nicht schon ab 1. Januar", () => {
+  const alterAm = (tag: Date) =>
+    baueEmpfehlung(cg({ id: 1, year_of_birth: 1970, birth_date: "1970-05-05" }), null, {}, 2, tag).empfehlung.alter;
+  assertEquals(alterAm(new Date(2026, 11, 31)), 56);
+  assertEquals(alterAm(new Date(2027, 0, 1)), 56);
+  assertEquals(alterAm(new Date(2027, 4, 5)), 57);
 });
 
 Deno.test("empfehlungHtml: keine Herkunftszeile — steht auch im Portal nicht", () => {

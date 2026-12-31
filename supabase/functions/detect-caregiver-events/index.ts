@@ -28,7 +28,7 @@ import {
   syncAcceptance,
 } from "../_shared/acceptanceSync.ts";
 import { requireEnv } from "../_shared/env.ts";
-import { glaubhafteJahre } from "../_shared/erfahrung.ts";
+import { computeAge, glaubhafteJahre } from "../_shared/erfahrung.ts";
 // @ts-ignore npm specifier (jak w daily-analytics-report)
 import nodemailer from "npm:nodemailer@6.9.10";
 import {
@@ -1947,21 +1947,15 @@ export function buildCaregiverMetadata(
   if (badge) meta.caregiver_badge_level = badge;
 
   // Dieselbe Zahl wie auf der Zeile im Kundenportal („N Jahre Erfahrung“, Registry #195).
-  const jahrgang = caregiver.year_of_birth;
-  const jahre = jahreErfahrung(
-    caregiver,
-    typeof jahrgang === "number" && jahrgang > 1900 ? new Date().getFullYear() - jahrgang : null,
-  );
+  const alter = computeAge(caregiver.birth_date, caregiver.year_of_birth, new Date());
+  const jahre = jahreErfahrung(caregiver, alter);
   if (jahre > 0) meta.caregiver_years_experience = jahre;
   if (typeof caregiver.hp_total_jobs === "number" && caregiver.hp_total_jobs > 0) {
     meta.caregiver_einsatz_count = caregiver.hp_total_jobs;
   }
-  // Alter (aus year_of_birth) + Deutsch-Level (aus germany_skill) für die
+  // Alter (Registry #235) + Deutsch-Level (aus germany_skill) für die
   // einheitliche Pflegekraft-Box in den Kundenmails.
-  if (typeof caregiver.year_of_birth === "number" && caregiver.year_of_birth > 1900) {
-    const age = new Date().getFullYear() - caregiver.year_of_birth;
-    if (age > 0 && age < 120) meta.caregiver_age = age;
-  }
+  if (alter > 0) meta.caregiver_age = alter;
   // Rohwert UND Wort mitgeben — wie das Kundenportal es im nurse-Objekt
   // haelt (language.bucket + language.level). Der Rohwert ueberlebt jede
   // spaetere Aenderung der Beschriftung; wartende Mails koennen damit beim

@@ -70,7 +70,7 @@ describe('mapCaregiverToNurse', () => {
       makeCg({ birth_date: '1985-06-15', year_of_birth: 1990 }),
       { nowIso: NOW_ISO, nowYear: 2026 },
     );
-    expect(n.age).toBe(2026 - 1985);
+    expect(n.age).toBe(40); // am 24.04. noch nicht 41: taggenau seit Registry #235
   });
 
   it('maps germany_skill level_0..level_4 → 3 Stufen Grund/Mittel/Gut (bars 1..3)', () => {

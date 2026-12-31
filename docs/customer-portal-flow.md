@@ -535,7 +535,9 @@ opiekunkę), dopiero gdy oba puste — `hp_total_days / 365`. **Od Registry #233
 (31.12.2026)** wynik przechodzi przez `glaubhafteJahre(lata, wiek)`: najwyżej 25;
 0 (wiersz znika), gdy lata nie pasują do wieku (początek przed 18. rokiem życia)
 albo wieku brak, a lat jest więcej niż 25. Ta sama liczba decyduje o kolejności,
-więc niewiarygodne dane nie stoją już na górze listy. Mail bierze życzenie
+więc niewiarygodne dane nie stoją już na górze listy. **Od Registry #235** sam
+wiek liczy `computeAge(data urodzenia, rocznik, dziś)`: co do dnia, a gdy znany
+jest tylko rocznik, rok minus rocznik; poniżej 18 i od 80 lat wiek znika. Mail bierze życzenie
 językowe jak portal (`deutschStufeFuerListe` = kopia `resolveDeutschWishLevel`:
 najpierw `customer_caregiver_wish.germany_skill` z mamamii przez `getCustomer`,
 inaczej wartość z kalkulatora; zna `sehr-gut-sa` = level_4).
