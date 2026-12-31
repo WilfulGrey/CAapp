@@ -55,9 +55,9 @@ export function ComparisonSection() {
             </ul>
             <div className="mt-4 border-t border-[#ECE9E4] pt-4 md:mt-6 md:pt-5">
               <p className="text-[15px] text-[#5A5A5A]">Selbst zu tragen bei Pflegegrad 3</p>
-              {/* 2.150 € − 599 € Pflegegeld − 295 € Entlastungsbudget − 333 € Steuer = 923 €; 3.364 − 923 = 2.441 → „rund 2.440“. */}
-              <p className="mt-1 text-[36px] font-extrabold tabular-nums tracking-[-0.02em] text-[#2A5C3F] lg:text-[40px]">ab ca. 923 €</p>
-              <p className="text-[15px] font-semibold text-[#2A5C3F]">Beim Grundpreis rund 2.440 € weniger im Monat</p>
+              {/* Seit 1.1.2027 (Pflegereform): 2.150 € − 599 € Pflegegeld − 138 € Entlastungsbudget (1.650 €/Jahr) − 333 € Steuer = 1.080 €; 3.364 − 1.080 = 2.284 → „rund 2.280“. */}
+              <p className="mt-1 text-[36px] font-extrabold tabular-nums tracking-[-0.02em] text-[#2A5C3F] lg:text-[40px]">ab ca. 1.080 €</p>
+              <p className="text-[15px] font-semibold text-[#2A5C3F]">Beim Grundpreis rund 2.280 € weniger im Monat</p>
             </div>
           </div>
         </div>

@@ -38,7 +38,7 @@ describe('Rechner-Startseite (Registry #155)', () => {
 
   it('Pflegeheim-Vergleich: Satz, Zahlen und Hinweis unverändert', () => {
     const v = lies('components/calculator/ComparisonSection.tsx');
-    for (const t of ['deutlich günstiger als ein Pflegeheimplatz', '3.364 €', 'ab ca. 923 €', 'Beim Grundpreis rund 2.440 € weniger im Monat', 'vdek, Stand 1. Juli 2026']) {
+    for (const t of ['deutlich günstiger als ein Pflegeheimplatz', '3.364 €', 'ab ca. 1.080 €', 'Beim Grundpreis rund 2.280 € weniger im Monat', 'vdek, Stand 1. Juli 2026']) {
       expect(v).toContain(t);
     }
   });
