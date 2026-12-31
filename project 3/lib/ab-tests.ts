@@ -5,12 +5,13 @@
  *   t2  Kontaktseite, Überschrift                    zählt: Anfrage abgeschickt        14 Tage
  *   t3  Kundenportal, Satz über den Pflegekräften    zählt: Patientenprofil gespeichert 28 Tage (Text: src/lib/abTest.ts)
  *
- * DER SCHALTER ist `phase`, und er steht auf `aus`:
+ * DER SCHALTER ist `phase` (`laeuft` seit 31.12.2026, Martin: „Ich will, dass du mit dem Test sofort startest“):
  *   aus       alle sehen die alte Fassung, niemand wird zugeteilt; „Seite gesehen“ und der Knopf zählen anonym als `alt`
  *   leerlauf  zuteilen und zählen, beide Hälften sehen die alte Fassung (Probe der Zählung, eine Woche)
  *   laeuft    die Hälfte `neu` sieht die neue Fassung
- * Beim Wechsel der Phase `seit` auf den ersten vollen Tag setzen: Nur ab dort zählt der Ausgleich auf genau 50:50, und bei
- * t3 nehmen nur Anfragen ab diesem Tag teil. Für t3 muss `AB_T3_AN` in src/lib/abTest.ts mitgehen (Test abTests.test.ts).
+ * Beim Einschalten `seit` auf den Tag des Starts setzen: Ab dort zählt der Ausgleich auf genau 50:50 und die Tagesansicht
+ * (/admin/tests, lib/ab-auswertung.ts); entschieden wird nach vollen Tagen danach. Bei t3 darf eine Uhrzeit dabeistehen: Es
+ * nehmen nur Anfragen ab dann teil, frühere Kunden haben den alten Satz schon gesehen. Für t3 muss `AB_T3_AN` in src/lib/abTest.ts mitgehen (Test abTests.test.ts).
  *
  * `?t1=neu`, `?t2=neu` (oder `=alt`) zeigen eine Fassung gezielt, auch bei `aus`; gezählt wird das in beiden
  * Tests des Rechners als `test`, im Portal (`?t3=`) gar nicht.
@@ -22,9 +23,9 @@ export type TestId = 't1' | 't2' | 't3';
 export type TestStand = { readonly phase: Phase; readonly seit: string };
 
 export const AB_TESTS: Record<TestId, TestStand> = {
-  t1: { phase: 'aus', seit: '2027-01-19' },
-  t2: { phase: 'aus', seit: '2027-01-19' },
-  t3: { phase: 'aus', seit: '2027-01-19' },
+  t1: { phase: 'laeuft', seit: '2026-12-31' },
+  t2: { phase: 'laeuft', seit: '2026-12-31' },
+  t3: { phase: 'laeuft', seit: '2026-12-31T12:00:00+01:00' },
 };
 
 /** Neue Fassungen, Wortlaut von Martin freigegeben am 31.12.2026. Die alten stehen an ihrer Stelle (KNOPF_ANGEBOT, KONTAKT_FERTIG). */

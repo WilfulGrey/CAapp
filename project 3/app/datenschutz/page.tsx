@@ -78,6 +78,10 @@ export default function DatenschutzPage() {
             <p className="text-gray-700 leading-relaxed mb-4">
               <strong className="text-gray-900">Herkunft Ihrer Anfrage:</strong> Wenn Sie von primundus.de in den Kostenrechner wechseln, geben wir zwei Angaben mit: die erste Seite, die Sie bei uns aufgerufen haben, und die Art der Seite, von der Sie kamen, zum Beispiel Google, eine Anzeige, eine andere Suchmaschine, ein KI-Assistent oder kein Verweis. Die genaue Adresse der Seite, von der Sie kamen, speichern wir nicht. Die beiden Angaben stehen in der Adresse des Kostenrechners und damit auch in Ihrem Browserverlauf. Haben Sie der Statistik zugestimmt, merkt sich Ihr Browser die Angaben außerdem, bis Sie den Tab schließen. Senden Sie im Kostenrechner eine Anfrage ab, speichern wir beide Angaben zusammen mit Ihrer Anfrage und löschen sie mit ihr. So sehen wir, welche Seiten zu Anfragen führen. Rechtsgrundlage ist unser berechtigtes Interesse (Art. 6 Abs. 1 lit. f DSGVO). Sie können jederzeit widersprechen, zum Beispiel per E-Mail an info@primundus.de.
             </p>
+            {/* 31.12.2026, Martin: „Datenschutzerklärung, ja, kannst du den Text reinmachen“ (Registry #232). */}
+            <p className="text-gray-700 leading-relaxed mb-4">
+              <strong className="text-gray-900">Vergleich zweier Fassungen:</strong> Wir prüfen, welche Texte im Kostenrechner und im Kundenportal besser verständlich sind. Dafür zeigen wir einem Teil der Besucher eine geänderte Fassung, zum Beispiel einen anderen Text auf einem Knopf. Wer welche Fassung sieht, entscheidet unser Server nach Zufall und nach Anzahl. Preise und Leistungen sind in beiden Fassungen gleich. Im Kostenrechner zählen wir nur, wie oft eine Fassung angesehen und genutzt wurde, ohne Cookie und ohne Kennung; auf Ihrem Gerät speichern wir dafür nichts. Senden Sie eine Anfrage ab, speichern wir zusammen mit Ihrer Anfrage, welche Fassung Ihnen im Kostenrechner und im Kundenportal zugeteilt war, und löschen diese Angabe mit ihr. Rechtsgrundlage ist unser berechtigtes Interesse an verständlichen Seiten (Art. 6 Abs. 1 lit. f DSGVO). Sie können jederzeit widersprechen, zum Beispiel per E-Mail an info@primundus.de.
+            </p>
           </section>
 
           <section>
@@ -234,7 +238,7 @@ export default function DatenschutzPage() {
           <section>
             <h2 className="text-2xl font-bold mb-4 text-gray-900">10. Aktualität und Änderung dieser Datenschutzerklärung</h2>
             <p className="text-gray-700 leading-relaxed">
-              Diese Datenschutzerklärung ist aktuell gültig und hat den Stand Oktober 2026.
+              Diese Datenschutzerklärung ist aktuell gültig und hat den Stand Dezember 2026.
               Durch die Weiterentwicklung unserer Website oder aufgrund geänderter gesetzlicher
               Vorgaben kann es notwendig werden, diese Datenschutzerklärung zu ändern.
             </p>

@@ -19,13 +19,16 @@ const neustart = () => { delete (globalThis as { __abAusgleich?: unknown }).__ab
 /** Kleiner Generator statt Math.random, damit ein Lauf immer gleich ausgeht. */
 const wuerfel = (saat: number) => () => { saat = (saat * 1103515245 + 12345) % 2147483648; return saat / 2147483648; };
 
-beforeEach(() => { neustart(); vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', ''); vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', ''); });
+// Die Tests unten legen den Schalter selbst um, unabhängig vom Stand im Code.
+beforeEach(() => { neustart(); phase('aus', 't1', 't2', 't3'); vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', ''); vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', ''); });
 afterEach(() => { Object.assign(AB_TESTS, structuredClone(URSPRUNG)); vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('Schalter', () => {
-  it('im Code sind alle drei Tests aus, das Portal passt dazu', () => {
-    expect(Object.values(AB_TESTS).map((t) => t.phase)).toEqual(['aus', 'aus', 'aus']);
-    expect(AB_T3_AN).toBe(AB_TESTS.t3.phase !== 'aus');
+  it('im Code laufen alle drei Tests, das Portal passt dazu', () => {
+    expect(Object.values(URSPRUNG).map((t) => t.phase)).toEqual(['laeuft', 'laeuft', 'laeuft']);
+    expect(AB_T3_AN).toBe(URSPRUNG.t3.phase !== 'aus');
+    // Die Strichliste kennt nur Tage; eine Uhrzeit darf nur beim Portal stehen.
+    for (const t of ['t1', 't2'] as const) expect(URSPRUNG[t].seit).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
   it('aus: jeder sieht die alte Fassung, niemand ist im Test', () => {
     for (let i = 0; i < 50; i++) expect(seite()).toEqual(OHNE_TEST);
@@ -201,6 +204,7 @@ describe('Kundenportal: feste Hälfte je Kunde', () => {
     for (const id of ['fremd', 'test', 'intern', 'frueher', 'fertig', 'abgelaufen']) expect(await abFuerKunde(`tok-${id}`, db, LAEUFT), id).toEqual({ los: null, zeigt: 'alt' });
     expect(zeilen).toEqual([]);
     expect(seitZeitpunkt('2027-01-19')).toBe('2027-01-18T23:00:00.000Z');
+    expect(seitZeitpunkt('2026-12-31T12:00:00+01:00')).toBe('2026-12-31T11:00:00.000Z');
   });
   it('wer schon eine Hälfte hat, behält sie auch nach dem Speichern und mit abgelaufenem Link', async () => {
     const { db, zeilen } = attrappe([kunde('1', { patient_form_at: '2027-01-21T10:00:00Z' }), kunde('2', { token_expires_at: '2020-01-01T00:00:00Z' })]);
@@ -255,7 +259,7 @@ describe('Kundenportal: Frage an den Server', () => {
   });
   it('ausgeschaltet: sofort der alte Satz, keine Frage an den Server; eingeschaltet: erst Platz halten, dann die Hälfte', async () => {
     const f = vi.fn(async () => new Response('{"zeigt":"neu"}')); vi.stubGlobal('fetch', f);
-    expect(renderHook(() => useSatzFassung('tok')).result.current).toBe('alt');
+    expect(renderHook(() => useSatzFassung('tok', false)).result.current).toBe('alt');
     expect(renderHook(() => useSatzFassung(null, true)).result.current).toBe('alt'); // Vorschau und fehlender Link
     expect(f).not.toHaveBeenCalled();
     const { result } = renderHook(() => useSatzFassung('tok', true));

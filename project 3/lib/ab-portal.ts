@@ -28,8 +28,8 @@ export type AbDatenbank = {
   schreibe(leadId: string, haelfte: Haelfte): Promise<void>;
 };
 
-/** Beginn des ersten Tages; die Tests starten im Winter, deshalb fest +01:00. */
-export const seitZeitpunkt = (seit: string) => new Date(`${seit}T00:00:00+01:00`).toISOString();
+/** Beginn des Tages, oder der genaue Zeitpunkt, wenn einer dabeisteht. Die Tests starten im Winter, deshalb fest +01:00. */
+export const seitZeitpunkt = (seit: string) => new Date(seit.includes('T') ? seit : `${seit}T00:00:00+01:00`).toISOString();
 
 /** Neue Hälfte für einen Kunden, der noch keine hat. */
 async function vergib(leadId: string, seit: string, db: AbDatenbank, zufall: () => number): Promise<Haelfte | null> {

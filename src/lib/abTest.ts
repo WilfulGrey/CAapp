@@ -1,14 +1,14 @@
 /**
  * A/B-Test im Kundenportal (t3, Registry #232): Satz über den Pflegekräften, vor dem ersten Speichern.
  *
- * Zugeteilt wird auf dem Server (`project 3/lib/ab-portal.ts`), je Kunde fest. Solange AB_T3_AN aus ist, fragt das Portal
+ * Zugeteilt wird auf dem Server (`project 3/lib/ab-portal.ts`), je Kunde fest. Ist AB_T3_AN aus, fragt das Portal
  * gar nicht nach und zeigt den alten Satz. Der Schalter muss zu AB_TESTS.t3 in `project 3/lib/ab-tests.ts` passen (Test
  * abTests.test.ts). `?t3=neu` oder `?t3=alt` zeigt eine Fassung gezielt, ohne Frage an den Server und ohne Zählung.
  */
 import { useEffect, useState } from 'react';
 import { KOSTENRECHNER_URL } from './leadEvents';
 
-export const AB_T3_AN: boolean = false;
+export const AB_T3_AN: boolean = true;
 /** Neue Fassung, Wortlaut von Martin freigegeben am 31.12.2026. Die alte ist LISTE_ZEILE in EinstiegMinimal.tsx. */
 export const LISTE_ZEILE_NEU = 'Diese Pflegekräfte passen zu Ihrer Anfrage. Damit sie sich bei Ihnen bewerben können, ergänzen Sie bitte noch Ihre Angaben.';
 /** So lange bleibt der Platz des Satzes höchstens leer. Danach steht der alte Satz und springt nicht mehr um. */

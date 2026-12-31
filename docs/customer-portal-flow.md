@@ -333,7 +333,8 @@ Telefon-Schritt NICHT (kein Resync-Feld); das Panel liest ohnehin `customer_cont
 ### A/B-Tests (Registry #227, #232)
 
 Drei Tests, je Seite einer, je Test genau eine Textänderung. Schalter: `AB_TESTS` in `project 3/lib/ab-tests.ts`, je Test
-`aus` (Stand im Code), `leerlauf` (zuteilen und zählen, alle sehen die alte Fassung) oder `laeuft`.
+`aus`, `leerlauf` (zuteilen und zählen, alle sehen die alte Fassung) oder `laeuft` (Stand im Code, seit 31.12.2026). Zahlen und
+Entscheidung je Tag stehen im Admin unter „Mehr“ → „Tests“ (`/admin/tests`), die Regeln in `project 3/lib/ab-auswertung.ts`.
 
 | Test | Stelle | Zählt als Erfolg | Zuteilung |
 |---|---|---|---|
@@ -355,7 +356,7 @@ folgt, und bekannte Bots; Aufrufe mit `start=1` fehlen nur bei t1.
 **Portal (t3).** `src/lib/abTest.ts` fragt `POST /api/ab-portal` mit dem Token (`project 3/lib/ab-portal.ts`). Die Hälfte steht als
 Ereignis `ab_test_portal` `{test, haelfte}` in `lead_events` und gilt für immer. Es nimmt teil, wer ab `seit` angefragt hat, noch nie
 gespeichert hat und kein Testkunde ist. Bis zur Antwort bleibt der Platz des Satzes leer, nach 2,5 Sekunden steht der alte Satz.
-Solange `AB_T3_AN` aus ist, fragt das Portal nicht.
+Ist `AB_T3_AN` aus, fragt das Portal nicht.
 
 **Ansehen:** `?t1=neu`, `?t2=neu`, im Portal `?t3=neu` (auch mit `?preview=patient`), jeweils auch `=alt`. Im Rechner zählt so ein Aufruf in beiden Tests
 als `test`, im Portal gar nicht.
