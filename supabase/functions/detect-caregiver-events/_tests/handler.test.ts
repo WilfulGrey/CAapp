@@ -629,17 +629,19 @@ Deno.test("mapHpToBadge thresholds", () => {
 // "number"`, und die Jahre kamen nie in Mail A und Mail B an (0 von 299 Bewerbungsmails, gemessen 15.11.2026).
 // Jetzt dieselbe Rechnung wie die Zeile im Kundenportal (src/lib/mamamia/badge.ts jahreErfahrung).
 Deno.test("jahreErfahrung: Text aus mamamia, plus Ausland, sonst Einsatztage — wie im Kundenportal", () => {
-  assertEquals(jahreErfahrung({ care_experience: "5" }), 5);
-  assertEquals(jahreErfahrung({ care_experience: "30+" }), 30);
-  assertEquals(jahreErfahrung({ care_experience: "5", care_experience_outside_de: 4 }), 9);
-  assertEquals(jahreErfahrung({ care_experience: null, care_experience_outside_de: 3 }), 3);
-  assertEquals(jahreErfahrung({ care_experience: 7 }), 7, "eine Zahl zählt auch");
+  assertEquals(jahreErfahrung({ care_experience: "5" }, null), 5);
+  assertEquals(jahreErfahrung({ care_experience: "20+" }, null), 20);
+  assertEquals(jahreErfahrung({ care_experience: "19", care_experience_outside_de: 19 }, 59), 25, "höchstens 25");
+  assertEquals(jahreErfahrung({ care_experience: "54" }, null), 0, "ohne Alter nicht prüfbar");
+  assertEquals(jahreErfahrung({ care_experience: "5", care_experience_outside_de: 4 }, null), 9);
+  assertEquals(jahreErfahrung({ care_experience: null, care_experience_outside_de: 3 }, null), 3);
+  assertEquals(jahreErfahrung({ care_experience: 7 }, null), 7, "eine Zahl zählt auch");
   // „0“ ist ein Wert und fällt nicht auf die Einsatztage zurück.
-  assertEquals(jahreErfahrung({ care_experience: "0", hp_total_days: 900 }), 0);
-  assertEquals(jahreErfahrung({ care_experience: "", hp_total_days: 900 }), 2);
-  assertEquals(jahreErfahrung({ care_experience: null, hp_total_days: 100 }), 1, "mindestens 1");
-  assertEquals(jahreErfahrung({ care_experience: null, hp_total_days: null }), 0);
-  assertEquals(jahreErfahrung({ care_experience: "abc" }), 0);
+  assertEquals(jahreErfahrung({ care_experience: "0", hp_total_days: 900 }, null), 0);
+  assertEquals(jahreErfahrung({ care_experience: "", hp_total_days: 900 }, null), 2);
+  assertEquals(jahreErfahrung({ care_experience: null, hp_total_days: 100 }, null), 1, "mindestens 1");
+  assertEquals(jahreErfahrung({ care_experience: null, hp_total_days: null }, null), 0);
+  assertEquals(jahreErfahrung({ care_experience: "abc" }, null), 0);
 });
 
 Deno.test("buildCaregiverMetadata: Jahre Erfahrung aus dem Text-Feld landen in den Mail-Daten", () => {

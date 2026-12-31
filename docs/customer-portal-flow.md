@@ -531,7 +531,11 @@ Usunięte: stopień badge jako pierwsze kryterium, lejek „badge ≥ Bewährt"
 `empfehlungNachOben` w mailu) — miejsce 1 to po prostu pierwsza po sortowaniu.
 Lata = `care_experience` + `care_experience_outside_de` (jak SA-Portal
 `experience.js`; proxy czyta to pole we wszystkich czterech zapytaniach o
-opiekunkę), dopiero gdy oba puste — `hp_total_days / 365`. Mail bierze życzenie
+opiekunkę), dopiero gdy oba puste — `hp_total_days / 365`. **Od Registry #233
+(31.12.2026)** wynik przechodzi przez `glaubhafteJahre(lata, wiek)`: najwyżej 25;
+0 (wiersz znika), gdy lata nie pasują do wieku (początek przed 18. rokiem życia)
+albo wieku brak, a lat jest więcej niż 25. Ta sama liczba decyduje o kolejności,
+więc niewiarygodne dane nie stoją już na górze listy. Mail bierze życzenie
 językowe jak portal (`deutschStufeFuerListe` = kopia `resolveDeutschWishLevel`:
 najpierw `customer_caregiver_wish.germany_skill` z mamamii przez `getCustomer`,
 inaczej wartość z kalkulatora; zna `sehr-gut-sa` = level_4).

@@ -28,6 +28,7 @@ import {
   syncAcceptance,
 } from "../_shared/acceptanceSync.ts";
 import { requireEnv } from "../_shared/env.ts";
+import { glaubhafteJahre } from "../_shared/erfahrung.ts";
 // @ts-ignore npm specifier (jak w daily-analytics-report)
 import nodemailer from "npm:nodemailer@6.9.10";
 import {
@@ -1910,9 +1911,10 @@ async function fireBridgeEvent(
  *  nicht aus src/ importieren; dieselbe Kopie steht in send-scheduled-emails/empfehlung.ts `jahreVon`):
  *  `care_experience` (in Deutschland, Text wie „5“ oder „30+“) PLUS `care_experience_outside_de` (Zahl). Trägt keins der
  *  beiden Felder einen Wert, zählen die Einsatztage `hp_total_days` / 365 (mindestens 1), sonst 0. „0“ ist ein Wert und
- *  fällt nicht auf die Tage zurück. */
+ *  fällt nicht auf die Tage zurück. Danach greift `glaubhafteJahre` mit dem Alter. */
 export function jahreErfahrung(
   cg: { care_experience?: string | number | null; care_experience_outside_de?: number | null; hp_total_days?: number | null },
+  alter: number | null,
 ): number {
   const roh = cg.care_experience;
   const inDe = typeof roh === "number" && Number.isFinite(roh)
@@ -1922,9 +1924,9 @@ export function jahreErfahrung(
     ? cg.care_experience_outside_de
     : null;
   if (inDe !== null || ausland !== null) {
-    return Math.max(0, (inDe !== null ? parseInt(inDe, 10) || 0 : 0) + Math.max(0, ausland ?? 0));
+    return glaubhafteJahre((inDe !== null ? parseInt(inDe, 10) || 0 : 0) + Math.max(0, ausland ?? 0), alter);
   }
-  return cg.hp_total_days ? Math.max(1, Math.floor(cg.hp_total_days / 365)) : 0;
+  return cg.hp_total_days ? glaubhafteJahre(Math.max(1, Math.floor(cg.hp_total_days / 365)), alter) : 0;
 }
 
 export function buildCaregiverMetadata(
@@ -1945,7 +1947,11 @@ export function buildCaregiverMetadata(
   if (badge) meta.caregiver_badge_level = badge;
 
   // Dieselbe Zahl wie auf der Zeile im Kundenportal („N Jahre Erfahrung“, Registry #195).
-  const jahre = jahreErfahrung(caregiver);
+  const jahrgang = caregiver.year_of_birth;
+  const jahre = jahreErfahrung(
+    caregiver,
+    typeof jahrgang === "number" && jahrgang > 1900 ? new Date().getFullYear() - jahrgang : null,
+  );
   if (jahre > 0) meta.caregiver_years_experience = jahre;
   if (typeof caregiver.hp_total_jobs === "number" && caregiver.hp_total_jobs > 0) {
     meta.caregiver_einsatz_count = caregiver.hp_total_jobs;

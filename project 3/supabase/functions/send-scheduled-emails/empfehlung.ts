@@ -40,7 +40,7 @@
  * Ändert sich dort die Reihenfolge, muss sie hier mit.
  */
 
-import { mAbstand, mKopfKarte, mProfil, mProfilText, mTrenner, type PflegekraftDaten } from "./mailBausteine.ts";
+import { glaubhafteJahre, mAbstand, mKopfKarte, mProfil, mProfilText, mTrenner, type PflegekraftDaten } from "./mailBausteine.ts";
 
 // ─── Formen aus mamamia (nur was wir wirklich lesen) ─────────────────────
 
@@ -193,18 +193,20 @@ export function erfahrungJahre(careExperience: string | null | undefined): numbe
 
 /** Jahre Erfahrung wie auf der Portal-Zeile — Kopie von `jahreErfahrung` (src/lib/mamamia/badge.ts, Registry #166):
  *  `care_experience` plus `care_experience_outside_de` (wie das SA-Portal); trägt keins einen Wert, `hp_total_days` / 365
- *  (mindestens 1), sonst 0. „0" ist ein Wert und fällt NICHT auf die Tage zurück. */
+ *  (mindestens 1), sonst 0. „0" ist ein Wert und fällt NICHT auf die Tage zurück. Danach greift `glaubhafteJahre`. */
 export function jahreVon(
-  cg: { care_experience?: string | null; care_experience_outside_de?: number | null; hp_total_days?: number | null },
+  cg: Pick<MatchCaregiver, "care_experience" | "care_experience_outside_de" | "hp_total_days" | "year_of_birth">,
+  nowYear: number = new Date().getFullYear(),
 ): number {
+  const alter = cg.year_of_birth ? nowYear - cg.year_of_birth : null;
   const inDe = typeof cg.care_experience === "string" && cg.care_experience.length > 0 ? cg.care_experience : null;
   const ausland = typeof cg.care_experience_outside_de === "number" && Number.isFinite(cg.care_experience_outside_de)
     ? cg.care_experience_outside_de
     : null;
   if (inDe !== null || ausland !== null) {
-    return Math.max(0, (inDe !== null ? erfahrungJahre(inDe) : 0) + Math.max(0, ausland ?? 0));
+    return glaubhafteJahre((inDe !== null ? erfahrungJahre(inDe) : 0) + Math.max(0, ausland ?? 0), alter);
   }
-  return cg.hp_total_days ? Math.max(1, Math.floor(cg.hp_total_days / 365)) : 0;
+  return cg.hp_total_days ? glaubhafteJahre(Math.max(1, Math.floor(cg.hp_total_days / 365)), alter) : 0;
 }
 
 // ─── Sprachwunsch — Kopie aus src/lib/mamamia/mappers.ts ─────────────────
@@ -271,7 +273,7 @@ export function rangVergleich(now: Date) {
   return (a: Matching, b: Matching): number => {
     const ap = hasPhoto(a), bp = hasPhoto(b);
     if (ap !== bp) return bp - ap;
-    const aj = jahreVon(a.caregiver), bj = jahreVon(b.caregiver);
+    const aj = jahreVon(a.caregiver, nowYear), bj = jahreVon(b.caregiver, nowYear);
     if (aj !== bj) return bj - aj;
     const ae = a.caregiver.hp_total_jobs ?? 0, be = b.caregiver.hp_total_jobs ?? 0;
     if (ae !== be) return be - ae;
@@ -452,7 +454,7 @@ export function baueEmpfehlung(
   now: Date,
 ): EmpfehlungErgebnis {
   const cg = m.caregiver;
-  const jahre = jahreVon(cg);
+  const jahre = jahreVon(cg, now.getFullYear());
   const einsaetze = cg.hp_total_jobs ?? 0;
   const alter = cg.year_of_birth ? now.getFullYear() - cg.year_of_birth : null;
 

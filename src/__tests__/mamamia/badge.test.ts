@@ -111,20 +111,20 @@ describe('nurseLevel — Labels folgen den Schwellen', () => {
 // Registry #166: dieselbe Zahl für die Zeile („N J. Erfahrung") und für die Reihenfolge.
 describe('jahreErfahrung', () => {
   it('care_experience, sonst hp_total_days / 365 (mindestens 1), „0" fällt nicht zurück', () => {
-    expect(jahreErfahrung({ care_experience: '9', hp_total_days: 4000 })).toBe(9);
-    expect(jahreErfahrung({ care_experience: '', hp_total_days: 800 })).toBe(2);
-    expect(jahreErfahrung({ care_experience: null, hp_total_days: 100 })).toBe(1);
-    expect(jahreErfahrung({ care_experience: '0', hp_total_days: 800 })).toBe(0);
-    expect(jahreErfahrung({ care_experience: 'abc', hp_total_days: 800 })).toBe(0);
-    expect(jahreErfahrung({ care_experience: null, hp_total_days: null })).toBe(0);
+    expect(jahreErfahrung({ care_experience: '9', hp_total_days: 4000 }, null)).toBe(9);
+    expect(jahreErfahrung({ care_experience: '', hp_total_days: 800 }, null)).toBe(2);
+    expect(jahreErfahrung({ care_experience: null, hp_total_days: 100 }, null)).toBe(1);
+    expect(jahreErfahrung({ care_experience: '0', hp_total_days: 800 }, null)).toBe(0);
+    expect(jahreErfahrung({ care_experience: 'abc', hp_total_days: 800 }, null)).toBe(0);
+    expect(jahreErfahrung({ care_experience: null, hp_total_days: null }, null)).toBe(0);
   });
 
   it('Jahre in DE plus außerhalb DE, wie das SA-Portal (experience.js)', () => {
-    expect(jahreErfahrung({ care_experience: '0', care_experience_outside_de: 20 })).toBe(20);
-    expect(jahreErfahrung({ care_experience: null, care_experience_outside_de: 12, hp_total_days: 4000 })).toBe(12);
-    expect(jahreErfahrung({ care_experience: '5', care_experience_outside_de: 3 })).toBe(8);
-    expect(jahreErfahrung({ care_experience: '30+', care_experience_outside_de: null })).toBe(30);
-    expect(jahreErfahrung({ care_experience: null, care_experience_outside_de: 0, hp_total_days: 800 })).toBe(0);
+    expect(jahreErfahrung({ care_experience: '0', care_experience_outside_de: 20 }, null)).toBe(20);
+    expect(jahreErfahrung({ care_experience: null, care_experience_outside_de: 12, hp_total_days: 4000 }, null)).toBe(12);
+    expect(jahreErfahrung({ care_experience: '5', care_experience_outside_de: 3 }, null)).toBe(8);
+    expect(jahreErfahrung({ care_experience: '20+', care_experience_outside_de: null }, null)).toBe(20);
+    expect(jahreErfahrung({ care_experience: null, care_experience_outside_de: 0, hp_total_days: 800 }, null)).toBe(0);
   });
 
   it('gleich der Zahl, die mapCaregiverToNurse auf die Zeile schreibt', () => {
@@ -138,7 +138,7 @@ describe('jahreErfahrung', () => {
         is_active_user: true, hp_total_jobs: 0, hp_total_days, hp_avg_mission_days: 0, avatar: null, avatar_retouched: null,
       } as MamamiaCaregiverRef;
       const nurse = mapCaregiverToNurse(cg, { nowIso: '2026-11-14T00:00:00Z', nowYear: 2026 });
-      expect(nurse.experienceYears).toBe(jahreErfahrung(cg));
+      expect(nurse.experienceYears).toBe(jahreErfahrung(cg, nurse.age));
     }
   });
 });

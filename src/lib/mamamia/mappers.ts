@@ -10,7 +10,7 @@ import type {
   MamamiaCustomerContract,
 } from './types';
 import { STANDARD_NIGHT_OPS_DE } from './patientFormMapper';
-import { jahreErfahrung } from './badge';
+import { computeAge, jahreErfahrung } from './badge';
 
 // Deterministic 20-color palette for avatar fallback (Salead pattern).
 const COLORS = [
@@ -325,19 +325,6 @@ function translateLangLevel(level: string | null | undefined): string {
   return LANG_LEVEL_DE[level] ?? prettifyEnum(level);
 }
 
-function computeAge(birthDate: string | null, yearOfBirth: number | null, nowYear: number): number {
-  if (birthDate) {
-    const d = new Date(birthDate);
-    const now = new Date(`${nowYear}-01-01`);
-    const age = now.getFullYear() - d.getFullYear();
-    return age > 0 ? age : 0;
-  }
-  if (typeof yearOfBirth === 'number' && yearOfBirth > 1900) {
-    return nowYear - yearOfBirth;
-  }
-  return 0;
-}
-
 function formatDisplayName(first: string | null, last: string | null): string {
   const f = (first ?? '').trim();
   const l = (last ?? '').trim();
@@ -416,7 +403,7 @@ export function mapCaregiverToNurse(
   // String: sonst stand auf der Karte „0 J. Erfahrung" (Martin, 13.08.,
   // Prod-Screenshot Ewelina S.). Null Jahre = keine Angabe, wie leer.
   // Rechnung in `jahreErfahrung` (badge.ts), dieselbe wie für die Reihenfolge (Registry #166).
-  const jahre = jahreErfahrung(cg);
+  const jahre = jahreErfahrung(cg, age);
   const experienceYears = jahre > 0 ? String(jahre) : '';
   const experience = experienceYears ? `${experienceYears} J. Erfahrung` : '—';
 

@@ -212,10 +212,27 @@ export function mKraftFoto(foto: string | null | undefined, name: string, m: Kra
   return `<!--[if mso]><img ${bild} style="display:block;border:0;" /><![endif]--><!--[if !mso]><!--><img${klasse} ${bild} height="${m.hoehe}" style="display:block;width:${m.breite}px;height:${m.hoehe}px;border-radius:${m.ecken}px;border:0;background-color:#F2F1EE;object-fit:cover;object-position:center 20%;box-shadow:0 0 0 1px ${F.line};-ms-interpolation-mode:bicubic;outline:none;" /><!--<![endif]-->`;
 }
 
-/** „12 Jahre Erfahrung“ und „Deutsch Gut“, wortgleich zu `zeilenFakten` im Portal; fehlende Angaben entfallen. */
-export function mKraftFakten(pk: Pick<PflegekraftDaten, 'jahre' | 'deutsch'>): string[] {
+/** Mehr als 25 Jahre Erfahrung liest kein Kunde (Martin, 31.12.2026: „nie … mehr als 25 Jahre“, „plausibel zum Alter“). */
+export const JAHRE_HOECHSTENS = 25;
+
+/** Was ein Kunde als Jahre Erfahrung sieht (Registry #233). Die Angabe ist Selbstauskunft und wird bei mamamia nicht geprüft:
+ *  - passt sie nicht zum Alter (Beginn vor 18), ist sie falsch → 0, die Zeile entfällt; wir raten keine andere Zahl;
+ *  - ohne brauchbares Alter ist mehr als 25 nicht prüfbar → ebenfalls 0;
+ *  - sonst höchstens 25.
+ *  Gleiche Regel in badge.ts, _shared/erfahrung.ts, mailBausteine.ts und mail-bausteine.ts; `glaubhafteJahre.test.ts` vergleicht sie. */
+export function glaubhafteJahre(jahre: number | null | undefined, alter: number | null | undefined): number {
+  const j = typeof jahre === 'number' && Number.isFinite(jahre) ? jahre : 0;
+  if (j <= 0) return 0;
+  const a = typeof alter === 'number' && alter >= 18 && alter < 100 ? alter : null;
+  if (a === null ? j > JAHRE_HOECHSTENS : j > a - 18) return 0;
+  return Math.min(j, JAHRE_HOECHSTENS);
+}
+
+/** „12 Jahre Erfahrung“ und „Deutsch Gut“, wortgleich zu `zeilenFakten` im Portal; fehlende Angaben entfallen.
+ *  Die Jahre laufen auch hier durch `glaubhafteJahre`: wartende Mails tragen noch die ungeprüfte Zahl. */
+export function mKraftFakten(pk: Pick<PflegekraftDaten, 'jahre' | 'deutsch' | 'alter'>): string[] {
   const teile: string[] = [];
-  const j = pk.jahre ?? 0;
+  const j = glaubhafteJahre(pk.jahre, pk.alter);
   if (j > 0) teile.push(j === 1 ? '1 Jahr Erfahrung' : `${j} Jahre Erfahrung`);
   const d = (pk.deutsch ?? '').trim();
   if (d && d !== '—') teile.push(`Deutsch ${d}`);
