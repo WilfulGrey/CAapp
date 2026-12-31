@@ -58,10 +58,30 @@ export const PLAN: Record<Seite, Plan> = {
     ],
   },
 };
+/**
+ * MESSLATTE: was die drei Seiten VOR dem ersten Test geschafft haben (Martin 31.12.2026: „Durchschnittswert und Bestwert, soll
+ * immer verankert bleiben, damit wir auch da eine Referenz haben für die 3 Seiten“). Feste Werte in Prozent, NIE ANPASSEN, auch nicht
+ * nach einem gewonnenen Test. `schnitt` = 14.11. bis 30.12.2026 (seitdem steht das Portal in der heutigen Form), `best` = die
+ * besten Tage am Stück seit September, so viele wie der Test der Seite dauert (7, 14, 28).
+ *
+ * Gezählt je 100 Google-Besucher (nur dort liegt auch der frühere Nenner sauber vor), im Portal je 100 eigene neue Kunden mit
+ * 7 Tagen Zeit. Startseite = jeder Weg in die Fragen (`schritt_1`): Einen Zähler nur für den roten Knopf gibt es erst seit dem
+ * 31.12.2026, sein Wert liegt tiefer und darf nicht gegen diese Messlatte gehalten werden. Dafür gibt es `jetztWert`.
+ */
+export type Messlatte = { was: string; schnitt: number; schnittWann: string; best: number; bestWann: string };
+const SCHNITT_WANN = '14.11.–30.12.';
+export const MESSLATTE: Record<Seite, Messlatte> = {
+  start: { was: 'öffnen die Fragen (jeder Knopf)', schnitt: 40.5, schnittWann: SCHNITT_WANN, best: 50.7, bestWann: '17.–23.10.' },
+  kontakt: { was: 'schicken die Anfrage ab', schnitt: 22.3, schnittWann: SCHNITT_WANN, best: 25.7, bestWann: '16.–29.11.' },
+  portal: { was: 'füllen das Profil aus', schnitt: 45.4, schnittWann: SCHNITT_WANN, best: 47.6, bestWann: '12.11.–9.12.' },
+};
+/** So viele Besucher oder Kunden braucht es, bevor „Jetzt“ eine Zahl zeigt. */
+const JETZT_AB: Record<Seite, number> = { start: 100, kontakt: 50, portal: 20 };
+
 export const TEST_DER_SEITE = { start: 't1', kontakt: 't2', portal: 't3' } as const;
 
-export type ZaehlerZeile = { tag: string; stunde: number; ereignis: string; variante: string; anzahl: number };
-export type ALead = WLead & { id: string; created_at: string };
+export type ZaehlerZeile = { tag: string; stunde: number; ereignis: string; variante: string; quelle?: string; anzahl: number };
+export type ALead = WLead & { id: string; created_at: string; utm_source?: string | null; gclid?: string | null; gbraid?: string | null; wbraid?: string | null };
 export type AEreignis = { lead_id: string | null; event_type: string; created_at: string; metadata: Record<string, unknown> | null };
 /** Ein Strich: an diesem Tag, in dieser Hälfte, an dieser Stelle von `Zahlen`. */
 export type Strich = { tag: string; haelfte: Haelfte; stelle: number; anzahl: number };
@@ -97,6 +117,19 @@ function anfragen(leads: ALead[], ereignisse: AEreignis[], haelfteAus: (e: AErei
   ]);
 }
 
+/** Kunden im Portal-Test: Zeit und Hälfte der ersten Zuteilung. */
+function portalKunden(leads: ALead[], ereignisse: AEreignis[], seit: string) {
+  const echt = new Set(leads.filter(istEchterLead).map((l) => l.id));
+  const wer = new Map<string, { zeit: string; haelfte: Haelfte }>();
+  for (const e of ereignisse) {
+    const h = e.metadata?.haelfte;
+    if (e.event_type !== PORTAL_EREIGNIS || !e.lead_id || !echt.has(e.lead_id) || e.created_at < seit || (h !== 'alt' && h !== 'neu')) continue;
+    const bisher = wer.get(e.lead_id);
+    if (!bisher || e.created_at < bisher.zeit) wer.set(e.lead_id, { zeit: e.created_at, haelfte: h });
+  }
+  return wer;
+}
+
 const RECHNER_ZAEHLER = {
   start: { seite_gesehen: 0, startknopf_geklickt: 1 },
   kontakt: { kontaktseite_gesehen: 0, kontaktseite_angefangen: 1 },
@@ -117,14 +150,7 @@ export function striche(seite: Seite, zaehler: ZaehlerZeile[], leads: ALead[], e
       ...anfragen(leads, ereignisse, (e) => arm(e.metadata?.[feld], test), seit, 2),
     ];
   }
-  const echt = new Set(leads.filter(istEchterLead).map((l) => l.id));
-  const wer = new Map<string, { zeit: string; haelfte: Haelfte }>();
-  for (const e of ereignisse) {
-    const h = e.metadata?.haelfte;
-    if (e.event_type !== PORTAL_EREIGNIS || !e.lead_id || !echt.has(e.lead_id) || e.created_at < seit || (h !== 'alt' && h !== 'neu')) continue;
-    const bisher = wer.get(e.lead_id);
-    if (!bisher || e.created_at < bisher.zeit) wer.set(e.lead_id, { zeit: e.created_at, haelfte: h });
-  }
+  const wer = portalKunden(leads, ereignisse, seit);
   const ab = new Map(Array.from(wer, ([id, w]) => [id, w.zeit] as const));
   // Angefangen = erste Antwort gewählt oder eine Seite weiter; bloßes Berühren beim Scrollen zählt nicht.
   const angefangen = erste(ereignisse, ab, (e) => GESPEICHERT(e)
@@ -133,6 +159,31 @@ export function striche(seite: Seite, zaehler: ZaehlerZeile[], leads: ALead[], e
   const fertig = erste(ereignisse, ab, GESPEICHERT);
   return Array.from(wer).flatMap(([id, w]) => [w.zeit, angefangen.get(id), fertig.get(id)]
     .flatMap((zeit, stelle) => (zeit ? [{ tag: berlinTag(zeit), haelfte: w.haelfte, stelle, anzahl: 1 }] : [])));
+}
+
+const WOCHE_MS = 7 * 86400_000;
+const vonGoogle = (l: ALead) => String(l.utm_source ?? '').toLowerCase() === 'google' || Boolean(l.gclid || l.gbraid || l.wbraid);
+
+/** Der Wert von heute, gezählt wie die MESSLATTE: beide Hälften zusammen seit dem Start des Tests, in Prozent. null = noch zu wenige. */
+export function jetztWert(seite: Seite, zaehler: ZaehlerZeile[], leads: ALead[], ereignisse: AEreignis[], jetzt: Date, stand: { seit: string } = AB_TESTS[TEST_DER_SEITE[seite]]): number | null {
+  const test = TEST_DER_SEITE[seite];
+  const seit = seitZeitpunkt(stand.seit).slice(0, 19);
+  const google = (ereignis: string) => zaehler.filter((z) => z.ereignis === ereignis && z.quelle === 'google' && arm(z.variante, test) && z.tag >= stand.seit.slice(0, 10))
+    .reduce((n, z) => n + (Number(z.anzahl) || 0), 0);
+  let basis: number, treffer: number;
+  if (seite === 'start') {
+    [basis, treffer] = [google('seite_gesehen'), google('schritt_1')];
+  } else if (seite === 'kontakt') {
+    basis = google('kontaktseite_gesehen');
+    treffer = anfragen(leads.filter(vonGoogle), ereignisse, (e) => arm(e.metadata?.test_arm_kontakt, test), seit, 0).filter((s) => s.stelle === 0).length;
+  } else {
+    // Nur wer seine 7 Tage hatte, sonst drückten die Kunden von heute den Wert.
+    const reif = Array.from(portalKunden(leads, ereignisse, seit)).filter(([, w]) => jetzt.getTime() - Date.parse(w.zeit) >= WOCHE_MS);
+    const fertig = erste(ereignisse, new Map(reif.map(([id, w]) => [id, w.zeit])), GESPEICHERT);
+    basis = reif.length;
+    treffer = reif.filter(([id, w]) => fertig.has(id) && Date.parse(fertig.get(id)!) - Date.parse(w.zeit) <= WOCHE_MS).length;
+  }
+  return basis >= JETZT_AB[seite] ? (treffer / basis) * 100 : null;
 }
 
 /** Stand am Ende jedes Tages von `von` bis `bis`. */

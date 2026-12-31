@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { AB_TESTS } from '@/lib/ab-tests';
 import { PORTAL_EREIGNIS } from '@/lib/ab-portal';
 import {
-  jeTag, PLAN, SEPTEMBER, septemberTest, striche, TEST_DER_SEITE, verlauf,
+  jetztWert, jeTag, MESSLATTE, PLAN, SEPTEMBER, septemberTest, striche, TEST_DER_SEITE, verlauf,
   type AEreignis, type ALead, type Seite, type ZaehlerZeile,
 } from '@/lib/ab-auswertung';
 import { FRUEHER, NAECHSTE, OHNE_TEST_GEAENDERT } from '@/lib/ab-verlauf';
@@ -25,7 +25,7 @@ async function alle<T>(abruf: Abruf<T>): Promise<T[]> {
   }
 }
 
-const RECHNER = ['seite_gesehen', 'startknopf_geklickt', 'kontaktseite_gesehen', 'kontaktseite_angefangen'];
+const RECHNER = ['seite_gesehen', 'startknopf_geklickt', 'kontaktseite_gesehen', 'kontaktseite_angefangen', 'schritt_1'];
 const EREIGNISSE = ['kontakt_variante', PORTAL_EREIGNIS, 'feld_gewaehlt', 'patient_form_step', 'patient_data_saved'];
 
 export async function GET() {
@@ -38,12 +38,12 @@ export async function GET() {
   });
 
   const zaehler = (von: string, bis: string, ereignisse: string[], varianten: string[]) => alle<ZaehlerZeile>((a, b) => db.from('wizard_zaehler')
-    .select('tag, stunde, ereignis, variante, anzahl').gte('tag', von).lte('tag', bis).in('ereignis', ereignisse).in('variante', varianten)
+    .select('tag, stunde, ereignis, variante, quelle, anzahl').gte('tag', von).lte('tag', bis).in('ereignis', ereignisse).in('variante', varianten)
     .order('tag').order('stunde').order('ereignis').order('variante').order('quelle').range(a, b));
   /** Kunden aus dem Zeitraum und ihre Ereignisse; alle Tests zählen nur neue Kunden, ältere braucht es deshalb nicht. */
   const kunden = async (von: string, vor: string | null, arten: string[]) => {
     const leads = await alle<ALead>((a, b) => {
-      const q = db.from('leads').select('id, source, status, ist_test, email, vorname, nachname, created_at').gte('created_at', von);
+      const q = db.from('leads').select('id, source, status, ist_test, email, vorname, nachname, created_at, utm_source, gclid, gbraid, wbraid').gte('created_at', von);
       return (vor ? q.lt('created_at', vor) : q).order('id').range(a, b);
     });
     const packen = Array.from({ length: Math.ceil(leads.length / 100) }, (_, i) => leads.slice(i * 100, i * 100 + 100).map((l) => l.id));
@@ -66,7 +66,7 @@ export async function GET() {
       const { stufen, ...plan } = PLAN[seite];
       const stand = AB_TESTS[TEST_DER_SEITE[seite]];
       const tage = jeTag(striche(seite, z, k.leads, k.ereignisse), plan.werte.length, stand.seit.slice(0, 10), heute);
-      return [seite, { ...plan, phase: stand.phase, ...verlauf(PLAN[seite], tage, heute), naechste: NAECHSTE[seite], ohneTest: OHNE_TEST_GEAENDERT[seite],
+      return [seite, { ...plan, phase: stand.phase, ...verlauf(PLAN[seite], tage, heute), messlatte: { ...MESSLATTE[seite], jetzt: jetztWert(seite, z, k.leads, k.ereignisse, jetzt) }, naechste: NAECHSTE[seite], ohneTest: OHNE_TEST_GEAENDERT[seite],
         frueher: FRUEHER[seite].map((f) => ({ ...f, tage: f.schluessel === 'stufen' ? septemberTest(zSept, kSept.leads, kSept.ereignisse) : null })) }];
     }));
     return NextResponse.json({ stand: jetzt.toISOString(), heute, tests }, { headers: { 'Cache-Control': 'no-store' } });
