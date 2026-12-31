@@ -332,7 +332,7 @@ Telefon-Schritt NICHT (kein Resync-Feld); das Panel liest ohnehin `customer_cont
 
 ### A/B-Tests (Registry #227, #232, #236)
 
-Drei Tests, je Seite einer, je Test genau eine Textänderung. Schalter: `AB_TESTS` in `project 3/lib/ab-tests.ts`, je Test
+Drei Tests, je Seite einer: t1 und t2 ändern genau einen Text, t3 vergleicht zwei ganze Fassungen. Schalter: `AB_TESTS` in `project 3/lib/ab-tests.ts`, je Test
 `aus`, `leerlauf` (zuteilen und zählen, alle sehen die alte Fassung) oder `laeuft` (Stand im Code, seit 31.12.2026). Zahlen und
 Entscheidung je Tag stehen im Admin unter „Mehr“ → „Tests“ (`/admin/tests`), die Regeln in `project 3/lib/ab-auswertung.ts`.
 
@@ -361,7 +361,7 @@ Ist `AB_T3_AN` aus, fragt das Portal nicht.
 Die neue Fassung (`PassendeListe.tsx`, `PassendZeile.tsx`) zeigt über den Pflegekräften Erklärung und Knopf „Bewerbungen erhalten“,
 zuerst drei Pflegekräfte (weitere je fünf) und je Zeile „100 % passend“ mit den Angaben aus dem Rechner (`passtAngaben` in
 `src/lib/passtZuIhnen.ts`). „100 %“ steht nur, wenn mamamia `percentage_match` 100 meldet und das Profil der Mobilität des Kunden
-nicht widerspricht. Beim Laden steht alles außer den Zeilen schon da, damit das Formular nicht verrutscht. Die Knöpfe melden
+nicht widerspricht; ist das Profil nicht zu laden, steht dort „Passend“ ohne die Mobilität. Beim Laden steht alles außer den Zeilen schon da, damit das Formular nicht verrutscht. Die Knöpfe melden
 `zur_pflegesituation` mit `oben`, `hauptknopf` und `schritte`.
 
 **Ansehen:** `?t1=neu`, `?t2=neu`, im Portal `?t3=neu` (auch mit `?preview=patient`), jeweils auch `=alt`. Im Rechner zählt so ein Aufruf in beiden Tests

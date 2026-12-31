@@ -2200,7 +2200,8 @@ const CustomerPortalPage: FC = () => {
     if (!ziel) return;
     // Rückbau (Registry #122): Das Formular steht UNTER den Pflegekräften. Erst springen, wenn die Liste steht (oder
     // mamamia hakt) — sonst schieben die nachgeladenen Karten das Formular nach dem Sprung um ca. 1.000 px nach unten.
-    if (rueckbau && listeLaedt && !mmMatchingsError) return;
+    // Bis der A/B-Test antwortet (Registry #236, höchstens 2,5 s), stehen dort ebenfalls nur Platzhalter.
+    if (rueckbau && ((listeLaedt && !mmMatchingsError) || portalFassung === 'wartet')) return;
     anfragenErledigtRef.current = true;
     // Kompakt-Einstieg: Formular im Hinweis öffnen und EINMAL ohne Animation zum Hinweis. Er steht über
     // den Zeilen, spät geladene Zeilen schieben ihn also nicht mehr weg.
@@ -2214,7 +2215,7 @@ const CustomerPortalPage: FC = () => {
       else ziel.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lead, mmCustomer, mmReady, hasPending, schonAbgesendet, sucheLaeuft, pendingApps.length, listeLaedt]);
+  }, [lead, mmCustomer, mmReady, hasPending, schonAbgesendet, sucheLaeuft, pendingApps.length, listeLaedt, portalFassung]);
 
   // Registry #145: Pflegekraft vormerken (je Token im localStorage) und das Fenster „{Name} einladen" öffnen. Erneutes
   // Tippen öffnet nur das Fenster. Messpunkt `einladung_vorgemerkt` einmal je Pflegekraft, ohne Namen.

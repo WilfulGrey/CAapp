@@ -39,7 +39,7 @@ beforeEach(() => { erste += 100; localStorage.clear(); _resetCache(); rechner.an
 type Meldung = { event?: string; metadata?: Record<string, unknown> };
 const NAMEN = ['Ada', 'Bea', 'Cora', 'Dana', 'Eva', 'Fina', 'Gerda', 'Hanna', 'Ines', 'Jana', 'Karla', 'Lena', 'Mira', 'Nora'];
 /** `passung` je Pflegekraft (sonst 100); `mobil`: Mobilitätsstufen in ihrem Profil (sonst keine Angabe). */
-function oeffnen(name: string, antwort: () => Response | Promise<Response>, { passung = {}, mobil = {} }: { passung?: Record<number, number | null>; mobil?: Record<number, string[]> } = {}) {
+function oeffnen(name: string, antwort: () => Response | Promise<Response>, { passung = {}, mobil = {}, profil, adresse = '' }: { passung?: Record<number, number | null>; mobil?: Record<number, string[]>; profil?: (id: number) => unknown; adresse?: string } = {}) {
   const fragen: unknown[] = [], meldungen: Meldung[] = [], ab = erste;
   server.use(
     http.post('https://kostenrechner.primundus.de/api/ab-portal', async ({ request }) => { fragen.push(await request.json()); return antwort(); }),
@@ -52,10 +52,10 @@ function oeffnen(name: string, antwort: () => Response | Promise<Response>, { pa
         ...sampleMatching, id: 20001 + i, percentage_match: i in passung ? passung[i] : 100,
         caregiver: { ...sampleCaregiver, id: ab + i, first_name: vorname, last_name: 'Test', hp_total_jobs: NAMEN.length - i },
       })) } }),
-      getCaregiver: (v?: { id?: number }) => ({ Caregiver: { ...sampleCaregiver, id: v?.id, mobilities: (mobil[(v?.id ?? 0) - ab] ?? []).map((mobility) => ({ mobility })) } }),
+      getCaregiver: (v?: { id?: number }) => profil ? profil(v?.id ?? 0) : ({ Caregiver: { ...sampleCaregiver, id: v?.id, mobilities: (mobil[(v?.id ?? 0) - ab] ?? []).map((mobility) => ({ mobility })) } }),
     } as never }),
   );
-  window.history.replaceState({}, '', `/?token=token-ab-${name}`);
+  window.history.replaceState({}, '', `/?token=token-ab-${name}${adresse}`);
   const { container } = render(<CustomerPortalPage />);
   const q = (s: string) => container.querySelector<HTMLElement>(s);
   const zeilen = () => [...container.querySelectorAll<HTMLElement>('[data-pflegekraft-zeile]')];
@@ -100,6 +100,20 @@ describe('Welche Fassung der Kunde sieht', () => {
     const neuText = document.body.textContent!;
     for (const t of [LISTE_TITEL, LISTE_ZEILE, LISTE_KNOPF, 'So finden Sie die richtige Pflegekraft']) expect(neuText).not.toContain(t);
   }, 25000);
+});
+
+describe('Sprung aus der Mail (goto=anfragen)', () => {
+  it.each(['alt', 'neu'])('wartet auf die Antwort des Tests, damit das Formular danach nicht verrutscht: %s', async (haelfte) => {
+    let los: (r: Response) => void = () => {};
+    (Element.prototype.scrollIntoView as unknown as { mockClear: () => void }).mockClear();
+    const { q, zeilen } = oeffnen(`mail-${haelfte}`, () => new Promise<Response>((r) => { los = r; }), { adresse: '&goto=anfragen' });
+    await waitFor(() => expect(q('[data-platzhalter], #pflegekraefte [aria-busy]')).not.toBeNull(), { timeout: 8000 });
+    await new Promise((r) => setTimeout(r, 600)); // die Liste wäre längst da
+    expect([zeilen().length, gescrollt().includes('patientendaten')]).toEqual([0, false]);
+    los(HttpResponse.json({ zeigt: haelfte }));
+    await waitFor(() => expect(gescrollt()).toContain('patientendaten'), { timeout: 8000 });
+    expect(zeilen()).toHaveLength(haelfte === 'neu' ? 3 : 5);
+  }, 15000);
 });
 
 describe('Neue Fassung: Knöpfe, weitere Pflegekräfte, Vormerken', () => {
@@ -156,10 +170,17 @@ describe('Neue Fassung: „100 % passend“ sagt nur, was stimmt', () => {
     await waitFor(() => expect(document.querySelector('[data-passt] .invisible')).toBeNull());
   }, 15000);
 
+  it('ist das Profil nicht zu laden, steht dort „Passend“ ohne die Mobilität, nie „100 %“', async () => {
+    const { texte, zeilen } = oeffnen('ohneprofil', NEU, { profil: () => ({ Caregiver: null }) });
+    await waitFor(() => expect(zeilen()).toHaveLength(3), { timeout: 8000 });
+    await waitFor(() => expect(new Set(texte())).toEqual(new Set(['Passend2\u00a0Personen, Hilfe\u00a0nachts'])));
+    await waitFor(() => expect(document.querySelector('[data-passt] .invisible')).toBeNull());
+  }, 15000);
+
   it('meldet mamamia weniger als 100 oder nichts, steht dort nur „Passend“', async () => {
     const { texte, zeilen } = oeffnen('wert', NEU, { passung: { 0: 80, 1: null } });
     await waitFor(() => expect(zeilen()).toHaveLength(3), { timeout: 8000 });
-    expect(texte().map((t) => /^100/.test(t!))).toEqual([false, false, true]);
+    await waitFor(() => expect(texte().map((t) => /^100/.test(t!))).toEqual([false, false, true]));
   }, 15000);
 
   it('ohne solche Angaben: „Deutsch wie gewünscht“ nur, wenn der Kunde eine Stufe gewählt hat', async () => {

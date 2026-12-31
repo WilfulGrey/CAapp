@@ -1,6 +1,7 @@
 // Eine Pflegekraft in der neuen Fassung der Liste (A/B-Test t3, Registry #236): wie PflegekraftZeile, dazu das Kästchen
 // „100 % passend“ mit den Angaben des Kunden, zu denen sie passt (Martin 31.12.2026: „wie gut die Pflegekraft passt … ein
 // bisschen prominenter darstellen … so ein Häkchen“).
+import { useEffect, useState } from 'react';
 import { Check, ChevronRight } from 'lucide-react';
 import type { Nurse } from '../../types';
 import { useCaregiver } from '../../lib/mamamia/hooks';
@@ -10,8 +11,10 @@ import { PASSEND_FOTO, PASSEND_ZEILE } from './PassendeListe';
 import { initials, KRAFT_FOTO_BILD, KRAFT_FOTO_INITIALEN } from './shared';
 
 export const PASST_GANZ = '100\u00a0% passend';
-/** Wenn mamamia weniger als 100 meldet oder das Profil der Mobilität des Kunden widerspricht. */
+/** Wenn mamamia weniger als 100 meldet, das Profil der Mobilität des Kunden widerspricht oder nicht zu laden ist. */
 export const PASST = 'Passend';
+/** So lange wartet das Kästchen höchstens auf das Profil; der Aufruf selbst hat kein Zeitlimit. */
+export const PROFIL_WARTEN_MS = 6000;
 
 export interface Passung {
   /** mamamia meldet für diese Pflegekraft `percentage_match` 100. */
@@ -36,9 +39,18 @@ export function PassendZeile({ nurse, vorgemerkt, onNurseClick, passung }: {
   // Welche Mobilität eine Pflegekraft annimmt, steht nur in ihrem Profil. Das Portal lädt es für die ersten Plätze ohnehin vor;
   // bis es da ist, hält das Kästchen den Platz frei. So steht nie kurz „Rollstuhl“ da und verschwindet wieder.
   const mitMobilitaet = passung.bedarf.mobilitaet !== null && passung.bedarf.mobilitaet !== 'mobil';
-  const { data: profil, loading } = useCaregiver(mitMobilitaet ? passung.profilId : null);
-  const wartet = mitMobilitaet && passung.profilId !== null && loading;
-  const { angaben, widerspruch } = passtAngaben(passung.bedarf, profil?.mobilities?.map((m) => m.mobility));
+  const profilId = mitMobilitaet ? passung.profilId : null;
+  const { data: profil, loading } = useCaregiver(profilId);
+  const offen = profilId !== null && !profil;
+  const [zuLange, setZuLange] = useState(false);
+  useEffect(() => {
+    if (!offen) return;
+    const uhr = setTimeout(() => setZuLange(true), PROFIL_WARTEN_MS);
+    return () => clearTimeout(uhr);
+  }, [offen]);
+  const wartet = offen && loading && !zuLange;
+  // Kommt kein Profil (Störung, Anfragelimit), wissen wir nichts über die Mobilität: dann „Passend“ ohne sie, nie „100 %“.
+  const { angaben, widerspruch } = passtAngaben(offen ? { ...passung.bedarf, mobilitaet: null } : passung.bedarf, profil?.mobilities?.map((m) => m.mobility));
   const stufeBekannt = !!nurse.language?.level && nurse.language.level !== '—';
   const zeile = angaben.join(', ') || (passung.deutschGewaehlt && stufeBekannt ? DEUTSCH_PASST : '');
   return (
@@ -72,7 +84,7 @@ export function PassendZeile({ nurse, vorgemerkt, onNurseClick, passung }: {
               <span className={wartet ? 'invisible block' : 'block'}>
                 <span className="flex items-center gap-1.5 text-[16px] font-bold leading-[21px] text-pm-ink">
                   <Check aria-hidden="true" className="h-[17px] w-[17px] flex-none text-pm-green" strokeWidth={3.2} />
-                  {passung.ganz && !widerspruch ? PASST_GANZ : PASST}
+                  {passung.ganz && !widerspruch && !offen ? PASST_GANZ : PASST}
                 </span>
                 {zeile && <span className="mt-0.5 block text-[14.5px] leading-[19px] text-pm-ink max-[374px]:text-[14px]" data-passt-angaben>{zeile}</span>}
               </span>
