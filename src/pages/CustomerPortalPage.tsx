@@ -287,7 +287,7 @@ const PREVIEW_LEAD: Lead = {
   care_start_timing: 'sofort',
   kalkulation: {
     bruttopreis: 3050,
-    eigenanteil: 1621.75,
+    eigenanteil: 1718.75,
     // Items 1:1 wie `berechneZuschüsse` (project 3/lib/calculation.ts) sie für
     // diesen Lead liefert — am 12.08.2026 gegen die Live-`subsidies_config`
     // geprüft. Genau DREI Posten stehen auf `in_kalkulation: true`:
@@ -298,20 +298,20 @@ const PREVIEW_LEAD: Lead = {
     //
     // Werte für diesen Lead (Pflegegrad 4, Brutto 3.050 €):
     //   Pflegegeld PG4      800,00 €/Mon (fix aus subsidies_values)
-    //   Entlastungsbudget   294,92 €/Mon (3.539 €/Jahr ÷ 12)
+    //   Entlastungsbudget   197,92 €/Mon (2.375 €/Jahr ÷ 12, seit 1.1.2027)
     //   Steuervorteil       333,33 €/Mon (min(3.050×12×20 %, 4.000) ÷ 12
     //                                     — die 4.000-€-Deckelung greift)
-    //   Summe 1.428,25 → Eigenanteil 1.621,75 €
+    //   Summe 1.331,25 → Eigenanteil 1.718,75 €
     //
     // Der Mock stand bis 12.08. auf zwei Posten (Pflegegeld 545 €,
     // „Steuerersparnis" 355 €) — das Entlastungsbudget fehlte ganz und die
     // Steuerzahl war frei erfunden. Beim Ändern hier: gegen
     // `berechneZuschüsse` gegenrechnen, nicht schätzen.
     zuschüsse: {
-      gesamt: 1428.25,
+      gesamt: 1331.25,
       items: [
         { name: 'pflegegeld', label: 'Pflegegeld', beschreibung: '', betrag_monatlich: 800, betrag_jaehrlich: 9600, typ: 'monatlich', hinweis: null, in_kalkulation: true },
-        { name: 'entlastungsbudget_neu', label: 'Entlastungsbudget (3.539 Euro/Jahr ab Pflegegrad 2)', beschreibung: '', betrag_monatlich: 294.92, betrag_jaehrlich: 3539, typ: 'jaehrlich', hinweis: 'Bis zu 3.539 €/Jahr (seit 1.7.2025)', in_kalkulation: true },
+        { name: 'entlastungsbudget_neu', label: 'Entlastungsbudget (je nach Pflegegrad 1.100 bis 3.000 Euro/Jahr)', beschreibung: '', betrag_monatlich: 197.92, betrag_jaehrlich: 2375, typ: 'jaehrlich', hinweis: 'Bis zu 2.375 €/Jahr (seit 1.1.2027)', in_kalkulation: true },
         { name: 'steuervorteil', label: 'Steuerliche Absetzbarkeit', beschreibung: '', betrag_monatlich: 333.33, betrag_jaehrlich: 4000, typ: 'jaehrlich', hinweis: 'Max. 4.000 € pro Jahr (= ca. 333 €/Monat). 20% der Kosten, direkt von der Steuerschuld abziehbar.', in_kalkulation: true },
       ],
     },

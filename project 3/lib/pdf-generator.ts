@@ -405,10 +405,10 @@ function addPage2(doc: jsPDF, kalkulation: KalkulationData, leadData?: LeadData)
       y += 4;
       const entlastungsTable = [
         ['Pflegegrad 1', 'kein Anspruch'],
-        ['Pflegegrad 2', '3.539 EUR/Jahr (295 EUR/Monat)'],
-        ['Pflegegrad 3', '3.539 EUR/Jahr (295 EUR/Monat)'],
-        ['Pflegegrad 4', '3.539 EUR/Jahr (295 EUR/Monat)'],
-        ['Pflegegrad 5', '3.539 EUR/Jahr (295 EUR/Monat)'],
+        ['Pflegegrad 2', '1.100 EUR/Jahr (92 EUR/Monat)'],
+        ['Pflegegrad 3', '1.650 EUR/Jahr (138 EUR/Monat)'],
+        ['Pflegegrad 4', '2.375 EUR/Jahr (198 EUR/Monat)'],
+        ['Pflegegrad 5', '3.000 EUR/Jahr (250 EUR/Monat)'],
       ];
 
       entlastungsTable.forEach(([grad, betrag]) => {
