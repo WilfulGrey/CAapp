@@ -7,7 +7,7 @@ description: Deploy current trunk to STAGING — runs Supabase migrations + edge
 
 > **Status:** ACTIVE since 2026-05-26. Staging Supabase = `taggpiwpwthgpcmaiqjw`,
 > Render slots = `caapp-staging` (`srv-d8anbsfavr4c73do33mg`) +
-> `kostenrechner-staging` (`srv-d8anc9b7uimc73ajhdm0`). Branch rename
+> `kostenrechner-staging` (`srv-dc7dms6k1f9s73dfjnpg`). Branch rename
 > `integration/mamamia-onboarding` → `main` deferred — skill works with
 > current branch name. See `docs/staging-environment-plan.md`.
 
@@ -141,7 +141,7 @@ Tell user:
 | `SUPABASE_STAGING_ANON_KEY` | `eyJhbGc...` | Supabase Dashboard → caapp-staging → Settings → API |
 | `RENDER_API_KEY` | `rnd_...` | Render Dashboard → Account → API Keys |
 | `STAGING_CAAPP_SERVICE_ID` | `srv-d8anbsfavr4c73do33mg` | Hardcoded — caapp-staging Render slot |
-| `STAGING_KOSTENRECHNER_SERVICE_ID` | `srv-d8anc9b7uimc73ajhdm0` | Hardcoded — kostenrechner-staging Render slot |
+| `STAGING_KOSTENRECHNER_SERVICE_ID` | `srv-dc7dms6k1f9s73dfjnpg` | Hardcoded — kostenrechner-staging Render slot |
 
 User keeps these in `~/.zshrc` or `direnv` `.envrc`. Never commit to repo
 (refs + service IDs are arguably non-secret but treat as project metadata
