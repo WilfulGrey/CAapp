@@ -139,7 +139,42 @@ export async function onboardWithLeadToken(
     jobId ? { token: leadToken, job_id: jobId } : { token: leadToken },
   );
   if (result.session_token) writeSessionToken(result.session_token);
+  anmeldung = { leadToken, jobId, jobOfferId: result.job_offer_id };
   return result;
+}
+
+// ─── Sitzung erneuern (Registry #208) ─────────────────────────────────────
+// Die Sitzung lebt 24 h. Bleibt die Seite länger offen, antwortet der Proxy
+// 401 — dann melden wir uns EINMAL mit dem Link-Token neu an und wiederholen
+// den Aufruf. Vorher lief das Portal in der Nachlade-Schleife (alle 8 s ein
+// 401, ohne Ende) und „Speichern" schlug fehl.
+
+let anmeldung: { leadToken: string; jobId?: string | null; jobOfferId: number } | null = null;
+let erneuerung: Promise<boolean> | null = null;
+
+/** Naht für Tests: jsdom kann `location.reload` nicht ersetzen. */
+export const seite = { neuLaden: () => window.location.reload() };
+
+/** 401 vom Proxy oder vom Onboard = Sitzung bzw. Link ungültig. */
+export function istSitzungsFehler(e: unknown): boolean {
+  return e instanceof MamamiaError && e.status === 401;
+}
+
+// true = neue Sitzung am selben Job, Aufruf wiederholen. Sonst false; die
+// Seite lädt neu, wenn der Link abgelaufen ist (→ „Neuen Link senden") oder
+// die Sitzung jetzt an einem anderen Job hängt (sonst schriebe die offene
+// Ansicht von Job A auf Job B).
+async function sitzungErneuern(): Promise<boolean> {
+  const alt = anmeldung;
+  if (!alt) return false;
+  try {
+    const neu = await onboardWithLeadToken(alt.leadToken, alt.jobId);
+    if (neu.job_offer_id === alt.jobOfferId) return true;
+  } catch (e) {
+    if (!istSitzungsFehler(e)) return false; // Netz, 429, 500: nichts raten
+  }
+  seite.neuLaden();
+  return false;
 }
 
 // ─── Proxy actions ────────────────────────────────────────────────────────
@@ -176,9 +211,17 @@ export async function callMamamia<T>(
   action: ProxyAction,
   variables: Record<string, unknown> = {},
 ): Promise<T> {
-  const res = await postJson<{ data: T }>(
+  const ruf = () => postJson<{ data: T }>(
     '/functions/v1/mamamia-proxy',
     { action, variables },
   );
-  return res.data;
+  try {
+    return (await ruf()).data;
+  } catch (e) {
+    if (!istSitzungsFehler(e)) throw e;
+    // Eine Anmeldung für alle Aufrufe, die gleichzeitig 401 bekommen.
+    erneuerung ??= sitzungErneuern().finally(() => { erneuerung = null; });
+    if (!(await erneuerung)) throw e;
+    return (await ruf()).data; // genau ein zweiter Versuch
+  }
 }

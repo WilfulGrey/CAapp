@@ -46,7 +46,7 @@ import {
 } from '../lib/mamamia/mappers';
 import { mapPatientFormToUpdateCustomerInput, splitCustomerName } from '../lib/mamamia/patientFormMapper';
 import { customerSalutation } from '../lib/names';
-import { callMamamia, MamamiaError } from '../lib/mamamia/client';
+import { callMamamia, MamamiaError, istSitzungsFehler } from '../lib/mamamia/client';
 import { buildMonthlyBreakdown, formatDeDate } from '../lib/pricing/monthlyBreakdown';
 import {
   type Application,
@@ -1679,7 +1679,8 @@ const CustomerPortalPage: FC = () => {
   // Hintergrund nachladen, bis Mamamia wieder antwortet — der Kunde muss
   // nicht selbst neu laden.
   useEffect(() => {
-    if (!mmReady || !mmMatchingsError) return;
+    // Registry #208: 401 heilt kein Nachladen (der Client hat sich schon neu angemeldet).
+    if (!mmReady || !mmMatchingsError || istSitzungsFehler(mmMatchingsError)) return;
     const t = setInterval(() => { refetchMatchings(); }, 8000);
     return () => clearInterval(t);
   }, [mmReady, mmMatchingsError, refetchMatchings]);
@@ -1689,7 +1690,7 @@ const CustomerPortalPage: FC = () => {
   // Bewerbungen werden geladen". Raten („Ihre Suche läuft") wäre falsch, der
   // Kunde kann eine Bewerbung haben, also: ruhig laden, bis mamamia antwortet.
   useEffect(() => {
-    if (!mmReady || !mmApplicationsError) return;
+    if (!mmReady || !mmApplicationsError || istSitzungsFehler(mmApplicationsError)) return;
     const t = setInterval(() => { refetchApplications(); }, 8000);
     return () => clearInterval(t);
   }, [mmReady, mmApplicationsError, refetchApplications]);
